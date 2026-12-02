@@ -1,4 +1,133 @@
-/* global IITC, L, log -- eslint */
+import type { GameEntity, Renderer } from './map_renderer';
+import type { TileParams } from './map_tiles';
+
+type Cache = InstanceType<IITCMap['Cache']>;
+type DebugTiles = InstanceType<IITCMap['DebugTiles']>;
+type Timer = ReturnType<typeof setTimeout>;
+
+/** The data of a map data tile, as getEntities answers it and the cache keeps it. */
+interface TileData {
+  deletedGameEntityGuids?: string[];
+  gameEntities?: GameEntity[];
+}
+
+/** A tile of the view of a refresh: its id and bounds. */
+interface ViewTile {
+  tile_id: string;
+  latNorth: number;
+  latSouth: number;
+  lngWest: number;
+  lngEast: number;
+}
+
+/** A tile waiting to be rendered, with what is left of it. */
+interface RenderQueueItem {
+  id: string;
+  deleted: string[];
+  entities: GameEntity[];
+  status: string;
+}
+
+interface RequestStatus {
+  short: string;
+  long: string | undefined;
+  progress: number | undefined;
+}
+
+// plugins see a plain constructor function, with its methods on the prototype, as before
+interface Request {
+  cache: Cache;
+  MAP_DATA_STALE_KEEP: number;
+  renderer: Renderer;
+  /** alias of `renderer` */
+  render: Renderer;
+  debugTiles: DebugTiles;
+
+  activeRequestCount: number;
+  requestedTiles: Record<string, boolean>;
+  renderQueue: RenderQueueItem[];
+  renderQueueTimer: Timer | undefined;
+  renderQueuePaused: boolean;
+  idle: boolean;
+
+  MAX_REQUESTS: number;
+  NUM_TILES_PER_REQUEST: number;
+  MAX_TILE_RETRIES: number;
+  MOVE_REFRESH: number;
+  STARTUP_REFRESH: number;
+  IDLE_RESUME_REFRESH: number;
+  DOWNLOAD_DELAY: number;
+  RUN_QUEUE_DELAY: number;
+  BAD_REQUEST_RUN_QUEUE_DELAY: number;
+  EMPTY_RESPONSE_RUN_QUEUE_DELAY: number;
+  TIMEOUT_REQUEST_RUN_QUEUE_DELAY: number;
+  RENDER_BATCH_SIZE: number;
+  RENDER_SLICE_STEP: number;
+  RENDER_SLICE_TIME: number;
+  RENDER_PAUSE: number;
+  REFRESH_CLOSE: number;
+  REFRESH_FAR: number;
+  FETCH_TO_REFRESH_FACTOR: number;
+  STORE_LOAD_TIMEOUT: number;
+  STORE_PRUNE_INTERVAL: number;
+  COMM_REFRESH: number;
+
+  status: RequestStatus;
+  timer: Timer | undefined;
+  timerExpectedTimeoutTime: number;
+  fetchedDataParams: { bounds: L.LatLngBounds; mapZoom: number; dataZoom: number } | undefined;
+  refreshStartTime: number;
+  refreshId: number;
+  tileErrorCount: Record<string, number>;
+  /** the tiles wanted, in the order they are fetched */
+  queuedTiles: Record<string, string>;
+  cachedTileCount: number;
+  requestedTileCount: number;
+  successTileCount: number;
+  failedTileCount: number;
+  staleTileCount: number;
+
+  applyFreshAge(minutes?: number): void;
+  start(): void;
+  loadStoredTiles(): Promise<unknown>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data of the commDataAvailable hook, from the server
+  onCommData(data: any): void;
+  mapMoveStart(): void;
+  mapMoveEnd(): void;
+  idleResume(): void;
+  clearTimeout(): void;
+  refreshOnTimeout(seconds: number): void;
+  setStatus(short: string, long?: string, progress?: number): void;
+  getStatus(): RequestStatus;
+  refresh(): void;
+  queueTiles(tiles: ViewTile[], mapZoom: number): void;
+  delayProcessRequestQueue(seconds: number): void;
+  processRequestQueue(): void;
+  sendTileRequest(tiles: string[]): void;
+  requeueTile(id: string, error: boolean): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the answer of getEntities, from the server
+  handleResponse(data: any, tiles: string[], success: boolean): void;
+  resetRenderQueue(): void;
+  pushRenderQueue(id: string, data: TileData, status: string): void;
+  startQueueTimer(delay?: number): void;
+  pauseRenderQueue(pause: boolean): void;
+  processRenderQueue(): void;
+}
+
+interface RequestConstructor {
+  new (): Request;
+  prototype: Request;
+}
+
+declare global {
+  interface IITCMap {
+    Request: RequestConstructor;
+  }
+  interface Window {
+    // legacy alias of IITC.map.Request
+    MapDataRequest: RequestConstructor;
+  }
+}
 
 /**
  * Class for managing map data requests from the Ingress servers, caching the data, and passing it to the renderer.
@@ -6,7 +135,7 @@
  * @memberof IITC.map
  * @class Request
  */
-IITC.map.Request = function () {
+IITC.map.Request = function (this: Request) {
   this.cache = new IITC.map.Cache();
   // portals barely move or change names; links, fields and levels change, and COMM shows when. so tiles are
   // fetched again after the fresh age of the options (or sooner when COMM names one of their portals), and stale
@@ -81,7 +210,7 @@ IITC.map.Request = function () {
 
   // ensure we have some initial map status
   this.setStatus('startup', undefined, -1);
-};
+} as unknown as RequestConstructor;
 
 /**
  * Sets how long fetched map data tiles count as fresh. Tiles already cached keep the expiry they were stored with.
@@ -91,7 +220,8 @@ IITC.map.Request = function () {
  * @param {number} [minutes=15]
  */
 IITC.map.Request.prototype.applyFreshAge = function (minutes) {
-  const seconds = (minutes > 0 ? minutes : 15) * 60;
+  // any value that is not a positive number, as an option may hold, gives the default
+  const seconds = ((minutes as number) > 0 ? (minutes as number) : 15) * 60;
   this.cache.REQUEST_CACHE_FRESH_AGE = seconds;
   this.cache.REQUEST_CACHE_MAX_AGE = Math.max(seconds, this.MAP_DATA_STALE_KEEP);
 };
@@ -179,9 +309,9 @@ IITC.map.Request.prototype.onCommData = function (data) {
   if (!this.cache || !data.result || !data.result.length) return;
 
   // the tile parameters of the data zooms in the cache
-  let zooms;
+  let zooms: TileParams[] | undefined;
   const paramsOfCache = () => {
-    const seen = new Map();
+    const seen = new Map<string, TileParams>();
     for (const key of this.cache.keys(true)) {
       const zoom = key.slice(0, key.indexOf('_'));
       if (!seen.has(zoom)) seen.set(zoom, IITC.map.tiles.getMapZoomParameters(Number(zoom)));
@@ -408,7 +538,7 @@ IITC.map.Request.prototype.refresh = function () {
   this.staleTileCount = 0;
 
   // the tiles of the view
-  const tiles = [];
+  const tiles: ViewTile[] = [];
   // y goes from left to right
   for (let y = y1; y <= y2; y++) {
     // x goes from bottom to top(?)
@@ -453,7 +583,7 @@ IITC.map.Request.prototype.refresh = function () {
  * @param {number} mapZoom
  */
 IITC.map.Request.prototype.queueTiles = function (tiles, mapZoom) {
-  const tilesToFetchDistance = {};
+  const tilesToFetchDistance: Record<string, number> = {};
 
   // map center point - for fetching center tiles first
   const mapCenterPoint = window.map.project(window.map.getCenter(), mapZoom);
@@ -551,7 +681,7 @@ IITC.map.Request.prototype.processRequestQueue = function () {
   }
 
   // create a list of tiles that aren't requested over the network
-  const pendingTiles = [];
+  const pendingTiles: string[] = [];
   for (const id in this.queuedTiles) {
     if (!(id in this.requestedTiles)) {
       pendingTiles.push(id);
@@ -608,7 +738,7 @@ IITC.map.Request.prototype.processRequestQueue = function () {
  * @param {Array} tiles - An array of tile identifiers to request.
  */
 IITC.map.Request.prototype.sendTileRequest = function (tiles) {
-  const tilesList = [];
+  const tilesList: string[] = [];
 
   for (const id of tiles) {
     this.debugTiles.setState(id, 'requested');
@@ -630,7 +760,7 @@ IITC.map.Request.prototype.sendTileRequest = function (tiles) {
   window.postAjax(
     'getEntities',
     data,
-    (data) => {
+    (data: unknown) => {
       this.handleResponse(data, tiles, true);
     }, // request successful callback
     () => {
@@ -702,10 +832,10 @@ IITC.map.Request.prototype.requeueTile = function (id, error) {
 IITC.map.Request.prototype.handleResponse = function (data, tiles, success) {
   this.activeRequestCount -= 1;
 
-  const successTiles = [];
-  const errorTiles = [];
-  const retryTiles = [];
-  const timeoutTiles = [];
+  const successTiles: string[] = [];
+  const errorTiles: string[] = [];
+  const retryTiles: string[] = [];
+  const timeoutTiles: string[] = [];
   let unaccountedTiles = tiles.slice(0); // Clone
 
   if (!success || !data || !data.result) {
@@ -773,7 +903,7 @@ IITC.map.Request.prototype.handleResponse = function (data, tiles, success) {
 
   // set the queue delay based on any errors or timeouts
   // NOTE: retryTimes are retried at the regular delay - no longer wait as for error/timeout cases
-  let nextQueueDelay;
+  let nextQueueDelay: number;
   if (errorTiles.length > 0) {
     nextQueueDelay = this.BAD_REQUEST_RUN_QUEUE_DELAY;
   } else if (unaccountedTiles.length > 0) {
