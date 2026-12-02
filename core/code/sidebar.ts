@@ -1,9 +1,36 @@
-/* global IITC, L -- eslint */
-
 /**
  * @file This file provides functions for working with the sidebar.
  * @module sidebar
  */
+
+import type { PortalDetailLoadedData } from './portal_details';
+import type { PermalinkOptions } from './portal_display';
+import type { PortalMarker } from './portal_marker';
+
+/** `window.PLAYER`: the agent, as the Intel page gives it, and the fields setupPlayerStat adds. */
+interface Player {
+  nickname: string;
+  team: string;
+  verified_level: number;
+  ap: string;
+  min_ap_for_current_level: string;
+  min_ap_for_next_level: string;
+  energy: number;
+  xm_capacity: string;
+  available_invites: number;
+  /** added by setupPlayerStat: the verified level */
+  level: number;
+  /** added by setupPlayerStat: matches the nickname as a word */
+  nickMatcher: RegExp;
+}
+
+declare global {
+  interface Window {
+    PLAYER: Player;
+    setupSidebar(): void;
+    setupPlayerStat(): void;
+  }
+}
 
 /**
  * Sets up the sidebar, including player stats, toggle button, large image preview, etc.
@@ -16,7 +43,8 @@ window.setupSidebar = function () {
   setupSidebarToggle();
   setupLargeImagePreview();
   setupAddons();
-  $('#sidebar').show();
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar) sidebar.style.display = '';
   // setup portal detail display update
   window.addHook('portalAdded', sidebarOnPortalAdded);
   window.addHook('portalDetailLoaded', sidebarOnPortalDetailLoaded);
@@ -31,27 +59,29 @@ window.setupSidebar = function () {
  */
 window.setupPlayerStat = function () {
   // stock site updated to supply the actual player level, AP requirements and XM capacity values
-  var level = window.PLAYER.verified_level;
+  const level = window.PLAYER.verified_level;
   window.PLAYER.level = level; // for historical reasons IITC expects PLAYER.level to contain the current player level
 
-  var n = window.PLAYER.nickname;
+  const n = window.PLAYER.nickname;
   window.PLAYER.nickMatcher = new RegExp('\\b(' + n + ')\\b', 'ig');
 
-  var ap = parseInt(window.PLAYER.ap);
-  var thisLvlAp = parseInt(window.PLAYER.min_ap_for_current_level);
-  var nextLvlAp = parseInt(window.PLAYER.min_ap_for_next_level);
+  const ap = parseInt(window.PLAYER.ap);
+  const thisLvlAp = parseInt(window.PLAYER.min_ap_for_current_level);
+  const nextLvlAp = parseInt(window.PLAYER.min_ap_for_next_level);
 
+  let lvlUpAp: string | undefined;
+  let lvlApProg: number | undefined;
   if (nextLvlAp) {
-    var lvlUpAp = window.digits(nextLvlAp - ap);
-    var lvlApProg = Math.round(((ap - thisLvlAp) / (nextLvlAp - thisLvlAp)) * 100);
+    lvlUpAp = window.digits(nextLvlAp - ap);
+    lvlApProg = Math.round(((ap - thisLvlAp) / (nextLvlAp - thisLvlAp)) * 100);
   } // else zero nextLvlAp - so at maximum level(?)
 
-  var xmMax = parseInt(window.PLAYER.xm_capacity);
-  var xmRatio = Math.round((window.PLAYER.energy / xmMax) * 100);
+  const xmMax = parseInt(window.PLAYER.xm_capacity);
+  const xmRatio = Math.round((window.PLAYER.energy / xmMax) * 100);
 
-  var cls = window.PLAYER.team === 'RESISTANCE' ? 'res' : 'enl';
+  const cls = window.PLAYER.team === 'RESISTANCE' ? 'res' : 'enl';
 
-  var t =
+  const t =
     `Level:\t${level}\n` +
     `XM:\t${window.PLAYER.energy} / ${xmMax}\n` +
     `AP:\t${window.digits(ap)}\n` +
@@ -59,8 +89,9 @@ window.setupPlayerStat = function () {
     `\nInvites:\t${window.PLAYER.available_invites}` +
     `\n\nNote: your player stats can only be updated by a full reload (F5)`;
 
-  $('#playerstat').html(
-    `<h2 data-popover="${t}">
+  const playerstat = document.getElementById('playerstat');
+  if (!playerstat) return;
+  playerstat.innerHTML = `<h2 data-popover="${t}">
       ${level}
       <div id="name">
         <span class="playername ${cls}">${window.PLAYER.nickname}</span>
@@ -70,8 +101,7 @@ window.setupPlayerStat = function () {
         <sup>XM: ${xmRatio}%</sup>
         <sub>${nextLvlAp > 0 ? 'level: ' + lvlApProg + '%' : 'max level'}</sub>
       </div>
-    </h2>`
-  );
+    </h2>`;
 };
 
 /**
@@ -93,7 +123,7 @@ function setupSidebarToggle() {
       button.dataset.popover = 'Toggle sidebar [i]';
       button.setAttribute('aria-label', 'Toggle sidebar');
       const icon = L.DomUtil.create('iitc-icon', '', button);
-      const showState = (open) => {
+      const showState = (open: boolean) => {
         icon.textContent = open ? 'chevron_right' : 'chevron_left';
         icon.setAttribute('fallback', open ? '▶' : '◀');
         button.setAttribute('aria-expanded', String(open));
@@ -101,7 +131,7 @@ function setupSidebarToggle() {
       showState(true);
 
       L.DomEvent.on(button, 'click', () => {
-        const sidebar = document.getElementById('scrollwrapper');
+        const sidebar = document.getElementById('scrollwrapper')!;
         const open = !IITC.utils._isVisible(sidebar);
         sidebar.style.display = open ? '' : 'none';
         if (open) IITC.portal.display.resetScroll();
@@ -125,34 +155,41 @@ function setupSidebarToggle() {
  * @function setupLargeImagePreview
  */
 function setupLargeImagePreview() {
-  $('#portaldetails').on('click', '.imgpreview', function (event) {
+  const portaldetails = document.getElementById('portaldetails');
+  if (!portaldetails) return;
+  // delegated, as the preview is rendered anew with each portal
+  portaldetails.addEventListener('click', function (event) {
+    const target = event.target as Element;
+    const preview = target.closest('.imgpreview');
+    if (!preview || preview === portaldetails || !portaldetails.contains(preview)) return;
+
     if (IITC.utils.isSmartphone()) {
-      if (event.currentTarget !== event.target) return; // do not fire on #level
+      if (preview !== target) return; // do not fire on #level
 
       IITC.popover.close();
 
-      const fullImage = document.querySelector('#sidebar > .fullimg');
+      const fullImage = document.querySelector<HTMLElement>('#sidebar > .fullimg');
       if (!fullImage) return;
 
-      fullImage.parentElement.scrollTo({ top: fullImage.offsetTop, behavior: 'smooth' });
+      fullImage.parentElement!.scrollTo({ top: fullImage.offsetTop, behavior: 'smooth' });
       return;
     }
 
-    var img = this.querySelector('img');
+    const img = preview.querySelector('img')!;
     // dialogs have 12px padding around the content
-    var dlgWidth = Math.max(img.naturalWidth + 24, 500);
+    const dlgWidth = Math.max(img.naturalWidth + 24, 500);
     // This might be a case where multiple dialogs make sense, for example
     // someone might want to compare images of multiple portals.  But
     // usually we only want to show one version of each image.
     // To support that, we'd need a unique key per portal.  Example, guid.
     // So that would have to be in the html fetched into details.
 
-    var preview = new Image(img.width, img.height);
-    preview.src = img.src;
-    preview.style = 'margin: auto; display: block';
-    const title = document.querySelector('#portaltitle .value')?.innerText || '';
+    const image = new Image(img.width, img.height);
+    image.src = img.src;
+    image.style = 'margin: auto; display: block';
+    const title = document.querySelector<HTMLElement>('#portaltitle .value')?.innerText || '';
     window.dialog({
-      html: preview,
+      html: image,
       title: title,
       id: 'iitc-portal-image',
       width: dlgWidth,
@@ -167,8 +204,9 @@ function setupLargeImagePreview() {
  *
  * @function setPermaLink
  */
-function setPermaLink() {
-  this.href = IITC.portal.display.makePermalink(null, true);
+function setPermaLink(this: HTMLAnchorElement) {
+  // as it always was: no position (the map view goes in), and `true` for options, which takes no option
+  this.href = IITC.portal.display.makePermalink(null as unknown as undefined, true as unknown as PermalinkOptions);
 }
 
 /**
@@ -195,7 +233,7 @@ function setupAddons() {
  *
  * @function sidebarOnPortalAdded
  */
-function sidebarOnPortalAdded(data) {
+function sidebarOnPortalAdded(data: { portal: PortalMarker }) {
   if (data.portal.options.guid === window.selectedPortal) {
     IITC.portal.display.renderDetails(window.selectedPortal);
   }
@@ -206,8 +244,8 @@ function sidebarOnPortalAdded(data) {
  *
  * @function sidebarOnPortalDetailLoaded
  */
-function sidebarOnPortalDetailLoaded(data) {
+function sidebarOnPortalDetailLoaded(data: PortalDetailLoadedData) {
   if (data.success && data.guid === window.selectedPortal) {
-    IITC.portal.display.renderToSidebar(data.portal);
+    IITC.portal.display.renderToSidebar(data.portal!);
   }
 }
