@@ -1,5 +1,3 @@
-/* global IITC -- eslint */
-
 /**
  * @file The `api-keys` page, where the user enters keys of the services that IITC and plugins load maps
  *       and data from. The page holds no fields of its own: the core and every plugin that uses a service
