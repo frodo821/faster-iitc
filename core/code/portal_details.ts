@@ -48,14 +48,20 @@ interface CommData {
 
 type Cache = InstanceType<IITCMap['Cache']>;
 
+/**
+ * Details in the cache: full portal data, as the portal markers store it. Details just fetched are stored as
+ * decoded, before the marker made from them stores them again with their guid.
+ */
+export type CachedDetails = PortalDetails & PortalData;
+
 declare global {
   interface IITCPortalDetails {
     setup(): void;
-    get(guid: string): PortalDetails | undefined;
+    get(guid: string): CachedDetails | undefined;
     store(guid: string, dict: PortalDetails | PortalData): void;
     isFresh(guid: string): boolean | undefined;
     remove(guid: string): void;
-    dropIfOlder(guid: string, timestamp: number): PortalDetails | undefined;
+    dropIfOlder(guid: string, timestamp: number): CachedDetails | undefined;
     invalidate(guid: string): void;
     clear(): void;
     request(guid: string, prefetch?: boolean): DetailsPromise<PortalData>;

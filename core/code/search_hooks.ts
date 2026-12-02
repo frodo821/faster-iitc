@@ -1,4 +1,5 @@
 import type { SearchQuery, SearchResult } from './search';
+import type { PortalMarker } from './portal_marker';
 
 /**
  * Handles search-related hooks for the IITC.search module, adding various search result types.
@@ -62,7 +63,7 @@ window.addHook('search', (query: SearchQuery) => {
       description: 'geo coordinates',
       position: new L.LatLng(lat, lng),
       onSelected: (result) => {
-        for (const [guid, portal] of Object.entries(window.portals)) {
+        for (const [guid, portal] of Object.entries<PortalMarker>(window.portals)) {
           const { lat: pLat, lng: pLng } = IITC.portal.getLatLng(portal);
           if (`${pLat.toFixed(6)},${pLng.toFixed(6)}` === latLngString) {
             IITC.portal.display.renderDetails(guid);
@@ -70,7 +71,8 @@ window.addHook('search', (query: SearchQuery) => {
           }
         }
 
-        IITC.portal.selectWhenLoadedByLatLng(result.position);
+        // this result has its position
+        IITC.portal.selectWhenLoadedByLatLng(result.position!);
       },
     });
   };

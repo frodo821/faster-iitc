@@ -6,6 +6,7 @@
  */
 
 import type { PortalData } from './portal';
+import type { VectorIndexLayer } from './map_vectors';
 
 /** The options of a portal marker: its style, and the portal data plugins read there. */
 export interface PortalMarkerOptions extends L.CircleMarkerOptions {
@@ -63,9 +64,12 @@ interface StyleDetails {
   level?: number;
 }
 
+// the portal markers draw on a layer of IITC.map.vectors, standing in for a Leaflet renderer, when there is one
+type CircleMarkerInitOptions = Omit<L.CircleMarkerOptions, 'renderer'> & { renderer?: L.Renderer | VectorIndexLayer };
+
 // the constructor body of Leaflet classes, which @types/leaflet leaves out
 interface LeafletInitialize {
-  initialize(this: L.CircleMarker, latlng: L.LatLngExpression, options?: L.CircleMarkerOptions): void;
+  initialize(this: L.CircleMarker, latlng: L.LatLngExpression, options?: CircleMarkerInitOptions): void;
 }
 
 interface ScaleSteps {

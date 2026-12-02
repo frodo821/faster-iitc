@@ -23,6 +23,8 @@
  * future IDs. example: "ap" to exclude all Ornaments for anomalies (ap1, ap2, ap2_v)
  */
 
+import type { RepeatItem } from './options';
+
 /** How plugins (ornament-icons.js) define an ornament: all optional, see `window.ornaments.icon`. */
 export interface OrnamentIcon {
   name?: string;
@@ -231,8 +233,9 @@ window.ornaments = {
               key: 'hidden',
               title: 'Hide',
               // an ornament a prefix hides shows as hidden, and only the prefix can show it again
-              enabled: (item: { id: string }) => !window.ornaments.isExcluded(item.id),
-              value: (item: { id: string }) => (window.ornaments.isExcluded(item.id) ? true : undefined),
+              // blocks of a repeat are always given their item
+              enabled: (item?: RepeatItem) => !window.ornaments.isExcluded(item!.id),
+              value: (item?: RepeatItem) => (window.ornaments.isExcluded(item!.id) ? true : undefined),
               onChange: (hidden: Record<string, boolean>) => {
                 window.ornaments.knownOrnaments = window.ornaments.knownFrom(hidden);
                 window.ornaments.scheduleReload();
