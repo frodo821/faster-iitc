@@ -4,6 +4,16 @@
  * @module utils_polyfills
  */
 
+declare global {
+  interface String {
+    /** The string with its first character upper case, and the rest lower case. */
+    capitalize(): string;
+  }
+}
+
+// the prefixed form of Element.matches of older browsers
+type LegacyElement = Element & { msMatchesSelector?: Element['matches'] };
+
 if (!String.prototype.capitalize) {
   Object.defineProperty(String.prototype, 'capitalize', {
     value: function () {
@@ -15,8 +25,8 @@ if (!String.prototype.capitalize) {
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/startsWith#polyfill
 if (!String.prototype.startsWith) {
   Object.defineProperty(String.prototype, 'startsWith', {
-    value: function (search, rawPos) {
-      var pos = rawPos > 0 ? rawPos | 0 : 0;
+    value: function (this: string, search: string, rawPos: number) {
+      const pos = rawPos > 0 ? rawPos | 0 : 0;
       return this.substring(pos, pos + search.length) === search;
     },
   });
@@ -34,16 +44,16 @@ if (!Math.trunc) {
 // https://tc39.github.io/ecma262/#sec-array.prototype.find
 if (!Array.prototype.find) {
   Object.defineProperty(Array.prototype, 'find', {
-    value: function (predicate) {
+    value: function (this: unknown[], predicate: (value: unknown, index: number, obj: unknown[]) => unknown) {
       // 1. Let O be ? ToObject(this value).
       if (this === null) {
         throw TypeError('"this" is null or not defined');
       }
 
-      var o = Object(this);
+      const o = Object(this);
 
       // 2. Let len be ? ToLength(? Get(O, "length")).
-      var len = o.length >>> 0;
+      const len = o.length >>> 0;
 
       // 3. If IsCallable(predicate) is false, throw a TypeError exception.
       if (typeof predicate !== 'function') {
@@ -51,10 +61,11 @@ if (!Array.prototype.find) {
       }
 
       // 4. If thisArg was supplied, let T be thisArg; else let T be undefined.
-      var thisArg = arguments[1];
+      // eslint-disable-next-line prefer-rest-params -- thisArg is not a parameter: find takes one (length 1)
+      const thisArg = arguments[1];
 
       // 5. Let k be 0.
-      var k = 0;
+      let k = 0;
 
       // 6. Repeat, while k < len
       while (k < len) {
@@ -62,7 +73,7 @@ if (!Array.prototype.find) {
         // b. Let kValue be ? Get(O, Pk).
         // c. Let testResult be ToBoolean(? Call(predicate, T, « kValue, k, O »)).
         // d. If testResult is true, return kValue.
-        var kValue = o[k];
+        const kValue = o[k];
         if (predicate.call(thisArg, kValue, k, o)) {
           return kValue;
         }
@@ -80,16 +91,17 @@ if (!Array.prototype.find) {
 
 // https://developer.mozilla.org/en-US/docs/Web/API/Element/closest#polyfill
 if (!Element.prototype.matches) {
-  Element.prototype.matches = Element.prototype.msMatchesSelector || Element.prototype.webkitMatchesSelector;
+  Element.prototype.matches = ((Element.prototype as LegacyElement).msMatchesSelector || Element.prototype.webkitMatchesSelector) as Element['matches'];
 }
 
 if (!Element.prototype.closest) {
-  Element.prototype.closest = function (s) {
-    var el = this;
+  Element.prototype.closest = function (this: Element, s: string) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the element to start from
+    let el: Element | null = this;
 
     do {
       if (Element.prototype.matches.call(el, s)) return el;
-      el = el.parentElement || el.parentNode;
+      el = el.parentElement || (el.parentNode as Element | null);
     } while (el !== null && el.nodeType === 1);
     return null;
   };
@@ -97,15 +109,15 @@ if (!Element.prototype.closest) {
 
 // https://github.com/KhaledElAnsari/String.prototype.padStart/blob/master/index.js
 if (!String.prototype.padStart) {
-  String.prototype.padStart = function (targetLength, padString) {
+  String.prototype.padStart = function (this: string, targetLength: number, padString?: string) {
     targetLength = Math.floor(targetLength) || 0;
     if (targetLength < this.length) return String(this);
 
     padString = padString ? String(padString) : ' ';
 
-    var pad = '';
-    var len = targetLength - this.length;
-    var i = 0;
+    let pad = '';
+    const len = targetLength - this.length;
+    let i = 0;
     while (pad.length < len) {
       if (!padString[i]) {
         i = 0;
@@ -121,7 +133,7 @@ if (!String.prototype.padStart) {
 // Android System WebView before 93
 if (!Object.hasOwn) {
   Object.defineProperty(Object, 'hasOwn', {
-    value: (object, key) => Object.prototype.hasOwnProperty.call(object, key),
+    value: (object: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(object, key),
     configurable: true,
     writable: true,
   });
@@ -130,7 +142,7 @@ if (!Object.hasOwn) {
 // Android System WebView before 85
 if (!String.prototype.replaceAll) {
   Object.defineProperty(String.prototype, 'replaceAll', {
-    value: function (search, replacement) {
+    value: function (this: string, search: string | RegExp, replacement: string) {
       if (search instanceof RegExp) {
         if (!search.global) throw new TypeError('replaceAll must be called with a global RegExp');
         return this.replace(search, replacement);
@@ -145,9 +157,9 @@ if (!String.prototype.replaceAll) {
 
 // Android System WebView before 86
 [Element, Document, DocumentFragment].forEach((type) => {
-  if (type.prototype.replaceChildren) return;
+  if ((type.prototype as Partial<ParentNode>).replaceChildren) return;
   Object.defineProperty(type.prototype, 'replaceChildren', {
-    value: function (...nodes) {
+    value: function (this: ParentNode, ...nodes: (Node | string)[]) {
       while (this.lastChild) this.removeChild(this.lastChild);
       this.append(...nodes);
     },
@@ -160,16 +172,17 @@ if (!String.prototype.replaceAll) {
 // Copies plain data: primitives, plain objects, arrays, Date, RegExp, Map and Set, keeping shared and
 // circular references; any other object comes back as a plain object of its own enumerable properties
 if (typeof window.structuredClone !== 'function') {
-  window.structuredClone = (value) => {
-    const copies = new Map();
-    const clone = (item) => {
+  /* eslint-disable @typescript-eslint/no-explicit-any -- copies any data, as structuredClone does */
+  window.structuredClone = (value: any) => {
+    const copies = new Map<unknown, any>();
+    const clone = (item: any): any => {
       if (typeof item === 'function' || typeof item === 'symbol') {
         throw new DOMException(`${String(item)} could not be cloned.`, 'DataCloneError');
       }
       if (item === null || typeof item !== 'object') return item;
       if (copies.has(item)) return copies.get(item);
 
-      let copy;
+      let copy: any;
       if (item instanceof Date) copy = new Date(item.getTime());
       else if (item instanceof RegExp) copy = new RegExp(item.source, item.flags);
       else if (item instanceof Map) copy = new Map();
@@ -187,4 +200,5 @@ if (typeof window.structuredClone !== 'function') {
     };
     return clone(value);
   };
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 }
