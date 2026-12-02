@@ -108,7 +108,7 @@ window.postAjax = function (action: string, data: object, successCallback: AjaxS
     error: [onError],
     contentType: 'application/json; charset=utf-8',
     beforeSend: function (req) {
-      req.setRequestHeader('X-CSRFToken', window.readCookie('csrftoken'));
+      req.setRequestHeader('X-CSRFToken', window.readCookie('csrftoken') as string);
     },
   });
 

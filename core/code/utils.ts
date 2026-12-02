@@ -1,11 +1,92 @@
-/* global IITC, L -- eslint */
-
 /**
  * Namespace for IITC utils
  *
  * @memberof IITC
  * @namespace utils
  */
+
+type TimestampInput = number | string | Date | null | undefined;
+
+export interface FormatTimestampOptions {
+  date?: 'always' | 'other-day' | 'never';
+  precision?: 'days' | 'minutes' | 'seconds' | 'milliseconds';
+  now?: number | string | Date;
+}
+
+/** A block of IITC.utils.genFourColumnTable: header, data, and details shown in a popover. */
+export type FourColumnBlock = [header: string, data: string | number, details?: string];
+
+type ElementChild = Node | string | null | undefined | false;
+
+declare global {
+  /** `IITC.utils`; utils_file adds the helpers for files and text to hand over. */
+  interface IITCUtils {
+    getURLParam(param: string): string;
+    getCookie(name: string): string | undefined;
+    setCookie(name: string, value: string, days?: number): void;
+    deleteCookie(name: string): void;
+    formatNumber(num: number | string | null | undefined): string;
+    zeroPad(number: number | string, length: number): string;
+    formatTimestamp(timestamp: TimestampInput, options?: FormatTimestampOptions): string | null;
+    unixTimeToString(timestamp: TimestampInput, full?: boolean): string | null;
+    unixTimeToDateTimeString(time: TimestampInput, millisecond?: boolean): string | null;
+    unixTimeToHHmm(time: TimestampInput): string | null;
+    formatInterval(seconds: number, maxTerms?: number): string;
+    formatDistance(distance: number | null | undefined): string;
+    formatAgo(time: number, now: number, options?: { showSeconds?: boolean }): string;
+    isTouchDevice(): boolean;
+    isSmartphone(): boolean;
+    scrollBottom(elm: string | Element | JQuery): number;
+    createElement(tag: string, props?: Record<string, unknown>, ...children: ElementChild[]): HTMLElement;
+    escapeJS(str: unknown): string;
+    escapeHtml(str: string, allowedTags?: string[]): string;
+    prettyEnergy(nrg: number): string | number;
+    uniqueArray<T>(arr: Iterable<T>): T[];
+    genFourColumnTable(blocks: (FourColumnBlock | null | undefined | false)[]): string;
+    textToTable(text: string, allowedTags?: string[]): string;
+    clamp(n: number, max: number, min: number): number;
+    clampLatLng(latlng: L.LatLngLiteral): [number, number];
+    clampLatLngBounds(bounds: L.LatLngBounds): L.LatLngBounds;
+    isPointInPolygon(polygon: { x: number; y: number }[], point: { x: number; y: number }): boolean;
+    getTeamId(input: string | { team?: string } | null | undefined): number;
+    isSystemPlayer(name: string): boolean;
+    _isVisible(element: Element | null | undefined): boolean;
+  }
+
+  interface IITCNamespace {
+    utils: IITCUtils;
+  }
+
+  // the former names of the utils, aliases of IITC.utils both ways
+  interface Window {
+    getURLParam: IITCUtils['getURLParam'];
+    readCookie: IITCUtils['getCookie'];
+    writeCookie: IITCUtils['setCookie'];
+    eraseCookie: IITCUtils['deleteCookie'];
+    digits: IITCUtils['formatNumber'];
+    zeroPad: IITCUtils['zeroPad'];
+    unixTimeToString: IITCUtils['unixTimeToString'];
+    unixTimeToDateTimeString: IITCUtils['unixTimeToDateTimeString'];
+    unixTimeToHHmm: IITCUtils['unixTimeToHHmm'];
+    formatInterval: IITCUtils['formatInterval'];
+    formatDistance: IITCUtils['formatDistance'];
+    isTouchDevice: IITCUtils['isTouchDevice'];
+    isSmartphone: IITCUtils['isSmartphone'];
+    scrollBottom: IITCUtils['scrollBottom'];
+    escapeJavascriptString: IITCUtils['escapeJS'];
+    escapeHtmlSpecialChars: IITCUtils['escapeHtml'];
+    prettyEnergy: IITCUtils['prettyEnergy'];
+    uniqueArray: IITCUtils['uniqueArray'];
+    genFourColumnTable: IITCUtils['genFourColumnTable'];
+    convertTextToTableMagic: IITCUtils['textToTable'];
+    clamp: IITCUtils['clamp'];
+    clampLatLng: IITCUtils['clampLatLng'];
+    clampLatLngBounds: IITCUtils['clampLatLngBounds'];
+    pnpoly: IITCUtils['isPointInPolygon'];
+    teamStringToId: IITCUtils['getTeamId'];
+    isSystemPlayer: IITCUtils['isSystemPlayer'];
+  }
+}
 
 // The sv-SE locale is one of the closest to the ISO format among all locales
 const timeWithSecondsFormatter = new Intl.DateTimeFormat('sv-SE', {
@@ -33,7 +114,7 @@ const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
  * @param {string} param - The name of the parameter to retrieve.
  * @returns {string} The value of the parameter, or an empty string if not found.
  */
-const getURLParam = (param) => {
+const getURLParam = (param: string) => {
   const urlParams = new URLSearchParams(window.location.search);
   return urlParams.get(param) || '';
 };
@@ -46,8 +127,8 @@ const getURLParam = (param) => {
  * @param {string} name - The name of the cookie to retrieve.
  * @returns {string|undefined} The value of the cookie, or undefined if not found.
  */
-const getCookie = (name) => {
-  const cookies = document.cookie.split('; ').reduce((acc, cookie) => {
+const getCookie = (name: string) => {
+  const cookies = document.cookie.split('; ').reduce<Record<string, string>>((acc, cookie) => {
     const [key, value] = cookie.split('=');
     acc[key] = decodeURIComponent(value);
     return acc;
@@ -65,7 +146,7 @@ const getCookie = (name) => {
  * @param {string} value - The value of the cookie.
  * @param {number} [days=3650] - Optional: the number of days until the cookie expires (default is 10 years).
  */
-const setCookie = (name, value, days = 3650) => {
+const setCookie = (name: string, value: string, days = 3650) => {
   const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
   document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/`;
 };
@@ -77,7 +158,7 @@ const setCookie = (name, value, days = 3650) => {
  * @function deleteCookie
  * @param {string} name - The name of the cookie to delete.
  */
-const deleteCookie = (name) => {
+const deleteCookie = (name: string) => {
   document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
 };
 
@@ -90,7 +171,7 @@ const deleteCookie = (name) => {
  * @param {number} num - The number to format.
  * @returns {string} The formatted number with thousand separators.
  */
-const formatNumber = (num) => {
+const formatNumber = (num: number | string | null | undefined) => {
   if (num === null || num === undefined) return '';
   // Convert number to string and use a thin space (U+2009) as thousand separator
   return String(num).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
@@ -105,7 +186,7 @@ const formatNumber = (num) => {
  * @param {number} length - The desired length of the output string.
  * @returns {string} The padded number as a string.
  */
-const zeroPad = (number, length) => number.toString().padStart(length, '0');
+const zeroPad = (number: number | string, length: number) => number.toString().padStart(length, '0');
 
 /**
  * Checks whether two dates fall on the same day in the local timezone
@@ -117,7 +198,7 @@ const zeroPad = (number, length) => number.toString().padStart(length, '0');
  * @param {Date} b
  * @returns {boolean}
  */
-const isSameDay = (a, b) => a.toDateString() === b.toDateString();
+const isSameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 const TIMESTAMP_DATES = ['always', 'other-day', 'never'];
 const TIMESTAMP_PRECISIONS = ['days', 'minutes', 'seconds', 'milliseconds'];
@@ -142,7 +223,7 @@ const TIMESTAMP_PRECISIONS = ['days', 'minutes', 'seconds', 'milliseconds'];
  * IITC.utils.formatTimestamp(time, { date: 'always', precision: 'days' }); // "2023-10-14"
  * IITC.utils.formatTimestamp(time, { date: 'always', precision: 'milliseconds' }); // "2023-10-14 13:05:07.123"
  */
-const formatTimestamp = (timestamp, { date = 'other-day', precision = 'minutes', now = Date.now() } = {}) => {
+const formatTimestamp = (timestamp: TimestampInput, { date = 'other-day', precision = 'minutes', now = Date.now() }: FormatTimestampOptions = {}) => {
   if (!TIMESTAMP_DATES.includes(date)) throw new RangeError(`Unknown date option: ${date}`);
   if (!TIMESTAMP_PRECISIONS.includes(precision)) throw new RangeError(`Unknown precision option: ${precision}`);
   if (precision === 'days' && date !== 'always') throw new RangeError(`Precision 'days' needs date 'always', not '${date}'`);
@@ -173,7 +254,7 @@ const formatTimestamp = (timestamp, { date = 'other-day', precision = 'minutes',
  * @param {boolean} [full=false] - If true, returns both date and time in "YYYY-MM-DD <locale time>" format.
  * @returns {string|null} The formatted date and/or time string, or null if no timestamp provided.
  */
-const unixTimeToString = (timestamp, full = false) => {
+const unixTimeToString = (timestamp: TimestampInput, full = false) => {
   if (full) return formatTimestamp(timestamp, { date: 'always', precision: 'seconds' });
   const isToday = isSameDay(new Date(Number(timestamp)), new Date());
   return formatTimestamp(timestamp, isToday ? { date: 'never', precision: 'seconds' } : { date: 'always', precision: 'days' });
@@ -190,7 +271,8 @@ const unixTimeToString = (timestamp, full = false) => {
  * @param {boolean} [millisecond] - Whether to include millisecond precision.
  * @returns {string|null} The formatted date and time string.
  */
-const unixTimeToDateTimeString = (time, millisecond) => formatTimestamp(time, { date: 'always', precision: millisecond ? 'milliseconds' : 'seconds' });
+const unixTimeToDateTimeString = (time: TimestampInput, millisecond?: boolean) =>
+  formatTimestamp(time, { date: 'always', precision: millisecond ? 'milliseconds' : 'seconds' });
 
 /**
  * Converts a UNIX timestamp to a time string formatted as HH:mm.
@@ -201,7 +283,7 @@ const unixTimeToDateTimeString = (time, millisecond) => formatTimestamp(time, { 
  * @param {number|string} time - The UNIX timestamp to convert.
  * @returns {string|null} Formatted time as HH:mm.
  */
-const unixTimeToHHmm = (time) => formatTimestamp(time, { date: 'never' });
+const unixTimeToHHmm = (time: TimestampInput) => formatTimestamp(time, { date: 'never' });
 
 /**
  * Formats an interval of time given in seconds into a human-readable string.
@@ -212,7 +294,7 @@ const unixTimeToHHmm = (time) => formatTimestamp(time, { date: 'never' });
  * @param {number} [maxTerms] - The maximum number of time units to include.
  * @returns {string} The formatted time interval.
  */
-const formatInterval = (seconds, maxTerms) => {
+const formatInterval = (seconds: number, maxTerms?: number) => {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -239,7 +321,7 @@ const formatInterval = (seconds, maxTerms) => {
  * @param {number} distance - The distance in meters.
  * @returns {string} The formatted distance.
  */
-const formatDistance = (distance) => {
+const formatDistance = (distance: number | null | undefined) => {
   if (distance === null || distance === undefined) return '';
   let value, unit;
 
@@ -271,7 +353,7 @@ const formatDistance = (distance) => {
  * @param {boolean} [options.showSeconds=false] - Whether to include seconds in the result.
  * @returns {string} The formatted time difference (e.g., "45s", "5m", "2h 45m", "1d 3h 45m")
  */
-const formatAgo = (time, now, options = { showSeconds: false }) => {
+const formatAgo = (time: number, now: number, options: { showSeconds?: boolean } = { showSeconds: false }) => {
   const secondsTotal = Math.floor(Math.max(0, (now - time) / 1000));
 
   // Calculate time units
@@ -334,9 +416,10 @@ const isSmartphone = () => {
  * @param {string|HTMLElement|jQuery} elm - The element or selector to calculate the scroll bottom for.
  * @returns {number} The number of pixels from the bottom.
  */
-const scrollBottom = (elm) => {
+const scrollBottom = (elm: string | Element | JQuery) => {
   // Ensure elm is an HTMLElement: resolve selector strings or extract DOM element from jQuery object
-  const element = typeof elm === 'string' ? document.querySelector(elm) : elm instanceof jQuery ? elm[0] : elm;
+  // (a jQuery object is what plugins may pass, so it is still recognized as one)
+  const element = (typeof elm === 'string' ? document.querySelector(elm) : elm instanceof jQuery ? (elm as JQuery)[0] : elm) as Element;
   return element.scrollHeight - element.clientHeight - element.scrollTop;
 };
 
@@ -355,16 +438,16 @@ const scrollBottom = (elm) => {
  * IITC.utils.createElement('a', { className: 'link', href: url, onclick: select }, name);
  * IITC.utils.createElement('span', { dataset: { time }, 'aria-hidden': true });
  */
-const createElement = (tag, props = {}, ...children) => {
+const createElement = (tag: string, props: Record<string, unknown> = {}, ...children: ElementChild[]) => {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
-    if (name === 'className') element.className = value;
+    if (name === 'className') element.className = value as string;
     else if (name === 'dataset') Object.assign(element.dataset, value);
-    else if (name in element) element[name] = value;
-    else element.setAttribute(name, value === true ? '' : value);
+    else if (name in element) (element as unknown as Record<string, unknown>)[name] = value;
+    else element.setAttribute(name, (value === true ? '' : value) as string);
   }
-  element.append(...children.filter((child) => child !== undefined && child !== null && child !== false));
+  element.append(...children.filter((child): child is Node | string => child !== undefined && child !== null && child !== false));
   return element;
 };
 
@@ -377,7 +460,7 @@ const createElement = (tag, props = {}, ...children) => {
  * @param {string} str - The string to escape.
  * @returns {string} The escaped string.
  */
-const escapeJS = function (str) {
+const escapeJS = function (str: unknown) {
   return (str + '').replace(/[\\"']/g, '\\$&');
 };
 
@@ -390,8 +473,8 @@ const escapeJS = function (str) {
  * @param {string[]} [allowedTags] - Optional array of allowed HTML tags that should not be escaped.
  * @returns {string} The escaped string.
  */
-const escapeHtml = function (str, allowedTags = []) {
-  const escapeMap = {
+const escapeHtml = function (str: string, allowedTags: string[] = []) {
+  const escapeMap: Record<string, string> = {
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
@@ -429,7 +512,7 @@ const escapeHtml = function (str, allowedTags = []) {
  * @param {number} nrg - The energy value to format.
  * @returns {string|number} The formatted energy value.
  */
-const prettyEnergy = (nrg) => (nrg > 1000 ? `${Math.round(nrg / 1000)}k` : nrg);
+const prettyEnergy = (nrg: number) => (nrg > 1000 ? `${Math.round(nrg / 1000)}k` : nrg);
 
 /**
  * Converts a list of items into a unique array, removing duplicates.
@@ -439,7 +522,7 @@ const prettyEnergy = (nrg) => (nrg > 1000 ? `${Math.round(nrg / 1000)}k` : nrg);
  * @param {Array} arr - The array to process.
  * @returns {Array} A new array containing only unique elements.
  */
-const uniqueArray = function (arr) {
+const uniqueArray = function <T>(arr: Iterable<T>) {
   return [...new Set(arr)];
 };
 
@@ -450,7 +533,7 @@ const uniqueArray = function (arr) {
  * @param {Array} blocks - Array of data blocks, each one `[header, data, details]`.
  * @returns {string} HTML string representing the constructed table.
  */
-const genFourColumnTable = function (blocks) {
+const genFourColumnTable = function (blocks: (FourColumnBlock | null | undefined | false)[]) {
   const rows = blocks
     .map((detail, index) => {
       if (!detail) return '';
@@ -486,7 +569,7 @@ const TEXT_TO_TABLE_TAGS = ['hr', 'br', 'b', 'i', 'strong', 'em', 'span', 'mark'
  *   `mark`, and an empty list for plain text
  * @returns {string} The resulting HTML.
  */
-const textToTable = function (text, allowedTags = TEXT_TO_TABLE_TAGS) {
+const textToTable = function (text: string, allowedTags = TEXT_TO_TABLE_TAGS) {
   // If no tabs are present, replace newlines with <br> and return
   if (!text.includes('\t')) return IITC.utils.escapeHtml(text, allowedTags).replace(/\n/g, '<br>');
 
@@ -523,7 +606,7 @@ const textToTable = function (text, allowedTags = TEXT_TO_TABLE_TAGS) {
  * @param {number} min - The minimum allowed value.
  * @returns {number} The clamped value.
  */
-const clamp = function (n, max, min) {
+const clamp = function (n: number, max: number, min: number) {
   if (n === 0) return 0;
   return n > 0 ? Math.min(n, max) : Math.max(n, min);
 };
@@ -545,7 +628,7 @@ const MAX_LATITUDE = 85.051128;
  * @param {L.LatLng} latlng - The latitude and longitude to clamp.
  * @returns {Array<number>} The clamped latitude and longitude.
  */
-const clampLatLng = function (latlng) {
+const clampLatLng = function (latlng: L.LatLngLiteral): [number, number] {
   // Ingress accepts requests only for this range
   return [clamp(latlng.lat, MAX_LATITUDE, -MAX_LATITUDE), clamp(latlng.lng, 179.999999, -180)];
 };
@@ -558,8 +641,8 @@ const clampLatLng = function (latlng) {
  * @param {L.LatLngBounds} bounds - The bounds to clamp.
  * @returns {L.LatLngBounds} The clamped bounds.
  */
-const clampLatLngBounds = function (bounds) {
-  var SW = bounds.getSouthWest(),
+const clampLatLngBounds = function (bounds: L.LatLngBounds) {
+  const SW = bounds.getSouthWest(),
     NE = bounds.getNorthEast();
   return new L.LatLngBounds(window.clampLatLng(SW), window.clampLatLng(NE));
 };
@@ -572,13 +655,14 @@ const clampLatLngBounds = function (bounds) {
  * @param {L.LatLng} point - The point to test.
  * @returns {boolean} True if the point is inside the polygon, false otherwise.
  */
-const isPointInPolygon = (polygon, point) => {
+const isPointInPolygon = (polygon: { x: number; y: number }[], point: { x: number; y: number }) => {
   let inside = 0;
   // j records previous value. Also handles wrapping around.
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    inside ^=
+    inside ^= Number(
       polygon[i].y > point.y !== polygon[j].y > point.y &&
-      point.x - polygon[i].x < ((polygon[j].x - polygon[i].x) * (point.y - polygon[i].y)) / (polygon[j].y - polygon[i].y);
+        point.x - polygon[i].x < ((polygon[j].x - polygon[i].x) * (point.y - polygon[i].y)) / (polygon[j].y - polygon[i].y)
+    );
   }
   // Let's make js as magical as C. Yay.
   return !!inside;
@@ -595,7 +679,7 @@ const isPointInPolygon = (polygon, point) => {
  * @param {string} [input.team] - Team string when input is an object
  * @returns {number} The team ID corresponding to the team string.
  */
-const getTeamId = (input) => {
+const getTeamId = (input: string | { team?: string } | null | undefined) => {
   const teamStr = typeof input === 'string' ? input : input?.team;
   if (window.TEAM_CODENAMES.includes(teamStr)) {
     return window.TEAM_CODENAMES.indexOf(teamStr);
@@ -616,7 +700,7 @@ const SYSTEM_PLAYERS = ['__ADA__', '__JARVIS__', '__MACHINA__'];
  * @param {string} name - The player name to check.
  * @returns {boolean} Returns `true` if the player name is a system account, otherwise `false`.
  */
-const isSystemPlayer = (name) => SYSTEM_PLAYERS.includes(name);
+const isSystemPlayer = (name: string) => SYSTEM_PLAYERS.includes(name);
 
 /**
  * Checks whether a DOM element is currently visible, matching jQuery's ':visible' semantics
@@ -629,10 +713,12 @@ const isSystemPlayer = (name) => SYSTEM_PLAYERS.includes(name);
  * @param {Element} element - The DOM element to test.
  * @returns {boolean} True if the element is visible, false otherwise.
  */
-const _isVisible = (element) => {
-  return !!element && (element.offsetWidth > 0 || element.offsetHeight > 0 || element.getClientRects().length > 0);
+const _isVisible = (element: Element | null | undefined) => {
+  const el = element as HTMLElement | null | undefined;
+  return !!el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
 };
 
+// utils_file adds the rest
 IITC.utils = {
   getURLParam,
   getCookie,
@@ -664,7 +750,7 @@ IITC.utils = {
   getTeamId,
   isSystemPlayer,
   _isVisible,
-};
+} as IITCUtils;
 
 // Map of legacy function names to their new names (or the same name if not renamed)
 const legacyFunctionMappings = {
