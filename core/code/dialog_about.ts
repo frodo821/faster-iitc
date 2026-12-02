@@ -1,5 +1,3 @@
-/* global IITC, log -- eslint */
-
 /**
  * @file The 'About IITC' page of the options window: versions, links, the changelog and the list
  *       of plugins with their changelogs. Plugins that failed to start are marked as such, and the
@@ -7,19 +5,62 @@
  * @module dialog_about
  */
 
+import type { OptionsListItem } from './options';
+
+/** An entry of a changelog, as builds and plugins write it. */
+export interface ChangelogEntry {
+  version: unknown;
+  changes?: unknown[];
+}
+
 /**
- * Plugin information as the page lists it
- *
- * @private
- * @typedef {Object} PluginInfo
- * @property {string} name - Name without the 'IITC plugin:' prefix
- * @property {string} [version] - Version, without the build timestamp it shares with IITC
- * @property {string} [details] - Build name and date, when they say more than the version
- * @property {string} [description]
- * @property {*} [error] - What stopped the plugin's setup
- * @property {boolean} standard - Built together with this IITC
- * @property {Array} [changelog] - Entries `{version, changes}`
+ * What a userscript manager tells of a script (GM_info.script); a plugin wrapper passes it on.
  */
+export interface UserscriptInfo {
+  name?: unknown;
+  version?: string;
+  description?: string;
+}
+
+/**
+ * Information on IITC or a plugin, as the build inserts it and boot collects it
+ */
+export interface ScriptInfo {
+  buildName?: string;
+  dateTimeVersion?: string;
+  pluginId?: string;
+  script?: UserscriptInfo;
+  changelog?: ChangelogEntry[];
+  /** What stopped the setup of a plugin. */
+  error?: unknown;
+}
+
+/** Plugin information as the page lists it. */
+export interface PluginInfo {
+  /** Name without the 'IITC plugin:' prefix. */
+  name: string;
+  /** Version, without the build timestamp it shares with IITC. */
+  version: string | undefined;
+  /** Build name and date, when they say more than the version. */
+  details: string | undefined;
+  description: string | undefined;
+  /** What stopped the plugin's setup. */
+  error: unknown;
+  /** Built together with this IITC. */
+  standard: boolean;
+  changelog: ChangelogEntry[] | undefined;
+}
+
+declare global {
+  interface IITCAbout {
+    setup(): void;
+    _convertPluginInfo(info: ScriptInfo, index: number): PluginInfo;
+  }
+
+  interface IITCNamespace {
+    about: IITCAbout;
+  }
+}
 
 /**
  * Retrieves the IITC version string
@@ -28,12 +69,12 @@
  * @returns {string} The IITC version string
  */
 const getIITCVersion = () => {
-  const iitc = window.script_info;
+  const iitc: ScriptInfo = window.script_info;
   return `${iitc.script?.version || iitc.dateTimeVersion} [${iitc.buildName}]`;
 };
 
 // the build timestamp ending the IITC version ('.20240101.000000'), shared by the standard plugins
-const getIITCVersionAddition = () => window.script_info.script?.version.match(/^\d+\.\d+\.\d+(\..+)$/)?.[1];
+const getIITCVersionAddition = () => (window.script_info as ScriptInfo).script?.version!.match(/^\d+\.\d+\.\d+(\..+)$/)?.[1];
 
 /**
  * Turns the information a plugin was loaded with into what the page shows
@@ -43,7 +84,7 @@ const getIITCVersionAddition = () => window.script_info.script?.version.match(/^
  * @param {number} index - Position of the plugin in the boot order
  * @returns {PluginInfo}
  */
-const convertPluginInfo = (info, index) => {
+const convertPluginInfo = (info: ScriptInfo, index: number): PluginInfo => {
   // Plugins metadata come from 2 sources:
   // - buildName, pluginId, dateTimeVersion: inserted in plugin body by build script
   //   (only standard plugins)
@@ -51,7 +92,7 @@ const convertPluginInfo = (info, index) => {
   //   `script` may be not available if userscript manager does not provide GM_info
   //   (atm: IITC-Mobile for iOS)
   const script = info.script;
-  let name = typeof script?.name === 'string' ? script.name.replace(/^IITC[\s-]+plugin:\s+/i, '') : info.pluginId;
+  let name: string | undefined = typeof script?.name === 'string' ? script.name.replace(/^IITC[\s-]+plugin:\s+/i, '') : info.pluginId;
   let description = script?.description;
   if (!name) {
     if (window.script_info.script) {
@@ -83,7 +124,7 @@ const convertPluginInfo = (info, index) => {
 };
 
 // changelog entries as list entries, versions holding their changes
-const changelogItems = (changelog) =>
+const changelogItems = (changelog: ChangelogEntry[] | undefined): OptionsListItem[] =>
   (changelog ?? []).map((entry) => ({ title: String(entry.version), items: (entry.changes ?? []).map((change) => ({ title: String(change) })) }));
 
 /**
@@ -92,8 +133,8 @@ const changelogItems = (changelog) =>
  * @private
  * @returns {Array<Object>} Entries of a `list` block
  */
-const pluginItems = () => {
-  const pluginsInfo = window.bootPlugins.info;
+const pluginItems = (): OptionsListItem[] => {
+  const pluginsInfo: ScriptInfo[] = window.bootPlugins.info;
   // plugins that have not run their setup yet are listed as they are
   while (window.bootPlugins[0]) {
     pluginsInfo.push(window.bootPlugins.shift().info || {});
@@ -103,7 +144,7 @@ const pluginItems = () => {
     .map(convertPluginInfo)
     .sort((a, b) => (a.name > b.name ? 1 : -1))
     .map((plugin) => {
-      const state = plugin.error ? 'error' : plugin.standard ? 'muted' : undefined;
+      const state = plugin.error ? ('error' as const) : plugin.standard ? ('muted' as const) : undefined;
       const tooltip = [plugin.error ? String(plugin.error) : plugin.description, plugin.details].filter(Boolean).join('\n');
       return {
         title: plugin.name,
