@@ -1,9 +1,18 @@
-/* global IITC */
-
 /**
  * @file Manages the display of different panes of the IITC interface.
  * @module panes
  */
+
+declare global {
+  interface Window {
+    /** The id of the pane shown: `map`, `info`, a chat channel, or a pane of a plugin. */
+    currentPane: string;
+    _setActiveTab(id: string): void;
+    _applyPane(id: string): void;
+    show(id: string): void;
+    hideall(): void;
+  }
+}
 
 /**
  * Tracks the currently active pane.
@@ -18,7 +27,7 @@ window.currentPane = '';
  * @function _setActiveTab
  * @param {string} id - The ID of the pane.
  */
-window._setActiveTab = function (id) {
+window._setActiveTab = function (id: string) {
   document.querySelector('#chatcontrols .active')?.classList.remove('active');
   document.querySelector(`#chatcontrols a[data-channel='${id}']`)?.classList.add('active');
 };
@@ -30,25 +39,31 @@ window._setActiveTab = function (id) {
  * @function _applyPane
  * @param {string} id - The ID of the pane to apply.
  */
-window._applyPane = function (id) {
+window._applyPane = function (id: string) {
   if (IITC.chat.getChannelDesc(id)) {
     IITC.chat.show(id);
     return;
   }
 
   switch (id) {
-    case 'map':
-      $('#map').css({ visibility: 'visible', opacity: '1' });
+    case 'map': {
+      const map = document.getElementById('map');
+      if (map) {
+        map.style.visibility = 'visible';
+        map.style.opacity = '1';
+      }
       IITC.statusbar.show();
-      $('#portal_highlight_select').show();
-      $('#farm_level_select').show();
+      for (const select of document.querySelectorAll<HTMLElement>('#portal_highlight_select, #farm_level_select')) select.style.display = '';
       window._setActiveTab(id);
       break;
-    case 'info':
-      $('#scrollwrapper').show();
+    }
+    case 'info': {
+      const scrollwrapper = document.getElementById('scrollwrapper');
+      if (scrollwrapper) scrollwrapper.style.display = '';
       IITC.portal.display.resetScroll();
       window._setActiveTab(id);
       break;
+    }
   }
 };
 
@@ -58,7 +73,7 @@ window._applyPane = function (id) {
  * @function show
  * @param {string} id - The ID of the pane to show.
  */
-window.show = function (id) {
+window.show = function (id: string) {
   const changed = window.currentPane !== id;
   window.currentPane = id;
 
@@ -76,9 +91,16 @@ window.show = function (id) {
  * @function hideall
  */
 window.hideall = function () {
-  $('#chatcontrols, #chat, #chatinput, #scrollwrapper, #portal_highlight_select').hide();
+  for (const element of document.querySelectorAll<HTMLElement>('#chatcontrols, #chat, #chatinput, #scrollwrapper, #portal_highlight_select')) {
+    element.style.display = 'none';
+  }
   IITC.statusbar.hide();
-  $('#farm_level_select').hide();
-  $('#map').css({ visibility: 'hidden', opacity: '0' });
+  const farmLevelSelect = document.getElementById('farm_level_select');
+  if (farmLevelSelect) farmLevelSelect.style.display = 'none';
+  const map = document.getElementById('map');
+  if (map) {
+    map.style.visibility = 'hidden';
+    map.style.opacity = '0';
+  }
   IITC.popover.close();
 };
