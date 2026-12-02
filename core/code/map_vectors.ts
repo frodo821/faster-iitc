@@ -1018,7 +1018,7 @@ IITC.map.setupVectors = function () {
   };
   // the paths of plugins (Player Tracker, Draw Tools, ...) go to GL layers too: the large Leaflet canvases cost
   // the most to composite while the map moves
-  if (gl && window.map) IITC.map.GLVectorLayer.installForPlugins(window.map);
+  if (gl && window.map) IITC.map.GLVectorLayer.installForPlugins(window.map as VectorMap);
   // with WebGL, the text labels of plugins are drawn on the GPU too
   if (gl && IITC.map.GLLabelLayer && window.map) {
     IITC.map.GLLabelLayer.install();

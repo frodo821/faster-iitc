@@ -1,4 +1,85 @@
-/* global IITC, L, log -- eslint */
+import type { LayerChooser } from './layerchooser';
+
+/** The options IITC.map.setup creates the map with; app.ts and boot plugins extend them. */
+type MapSetupOptions = L.MapOptions;
+
+interface TooltipAnchors {
+  readonly pinHead: readonly [number, number];
+  readonly pinTip: readonly [number, number];
+}
+
+declare global {
+  interface IITCMap {
+    layerOffWarningTemplate: string;
+    osmAttributionTemplate: string;
+    tooltipAnchors: TooltipAnchors;
+    options: MapSetupOptions;
+    setup(): void;
+    initialize(): void;
+  }
+  interface Window {
+    /** the Leaflet map, from IITC.map.setup on */
+    map: L.Map;
+    /** the layer chooser of the map, from IITC.map.setup on */
+    layerChooser: LayerChooser;
+    // legacy aliases of IITC.map
+    setupMap: IITCMap['setup'];
+    mapOptions: IITCMap['options'];
+    mapDataRequest: IITCMap['request'];
+  }
+}
+
+// the S2 projection and CRS core adds to Leaflet, with the radius of the earth of the game
+type SphericalMercatorProjection = L.Projection & { R: number; MAX_LATITUDE: number; S2: SphericalMercatorProjection };
+
+declare module 'leaflet' {
+  /* eslint-disable no-var, @typescript-eslint/no-namespace -- what core and its libraries add to Leaflet */
+  namespace CRS {
+    var S2: L.CRS;
+  }
+  namespace GridLayer {
+    var GoogleMutant: GoogleMutantConstructor;
+  }
+  /* eslint-enable no-var, @typescript-eslint/no-namespace */
+}
+
+// the CRS Leaflet calculates distances on the earth with
+type EarthCRS = L.CRS & { R: number };
+
+/** A base layer of Google Maps, by the GoogleMutant plugin (core/external). */
+interface GoogleMutant extends L.GridLayer {
+  addGoogleLayer(name: string): void;
+}
+
+// what core replaces of its prototype, and the fields those read
+interface GoogleMutantPrototype {
+  _setupAttribution(this: GoogleMutantInternals, ev: { positions: Map<unknown, Element> }): void;
+  onRemove(this: GoogleMutantInternals, map: L.Map): void;
+}
+interface GoogleMutantInternals {
+  _map: L.Map | undefined;
+  _attributionText?: string;
+}
+
+interface GoogleMutantConstructor {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the options of the Google map, and of the layer
+  new (options: Record<string, any>): GoogleMutant;
+  prototype: GoogleMutantPrototype;
+}
+
+// the Google Maps API the GoogleMutant plugin loads
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- an API of Google, not typed here
+declare const google: any;
+
+// the internals of Leaflet the setup reaches
+type MapInternals = L.Map & { _controlCorners: Record<string, HTMLElement> };
+type MarkerInternals = L.Marker & { _icon?: HTMLElement; _shadow?: HTMLElement; _setPos(pos: L.Point): void };
+
+/** A map position: center and zoom. */
+interface Position {
+  center: [number, number];
+  zoom: number;
+}
 
 /**
  * Namespace for the Leaflet map: setup, map options and the live map data request instance.
@@ -6,7 +87,7 @@
  * @memberof IITC
  * @namespace map
  */
-IITC.map = {};
+IITC.map = {} as IITCMap;
 
 /**
  * Default map layer
@@ -45,8 +126,8 @@ IITC.map.osmAttributionTemplate =
  * new L.Icon({ iconUrl, iconSize: [25, 41], iconAnchor: [12, 41], tooltipAnchor: IITC.map.tooltipAnchors.pinTip });
  */
 IITC.map.tooltipAnchors = Object.freeze({
-  pinHead: Object.freeze([16, -28]),
-  pinTip: Object.freeze([4, 0]),
+  pinHead: Object.freeze([16, -28] as [number, number]),
+  pinTip: Object.freeze([4, 0] as [number, number]),
 });
 
 function setupCRS() {
@@ -60,10 +141,10 @@ function setupCRS() {
   // (Yes, Leaflet is not consistent here, e.g. see https://github.com/Leaflet/Leaflet/pull/6928)
 
   // this affects LatLng.distanceTo(), which is currently used in most iitc plugins
-  L.CRS.Earth.R = EARTH_RADIUS_METERS;
+  (L.CRS.Earth as EarthCRS).R = EARTH_RADIUS_METERS;
 
   // this affects Map.distance(), which is known to be used in draw-tools
-  const SphericalMercator = L.Projection.SphericalMercator;
+  const SphericalMercator = L.Projection.SphericalMercator as SphericalMercatorProjection;
   SphericalMercator.S2 = L.extend({}, SphericalMercator, {
     R: EARTH_RADIUS_METERS,
     bounds: (function () {
@@ -92,10 +173,11 @@ function setupCRS() {
  * @param {number|string} zoom - Zoom level value or string that can be converted to a number.
  * @returns {Object} An object containing normalized center (latitude and longitude) and zoom level.
  */
-function normLL(lat, lng, zoom) {
+function normLL(lat: number | string, lng: number | string, zoom?: number | string | null): Position {
   return {
-    center: [parseFloat(lat) || 0, parseFloat(lng) || 0],
-    zoom: parseInt(zoom) || window.DEFAULT_ZOOM,
+    // as given: parseFloat and parseInt take numbers too, and give NaN for nothing
+    center: [parseFloat(lat as string) || 0, parseFloat(lng as string) || 0],
+    zoom: parseInt(zoom as string) || window.DEFAULT_ZOOM,
   };
 }
 
@@ -106,7 +188,7 @@ function normLL(lat, lng, zoom) {
  * @function getPosition
  * @returns {Object} An object containing the map's position and zoom level, or undefined if not found.
  */
-function getPosition() {
+function getPosition(): Position | undefined {
   const url = window.getURLParam;
 
   const zoom = url('z');
@@ -117,10 +199,10 @@ function getPosition() {
     return normLL(parseInt(latE6) / 1e6, parseInt(lngE6) / 1e6, zoom);
   }
 
-  let ll = url('ll') || url('pll');
-  if (ll) {
+  const llParam = url('ll') || url('pll');
+  if (llParam) {
     log.debug('mappos: reading stock Intel URL params');
-    ll = ll.split(',');
+    const ll = llParam.split(',');
     return normLL(ll[0], ll[1], zoom);
   }
 
@@ -144,7 +226,7 @@ const CARTO_API_KEY = 'cb1_2d98_1_8c4c1ddaeb0a769373718043';
  * @returns {Object.<String, L.TileLayer>} The layers by name
  */
 function createCartoLayers() {
-  const layers = {};
+  const layers: Record<string, L.TileLayer> = {};
   const url = () => {
     const key = IITC.options.get('api-keys.carto').trim() || CARTO_API_KEY;
     return `https://{s}.basemaps.cartocdn.com/{theme}/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}`;
@@ -166,8 +248,9 @@ function createCartoLayers() {
   });
 
   const attribution = IITC.map.osmAttributionTemplate;
-  layers['CartoDB Dark Matter'] = L.tileLayer(url(), { attribution, theme: 'dark_all', isDark: true });
-  layers['CartoDB Positron'] = L.tileLayer(url(), { attribution, theme: 'light_all', isDark: false });
+  // `theme` fills the url template; `isDark` is read by the layer chooser
+  layers['CartoDB Dark Matter'] = L.tileLayer(url(), { attribution, theme: 'dark_all', isDark: true } as L.TileLayerOptions);
+  layers['CartoDB Positron'] = L.tileLayer(url(), { attribution, theme: 'light_all', isDark: false } as L.TileLayerOptions);
   return layers;
 }
 
@@ -180,7 +263,7 @@ function createCartoLayers() {
  *                   object is a named map layer, with its value being the corresponding Leaflet tile layer object.
  */
 function createDefaultBaseMapLayers() {
-  const baseLayers = {};
+  const baseLayers: Record<string, L.Layer> = {};
 
   /*
   // OpenStreetMap attribution - required by several of the layers
@@ -234,7 +317,7 @@ function createDefaultBaseMapLayers() {
  * @returns {Object.<String, L.LayerGroup>} An object containing overlay layers for portals, links, fields, and factions
  */
 function createDefaultOverlays() {
-  const addLayers = {};
+  const addLayers: Record<string, L.Layer> = {};
 
   const l0Layer = new IITC.filters.FilterLayer({
     name: 'Unclaimed/Placeholder Portals',
@@ -310,12 +393,14 @@ function createDefaultOverlays() {
  */
 function flattenMarkerTransforms() {
   if (!L.Browser.any3d) return;
-  const setPos = L.Marker.prototype._setPos;
-  L.Marker.prototype._setPos = function (pos) {
+  const prototype = L.Marker.prototype as MarkerInternals;
+  const setPos = prototype._setPos;
+  prototype._setPos = function (this: MarkerInternals, pos: L.Point) {
     setPos.call(this, pos);
     const transform = `translate(${pos.x}px,${pos.y}px)`;
-    if (this._icon) this._icon.style[L.DomUtil.TRANSFORM] = transform;
-    if (this._shadow) this._shadow.style[L.DomUtil.TRANSFORM] = transform;
+    // L.DomUtil.TRANSFORM names the transform property of the browser
+    if (this._icon) this._icon.style[L.DomUtil.TRANSFORM as 'transform'] = transform;
+    if (this._shadow) this._shadow.style[L.DomUtil.TRANSFORM as 'transform'] = transform;
   };
 }
 
@@ -344,7 +429,7 @@ IITC.map.setup = function () {
   setupCRS();
   flattenMarkerTransforms();
 
-  document.getElementById('map').textContent = ''; // clear 'Loading, please wait'
+  document.getElementById('map')!.textContent = ''; // clear 'Loading, please wait'
 
   const map = L.map(
     'map',
@@ -364,7 +449,7 @@ IITC.map.setup = function () {
       IITC.map.options
     )
   );
-  const max_lat = map.options.crs.projection.MAX_LATITUDE;
+  const max_lat = (map.options.crs as L.CRS & { projection: SphericalMercatorProjection }).projection.MAX_LATITUDE;
   map.setMaxBounds([
     [max_lat, 360],
     [-max_lat, -360],
@@ -384,7 +469,7 @@ IITC.map.setup = function () {
     chatControlArea.style.height = '108px';
     chatControlArea.style.pointerEvents = 'none';
     chatControlArea.style.margin = '0';
-    map._controlCorners.bottomleft.appendChild(chatControlArea);
+    (map as MapInternals)._controlCorners.bottomleft.appendChild(chatControlArea);
   }
   const baseLayers = createDefaultBaseMapLayers();
   const overlays = createDefaultOverlays();
@@ -394,9 +479,9 @@ IITC.map.setup = function () {
   // as users often become confused if they accidentally switch a standard layer off, display a warning in this case
   const someStandardLayerOff = Object.values(overlays).some((layer) => !map.hasLayer(layer));
   if (someStandardLayerOff) {
-    const portalDetails = document.getElementById('portaldetails');
+    const portalDetails = document.getElementById('portaldetails')!;
     portalDetails.innerHTML = IITC.map.layerOffWarningTemplate;
-    document.getElementById('enable_standard_layers').addEventListener('click', function () {
+    document.getElementById('enable_standard_layers')!.addEventListener('click', function () {
       Object.values(overlays).forEach((overlay) => {
         if (!map.hasLayer(overlay)) {
           map.addLayer(overlay);
@@ -417,7 +502,6 @@ IITC.map.setup = function () {
     if (!this._map?.attributionControl) {
       return;
     }
-    // eslint-disable-next-line
     const pos = google.maps.ControlPosition;
     const container = ev.positions.get(pos.BOTTOM_RIGHT);
     const attribution = container?.querySelector('span')?.textContent;
@@ -427,7 +511,7 @@ IITC.map.setup = function () {
     }
   };
   const originalGoogleMutantOnRemove = L.GridLayer.GoogleMutant.prototype.onRemove;
-  L.GridLayer.GoogleMutant.prototype.onRemove = function (map) {
+  L.GridLayer.GoogleMutant.prototype.onRemove = function (map: L.Map) {
     originalGoogleMutantOnRemove.call(this, map);
     if (this._attributionText && map.attributionControl) {
       map.attributionControl.removeAttribution(this._attributionText);
@@ -472,7 +556,7 @@ IITC.map.initialize = function () {
 
   // set base layer
   const stored = layerChooser.getLayer(layerChooser.lastBaseLayerName);
-  map.addLayer(stored || layerChooser.getLayer(DEFAULT_MAP));
+  map.addLayer((stored || layerChooser.getLayer(DEFAULT_MAP))!);
 
   // (setting an initial position, before a base layer is added, causes issues with leaflet) // todo check
   let pos = getPosition();
@@ -480,7 +564,8 @@ IITC.map.initialize = function () {
     pos = { center: [0, 0], zoom: 1 };
     map.locate({ setView: true });
   }
-  map.setView(pos.center, pos.zoom, { reset: true });
+  // `reset`, an option of Leaflet left out of its types, sets the view anew
+  map.setView(pos.center, pos.zoom, { reset: true } as L.ZoomPanOptions);
 
   parseURLParameters();
 
@@ -498,20 +583,21 @@ IITC.map.initialize = function () {
   IITC.map.request.start();
 
   // Store the map position in cookies on moveend
-  map.on('moveend', function () {
+  map.on('moveend', function (this: L.Map) {
     const center = this.getCenter().wrap();
-    window.writeCookie('ingress.intelmap.lat', center.lat);
-    window.writeCookie('ingress.intelmap.lng', center.lng);
-    window.writeCookie('ingress.intelmap.zoom', this.getZoom());
+    // numbers, as always: the cookie takes them as text
+    window.writeCookie('ingress.intelmap.lat', center.lat as unknown as string);
+    window.writeCookie('ingress.intelmap.lng', center.lng as unknown as string);
+    window.writeCookie('ingress.intelmap.zoom', this.getZoom() as unknown as string);
   });
 };
 
 const parseURLParameters = () => {
   // read here ONCE, so the URL is only evaluated one time after the
   // necessary data has been loaded.
-  let pll = window.getURLParam('pll');
-  if (pll) {
-    pll = pll.split(',');
+  const pllParam = window.getURLParam('pll');
+  if (pllParam) {
+    const pll = pllParam.split(',');
     const center = normLL(pll[0], pll[1]).center;
     const latLng = new L.LatLng(center[0], center[1]);
     IITC.portal.selectWhenLoadedByLatLng(latLng);

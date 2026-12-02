@@ -54,8 +54,9 @@ interface LayerListEntry {
 type LayerRef = L.Layer | string | HTMLElement;
 
 /** `window.layerChooser`, the instance IITC.map.setup creates. */
-export interface LayerChooser extends Omit<L.Control.Layers, 'options' | 'addBaseLayer' | 'addOverlay' | 'removeLayer'> {
+export interface LayerChooser extends Omit<L.Control.Layers, 'options' | 'addTo' | 'addBaseLayer' | 'addOverlay' | 'removeLayer'> {
   options: LayerChooserOptions;
+  addTo(map: L.Map): this;
   _overlayStatus: Record<string, boolean>;
   _mapToAdd: L.Map | undefined;
   /** the name of the base layer recorded, to show when it is added */

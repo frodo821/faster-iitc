@@ -366,7 +366,7 @@ IITC.map.Request.prototype.mapMoveEnd = function () {
   // longitude is compared as fetched, past 180 included; latitude beyond the projection limit is
   // outside every possible fetch, so it must not count against the area we have
   const view = window.map.getBounds();
-  const maxLat = window.map.options.crs.projection.MAX_LATITUDE;
+  const maxLat = (window.map.options.crs as L.CRS & { projection: { MAX_LATITUDE: number } }).projection.MAX_LATITUDE;
   const bounds = new L.LatLngBounds([Math.max(view.getSouth(), -maxLat), view.getWest()], [Math.min(view.getNorth(), maxLat), view.getEast()]);
 
   if (this.fetchedDataParams) {

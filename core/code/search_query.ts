@@ -130,8 +130,8 @@ class Query implements SearchQuery {
         if (event.type === 'dblclick') {
           IITC.portal.zoomToAndShow(guid, latLng);
         } else if (window.portals[guid]) {
-          if (!window.map.getBounds().contains(position)) {
-            window.map.setView(position);
+          if (!window.map.getBounds().contains(position!)) {
+            window.map.setView(position!);
           }
           IITC.portal.display.renderDetails(guid);
         } else {
