@@ -1,5 +1,3 @@
-/* global log -- eslint */
-
 /**
  * @file Plugin hooks for IITC. This file defines the infrastructure for managing and executing hooks,
  * which are used to trigger custom plugin actions at specific points in the application lifecycle.
@@ -66,10 +64,28 @@
  * @module hooks
  */
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data of each event is its own
+type HookCallback = (data?: any) => unknown;
+
+declare global {
+  interface Window {
+    /** The handlers of each event, in the order added. Plugins read and replace these lists. */
+    _hooks: Record<string, HookCallback[]>;
+    VALID_HOOKS: string[];
+    runHooks(event: string, data?: unknown): boolean;
+    pluginCreateHook(): void;
+    addHook(event: string, callback: HookCallback): void;
+    removeHook(event: string, callback: HookCallback): void;
+  }
+}
+
+// a handler removed during a run takes this place in the list being run
+const noop = function () {};
+
 window._hooks = {};
 window.VALID_HOOKS = []; // stub for compatibility
 
-var isRunning = 0;
+let isRunning = 0;
 
 /**
  * Executes all callbacks associated with a given hook event.
@@ -79,22 +95,25 @@ var isRunning = 0;
  * @param {Object} [data] - Additional data to pass to each callback.
  * @returns {boolean} Returns `false` if the execution of the callbacks was interrupted, otherwise `true`.
  */
-window.runHooks = function (event, data) {
+window.runHooks = function (event: string, data?: unknown) {
   if (!window._hooks[event]) {
     return true;
   }
-  var interrupted = false;
+  const listeners = window._hooks[event];
+  let interrupted = false;
   isRunning++;
-  $.each(window._hooks[event], function (ind, callback) {
+  // handlers added during the run wait for the next one
+  for (let i = 0, length = listeners.length; i < length; i++) {
+    const callback = listeners[i];
     try {
       if (callback(data) === false) {
         interrupted = true;
-        return false; // break from $.each
+        break;
       }
     } catch (e) {
       log.error('error running hook ' + event, '\n' + e, '\ncallback: ', callback, '\ndata: ', data);
     }
-  });
+  }
   isRunning--;
   return !interrupted;
 };
@@ -108,7 +127,7 @@ window.pluginCreateHook = function () {}; // stub for compatibility
  * @param {string} event - The name of the hook event.
  * @param {Function} callback - The callback function to be executed when the event is triggered.
  */
-window.addHook = function (event, callback) {
+window.addHook = function (event: string, callback: HookCallback) {
   if (typeof callback !== 'function') {
     throw new Error('Callback must be a function.');
   }
@@ -128,19 +147,19 @@ window.addHook = function (event, callback) {
  * @param {string} event - The name of the hook event.
  * @param {Function} callback - The callback function to be removed.
  */
-window.removeHook = function (event, callback) {
+window.removeHook = function (event: string, callback: HookCallback) {
   if (typeof callback !== 'function') {
     throw new Error('Callback must be a function.');
   }
 
-  var listeners = window._hooks[event];
+  let listeners = window._hooks[event];
   if (listeners) {
-    var index = listeners.indexOf(callback);
+    const index = listeners.indexOf(callback);
     if (index === -1) {
       log.warn("Callback wasn't registered for this event.");
     } else {
       if (isRunning) {
-        listeners[index] = $.noop;
+        listeners[index] = noop;
         window._hooks[event] = listeners = listeners.slice();
       }
       listeners.splice(index, 1);

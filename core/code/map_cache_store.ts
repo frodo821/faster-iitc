@@ -26,6 +26,12 @@ export interface CacheStore {
   clear(): Promise<void>;
 }
 
+declare global {
+  interface IITCMap {
+    CacheStore: { open(name: string): Promise<CacheStore | undefined> };
+  }
+}
+
 const DB_PREFIX = 'iitc-cache-';
 const DB_VERSION = 2;
 // the data of the entries, by key, and their index: time, expiry and size, small enough to load whole

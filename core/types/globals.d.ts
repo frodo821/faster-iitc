@@ -1,13 +1,25 @@
 /**
  * The globals core shares with plugins, and the ones the build gives each module.
  *
- * They start loose, and get their real types as the modules that define them are converted to TypeScript.
+ * The namespaces start loose: a module converted to TypeScript adds the members it defines, with
+ * `declare global { interface IITCMap { Cache: CacheConstructor } }` and the like. Members not declared yet are `any`.
  */
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- members of modules not converted yet */
+
 declare global {
-  /** The root of the core API, shared with plugins. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const IITC: any;
+  /** `IITC`, the root of the core API shared with plugins. */
+  interface IITCNamespace {
+    [key: string]: any;
+    map: IITCMap;
+  }
+
+  /** `IITC.map`: map data, its requests, cache and rendering. */
+  interface IITCMap {
+    [key: string]: any;
+  }
+
+  const IITC: IITCNamespace;
 
   /** The logger of the module, named after its file (see tools/build-core.mjs). */
   const log: Logger;
@@ -24,8 +36,7 @@ declare global {
   }
 
   interface Window {
-    // the window properties core and plugins share: typed as their modules are converted
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // the window properties core and plugins share: declared by their modules as they are converted
     [key: string]: any;
   }
 }

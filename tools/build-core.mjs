@@ -8,6 +8,7 @@
  * names that clash between modules (`log` to `log5`, say), and plugins read the source of core functions, some to
  * patch them through toString() and eval, where the names must stay as written. So modules share nothing but the
  * globals (`IITC`, `window`); an `import` between them may only bring types.
+ * (tsconfig.json has every file be a module, so that TypeScript keeps the names of each to itself.)
  *
  * The modules run in the order they always did: the polyfills first, then by file name.
  *

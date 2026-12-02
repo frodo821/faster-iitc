@@ -50,6 +50,12 @@ interface CacheConstructor {
   prototype: Cache;
 }
 
+declare global {
+  interface IITCMap {
+    Cache: CacheConstructor;
+  }
+}
+
 /**
  * Manages a cache for map data tiles. The cache has a maximum age and size limit,
  * and these limits can vary for mobile and desktop environments.
