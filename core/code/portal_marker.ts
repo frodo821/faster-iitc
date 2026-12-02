@@ -1,5 +1,3 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * Namespace for creating, updating and styling portal markers on the map.
  *
@@ -7,21 +5,116 @@
  * @namespace marker
  */
 
+import type { PortalData } from './portal';
+
+/** The options of a portal marker: its style, and the portal data plugins read there. */
+export interface PortalMarkerOptions extends L.CircleMarkerOptions {
+  guid: string;
+  /** the level, 0 for neutral portals */
+  level: number;
+  /** the team id, as IITC.utils.getTeamId gives it */
+  team: number;
+  /** @deprecated the entity array; use guid, timestamp and data */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the entity array, straight from the server
+  ent?: any;
+  timestamp: number;
+  data: PortalData;
+  prefetchTimer?: ReturnType<typeof setTimeout>;
+}
+
+/** `L.PortalMarker`: the circle marker of a portal. */
+export interface PortalMarker extends L.CircleMarker {
+  options: PortalMarkerOptions;
+  _details: PortalData;
+  _selected: boolean | undefined;
+  _level: number;
+  _team: number;
+  willUpdate(details: PortalData): boolean;
+  updateDetails(details: PortalData): void;
+  getDetails(): PortalData;
+  isPlaceholder(): boolean;
+  hasFullDetails(): boolean;
+  /** stores the style only, for highlighters; setMarkerStyle draws it */
+  setStyle(style: L.PathOptions): this;
+  setMarkerStyle(style?: L.CircleMarkerOptions): this;
+  setSelected(selected?: boolean): void;
+  _style(): L.CircleMarkerOptions;
+  _scale(): { radius: number; weight: number };
+}
+
+/** The style statics of `L.PortalMarker`, by level where it says so. */
+export interface PortalMarkerStatics {
+  portalBaseStyle: L.PathOptions;
+  placeholderStyle: { dashArray: string; weight: number };
+  LEVEL_TO_WEIGHT: number[];
+  LEVEL_TO_RADIUS: number[];
+}
+
+export interface PortalMarkerConstructor extends PortalMarkerStatics {
+  new (latlng: L.LatLngExpression, data: PortalData): PortalMarker;
+  prototype: PortalMarker;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as L.Class.extend
+  extend(props: any): any;
+}
+
+/** What the style of a marker is computed from: the team id and the level. */
+interface StyleDetails {
+  team: number;
+  level?: number;
+}
+
+// the constructor body of Leaflet classes, which @types/leaflet leaves out
+interface LeafletInitialize {
+  initialize(this: L.CircleMarker, latlng: L.LatLngExpression, options?: L.CircleMarkerOptions): void;
+}
+
+interface ScaleSteps {
+  mobile: number[][];
+  desktop: number[][];
+}
+
+declare module 'leaflet' {
+  // eslint-disable-next-line no-var -- a class core adds to Leaflet
+  var PortalMarker: PortalMarkerConstructor;
+}
+
+declare global {
+  interface IITCPortalMarker {
+    scale(): number;
+    scaleSteps: ScaleSteps;
+    create(latlng: L.LatLngExpression, data: PortalData): PortalMarker;
+    setStyle(marker: PortalMarker, selected?: boolean): void;
+    getStyleOptions(details: StyleDetails): L.CircleMarkerOptions;
+  }
+
+  interface IITCPortal {
+    marker: IITCPortalMarker;
+  }
+
+  interface Window {
+    // legacy names of the IITC.portal.marker functions
+    portalMarkerScale: IITCPortalMarker['scale'];
+    createMarker: IITCPortalMarker['create'];
+    setMarkerStyle: IITCPortalMarker['setStyle'];
+    getMarkerStyleOptions: IITCPortalMarker['getStyleOptions'];
+  }
+}
+
 const PREFETCH_TIME = 200; // if the mouse stays these miliseconds on the marker prefetch portal details
 
 // portal hooks
-function handler_portal_click(e) {
+function handler_portal_click(e: L.LeafletEvent) {
   IITC.portal.display.select(e.target.options.guid, e.type);
   IITC.portal.display.renderDetails(e.target.options.guid);
 }
 
-function handler_portal_dblclick(e) {
+function handler_portal_dblclick(e: L.LeafletEvent) {
   IITC.portal.display.select(e.target.options.guid, e.type);
   IITC.portal.display.renderDetails(e.target.options.guid);
   window.map.setView(e.target.getLatLng(), window.DEFAULT_ZOOM);
 }
 
-function handler_portal_contextmenu(e) {
+function handler_portal_contextmenu(e: L.LeafletEvent) {
   IITC.portal.display.select(e.target.options.guid, e.type);
   IITC.portal.display.renderDetails(e.target.options.guid);
   if (IITC.utils.isSmartphone()) {
@@ -34,16 +127,16 @@ function handler_portal_contextmenu(e) {
   }
 }
 
-function handler_portal_mouse_enter(e) {
+function handler_portal_mouse_enter(e: L.LeafletEvent) {
   window.clearTimeout(e.target.options.prefetchTimer);
   e.target.options.prefetchTimer = window.setTimeout(() => do_prefetch(e), PREFETCH_TIME);
 }
 
-function handler_portal_mouse_leave(e) {
+function handler_portal_mouse_leave(e: L.LeafletEvent) {
   window.clearTimeout(e.target.options.prefetchTimer);
 }
 
-function do_prefetch(e) {
+function do_prefetch(e: L.LeafletEvent) {
   const guid = e.target.options.guid;
   if (guid && !IITC.portal.details.isFresh(guid)) {
     log.debug(`prefetch portal details ${guid}`);
@@ -52,7 +145,7 @@ function do_prefetch(e) {
 }
 
 // the level whose size a marker takes: Machina portals may take the size of level 1, so their clusters do not overlap
-const sizeLevel = (team, level) => (team === window.TEAM_MAC && level > 0 && IITC.options.get('iitc.machinaAtLevel1') ? 1 : level);
+const sizeLevel = (team: number, level: number) => (team === window.TEAM_MAC && level > 0 && IITC.options.get('iitc.machinaAtLevel1') ? 1 : level);
 
 L.PortalMarker = L.CircleMarker.extend({
   options: {},
@@ -74,10 +167,10 @@ L.PortalMarker = L.CircleMarker.extend({
     // portal level   0  1  2  3  4  5  6  7  8
     LEVEL_TO_WEIGHT: [2, 2, 2, 2, 2, 3, 3, 4, 4],
     LEVEL_TO_RADIUS: [7, 7, 7, 7, 8, 8, 9, 10, 11],
-  },
+  } satisfies PortalMarkerStatics,
 
-  initialize: function (latlng, data) {
-    L.CircleMarker.prototype.initialize.call(this, latlng, { renderer: IITC.map.vectors?.portals });
+  initialize: function (latlng: L.LatLngExpression, data: PortalData) {
+    (L.CircleMarker.prototype as unknown as LeafletInitialize).initialize.call(this, latlng, { renderer: IITC.map.vectors?.portals });
     this._selected = data.guid === window.selectedPortal;
     this.updateDetails(data);
 
@@ -88,7 +181,7 @@ L.PortalMarker = L.CircleMarker.extend({
     this.on('mouseout', handler_portal_mouse_leave);
   },
 
-  willUpdate: function (details) {
+  willUpdate: function (details: PortalData) {
     // details are from a placeholder
     if (details.level === undefined) {
       // if team differs and corresponding link is more recent (ignore field)
@@ -131,7 +224,7 @@ L.PortalMarker = L.CircleMarker.extend({
     return false;
   },
 
-  updateDetails: function (details) {
+  updateDetails: function (details: PortalData) {
     if (this._details) {
       // portal has been moved
       if (this._details.latE6 !== details.latE6 || this._details.lngE6 !== details.lngE6) {
@@ -165,7 +258,7 @@ L.PortalMarker = L.CircleMarker.extend({
           'owner',
           'artifactDetail',
         ].forEach((prop) => {
-          if (details[prop]) this._details[prop] = details[prop];
+          if (details[prop as keyof PortalData]) (this._details as unknown as Record<string, unknown>)[prop] = details[prop as keyof PortalData];
         });
         // smarter update for history (cause it's missing sometimes)
         if (details.history) {
@@ -176,8 +269,8 @@ L.PortalMarker = L.CircleMarker.extend({
               log.warn('new portal data has lost some history');
             }
             this._details.history._raw |= details.history._raw;
-            ['visited', 'captured', 'scoutControlled'].forEach((prop) => {
-              this._details.history[prop] ||= details.history[prop];
+            (['visited', 'captured', 'scoutControlled'] as const).forEach((prop) => {
+              this._details.history![prop] ||= details.history![prop];
             });
           }
         }
@@ -195,7 +288,7 @@ L.PortalMarker = L.CircleMarker.extend({
       this._details = details;
     }
 
-    this._level = parseInt(this._details.level) || 0;
+    this._level = parseInt(this._details.level as unknown as string) || 0;
     this._team = IITC.utils.getTeamId(this._details.team);
 
     // the data returns unclaimed portals as level 1 - but IITC wants them treated as level 0
@@ -232,23 +325,23 @@ L.PortalMarker = L.CircleMarker.extend({
     return !!this._details.mods;
   },
 
-  setStyle: function (style) {
+  setStyle: function (style: L.PathOptions) {
     // stub for highlighters
     L.Util.setOptions(this, style);
     return this;
   },
 
-  setMarkerStyle: function (style) {
+  setMarkerStyle: function (style?: L.CircleMarkerOptions) {
     const styleOptions = L.Util.extend(this._style(), style);
     L.Util.setOptions(this, styleOptions);
 
     L.Util.setOptions(this, IITC.portal.highlighter.highlight(this));
 
-    const selected = L.extend({ radius: this.options.radius }, this._selected && { color: window.COLOR_SELECTED_PORTAL });
+    const selected = L.extend({ radius: this.options.radius }, (this._selected && { color: window.COLOR_SELECTED_PORTAL }) as L.PathOptions);
     return L.CircleMarker.prototype.setStyle.call(this, selected);
   },
 
-  setSelected: function (selected) {
+  setSelected: function (selected?: boolean) {
     if (selected === false) {
       this._selected = false;
     } else {
@@ -263,7 +356,7 @@ L.PortalMarker = L.CircleMarker.extend({
   },
 
   _style: function () {
-    let dashArray = null;
+    let dashArray: string | null = null;
     // dashed outline for placeholder portals
     if (this.isPlaceholder()) {
       dashArray = L.PortalMarker.placeholderStyle.dashArray;
@@ -294,7 +387,7 @@ L.PortalMarker = L.CircleMarker.extend({
       weight: lvlWeight,
     };
   },
-});
+} satisfies ThisType<PortalMarker> & object) as unknown as PortalMarkerConstructor;
 
 /**
  * Zoom -> scale breakpoints for portal markers as `[minZoom, scale]` tiers, checked from the highest zoom down
@@ -302,7 +395,7 @@ L.PortalMarker = L.CircleMarker.extend({
  * @memberof IITC.portal.marker
  * @type {{mobile: number[][], desktop: number[][]}}
  */
-const scaleSteps = {
+const scaleSteps: ScaleSteps = {
   mobile: [
     [16, 1.5],
     [14, 1.2],
@@ -339,7 +432,7 @@ const scale = function () {
  * @param {Object} data - The IITC-specific entity data to be stored in the marker options.
  * @returns {L.PortalMarker} A Leaflet circle marker representing the portal.
  */
-const create = function (latlng, data) {
+const create = function (latlng: L.LatLngExpression, data: PortalData) {
   return new L.PortalMarker(latlng, data);
 };
 
@@ -350,7 +443,7 @@ const create = function (latlng, data) {
  * @param {L.PortalMarker} marker - The portal marker whose style will be set.
  * @param {boolean} selected - Indicates if the portal is selected.
  */
-const setStyle = function (marker, selected) {
+const setStyle = function (marker: PortalMarker, selected?: boolean) {
   marker.setSelected(selected);
 };
 
@@ -361,7 +454,7 @@ const setStyle = function (marker, selected) {
  * @param {Object} details - Details of the portal, including team and level.
  * @returns {Object} Style options for the portal marker.
  */
-const getStyleOptions = function (details) {
+const getStyleOptions = function (details: StyleDetails) {
   const scale = IITC.portal.marker.scale();
 
   const level = Math.floor(details.level || 0);
@@ -370,7 +463,7 @@ const getStyleOptions = function (details) {
   let lvlWeight = L.PortalMarker.LEVEL_TO_WEIGHT[size] * Math.sqrt(scale);
   const lvlRadius = L.PortalMarker.LEVEL_TO_RADIUS[size] * scale;
 
-  let dashArray = null;
+  let dashArray: string | null = null;
   // thinner and dashed outline for placeholder portals
   if (details.team !== window.TEAM_NONE && level === 0) {
     lvlWeight = L.PortalMarker.placeholderStyle.weight;
