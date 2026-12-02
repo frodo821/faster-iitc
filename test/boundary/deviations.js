@@ -32,6 +32,12 @@ export const deviations = {
     fork: true,
     why: 'the selected portal is reloaded once its details go stale, not only when it is selected again',
   },
+  // with the WebGL option on, text label markers of registered icon classes have no element
+  labelMarkerElement: {
+    upstream: true,
+    fork: false,
+    why: 'Portal Names and Portal Levels labels are drawn by IITC.map.GLLabelLayer, not as DOM elements (iitc.glVectors only)',
+  },
 };
 
 /**

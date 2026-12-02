@@ -50,6 +50,21 @@ IITC.options.register('iitc', {
       onChange: () => IITC.portal.highlighter.resetAll(),
     },
     {
+      type: 'boolean',
+      key: 'tiledVectors',
+      title: 'Draw portals, links and fields in tiles',
+      description: 'Keeps the drawing between moves, for smooth panning and zooming. Turn off to draw them as before. Applies after reload',
+      default: true,
+    },
+    {
+      type: 'boolean',
+      key: 'glVectors',
+      title: 'Draw portals, links, fields and labels with WebGL (experimental)',
+      description:
+        'Draws them on the GPU, at every frame of a move, instead of in tiles; also the text labels of Portal Names and Portal Levels, and the lines, polygons and circles of plugins. Needs the option above, and WebGL 2. Applies after reload',
+      default: false,
+    },
+    {
       type: 'number',
       key: 'portalDetailsFreshAge',
       title: 'Keep portal details for, minutes',

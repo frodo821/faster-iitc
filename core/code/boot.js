@@ -261,11 +261,12 @@ function prepPluginsToLoad() {
  * update Z-Index of plugins buttons in leaflet container
  */
 function updateControlBarZIndex() {
-  $('.leaflet-control-container .leaflet-top.leaflet-left').children().each((index, element) => {
-    element.style.zIndex = (10100 - index).toString();
-  });
+  $('.leaflet-control-container .leaflet-top.leaflet-left')
+    .children()
+    .each((index, element) => {
+      element.style.zIndex = (10100 - index).toString();
+    });
 }
-
 
 /**
  * The main boot function that initializes IITC. It is responsible for setting up the map,
@@ -331,6 +332,8 @@ try {
   '@include_raw:external/Leaflet.GoogleMutant.js@';
   // eslint-disable-next-line
   '@include_raw:external/oms.min.js@';
+  // eslint-disable-next-line
+  '@include_raw:external/earcut.min.js@';
   L.CanvasIconLayer = (function (module) {
     '@include_raw:external/rbush.min.js@';
     '@include_raw:external/leaflet.canvas-markers.js@';

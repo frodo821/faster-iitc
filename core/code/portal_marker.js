@@ -77,7 +77,7 @@ L.PortalMarker = L.CircleMarker.extend({
   },
 
   initialize: function (latlng, data) {
-    L.CircleMarker.prototype.initialize.call(this, latlng);
+    L.CircleMarker.prototype.initialize.call(this, latlng, { renderer: IITC.map.vectors?.portals });
     this._selected = data.guid === window.selectedPortal;
     this.updateDetails(data);
 

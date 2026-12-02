@@ -20,6 +20,12 @@ IITC.map.Renderer = function () {
     this.worldAnchorLng = centerLng;
     this.placeOnWorldCopy();
   });
+
+  if (IITC.map.vectors) {
+    // portals take the size of the new zoom before its tiles are drawn, instead of once the data refresh starts,
+    // which would draw every tile twice
+    window.map.on('zoomend', () => this.rescalePortalMarkers());
+  }
 };
 
 /**
@@ -253,8 +259,13 @@ IITC.map.Renderer.prototype.endRenderPass = function () {
  * @memberof IITC.map.Renderer
  */
 IITC.map.Renderer.prototype.bringPortalsToFront = function () {
-  for (const guid in window.portals) {
-    window.portals[guid].bringToFront();
+  // the vector layer always draws portals above links and fields; bringing each to front would redraw every tile
+  if (!IITC.map.vectors) {
+    for (const guid in window.portals) {
+      window.portals[guid].bringToFront();
+    }
+  } else if (window.portals[window.selectedPortal]?._map) {
+    window.portals[window.selectedPortal].bringToFront();
   }
 
   // artifact portals are always brought to the front, above all others
@@ -532,6 +543,7 @@ IITC.map.Renderer.prototype.createFieldEntity = function (ent) {
     ...IITC.map.Renderer.FIELD_STYLE,
     stroke: false,
     interactive: false,
+    renderer: IITC.map.vectors?.shapes,
 
     team: team,
     ent: ent, // LEGACY - TO BE REMOVED AT SOME POINT! use .guid, .timestamp and .data instead
@@ -599,6 +611,7 @@ IITC.map.Renderer.prototype.createLinkEntity = function (ent) {
     color: window.COLORS[team],
     ...IITC.map.Renderer.LINK_STYLE,
     interactive: false,
+    renderer: IITC.map.vectors?.shapes,
 
     team: team,
     ent: ent, // LEGACY - TO BE REMOVED AT SOME POINT! use .guid, .timestamp and .data instead

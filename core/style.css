@@ -314,3 +314,9 @@ td + td {
 ::-moz-placeholder {
   font-style: italic;
 }
+
+/* the markers, labels of plugins included, paint into one compositing layer that a pan only moves. Without it,
+   the browser splits the labels over the moving canvases into dozens of layers, and paints them again at each frame */
+.leaflet-marker-pane {
+  will-change: transform;
+}

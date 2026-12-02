@@ -58,6 +58,12 @@ IITC.map.Request = function () {
   // (however, if using leaflet canvas rendering, it makes sense to push as much as possible through every time)
   this.RENDER_BATCH_SIZE = window.map.options.preferCanvas ? 1e9 : 1500;
 
+  // with the tiled vector layer, a batch only redraws the tiles it touches, so the queue is processed in short
+  // slices that leave the main thread free in between: entities per step, and time per slice in ms, short enough
+  // for a 120 Hz frame
+  this.RENDER_SLICE_STEP = 50;
+  this.RENDER_SLICE_TIME = 6;
+
   // delay before repeating the render loop. this gives a better chance for user interaction
   this.RENDER_PAUSE = window.isApp ? 0.2 : 0.1; // 200ms mobile, 100ms desktop
 
@@ -780,20 +786,23 @@ IITC.map.Request.prototype.pauseRenderQueue = function (pause) {
  */
 IITC.map.Request.prototype.processRenderQueue = function () {
   let drawEntityLimit = this.RENDER_BATCH_SIZE;
+  const sliced = Boolean(IITC.map.vectors);
+  const step = sliced ? this.RENDER_SLICE_STEP : Infinity;
+  const start = performance.now();
 
   // TODO: we don't take account of how many of the entities are actually new/removed - they
   //  could already be drawn and not changed. will see how it works like this...
-  while (drawEntityLimit > 0 && this.renderQueue.length > 0) {
+  while (drawEntityLimit > 0 && this.renderQueue.length > 0 && !(sliced && performance.now() - start > this.RENDER_SLICE_TIME)) {
     const current = this.renderQueue[0];
 
     if (current.deleted.length > 0) {
-      const deleteThisPass = current.deleted.splice(0, drawEntityLimit);
+      const deleteThisPass = current.deleted.splice(0, Math.min(drawEntityLimit, step));
       drawEntityLimit -= deleteThisPass.length;
       this.renderer.processDeletedGameEntityGuids(deleteThisPass);
     }
 
     if (drawEntityLimit > 0 && current.entities.length > 0) {
-      const drawThisPass = current.entities.splice(0, drawEntityLimit);
+      const drawThisPass = current.entities.splice(0, Math.min(drawEntityLimit, step));
       drawEntityLimit -= drawThisPass.length;
       this.renderer.processGameEntities(drawThisPass, 'extended');
     }
@@ -805,7 +814,7 @@ IITC.map.Request.prototype.processRenderQueue = function () {
   }
 
   if (this.renderQueue.length > 0) {
-    this.startQueueTimer(this.RENDER_PAUSE);
+    this.startQueueTimer(sliced ? 0 : this.RENDER_PAUSE);
   } else if (Object.keys(this.queuedTiles).length === 0) {
     this.renderer.endRenderPass();
 

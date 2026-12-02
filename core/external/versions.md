@@ -56,3 +56,8 @@
 * https://github.com/Download/ulog
   2.0.0-beta.7
   ulog.min.js: 423ce1c6dc1c8c2a2ecae13e6dbb99308e301eba
+
+* https://github.com/mapbox/earcut
+  3.2.4 (ISC)
+  earcut.min.js: dist/earcut.min.js of the npm package
+  used in: map_vectors_gl.js (filling polygons)

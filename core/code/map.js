@@ -298,6 +298,27 @@ function createDefaultOverlays() {
   return addLayers;
 }
 
+/**
+ * Places marker icons with a 2D transform instead of the 3D one Leaflet uses.
+ *
+ * A 3D transform makes every icon a compositing layer of its own. With hundreds of label markers, as shown
+ * by plugins at close zoom, the layers overflow the GPU memory of the compositor, and a pan rasterizes them
+ * all again on every frame. With a 2D transform the icons are painted in the layer of their pane, which a pan
+ * only moves. A dragged marker is still moved by L.Draggable with a 3D transform.
+ *
+ * @private
+ */
+function flattenMarkerTransforms() {
+  if (!L.Browser.any3d) return;
+  const setPos = L.Marker.prototype._setPos;
+  L.Marker.prototype._setPos = function (pos) {
+    setPos.call(this, pos);
+    const transform = `translate(${pos.x}px,${pos.y}px)`;
+    if (this._icon) this._icon.style[L.DomUtil.TRANSFORM] = transform;
+    if (this._shadow) this._shadow.style[L.DomUtil.TRANSFORM] = transform;
+  };
+}
+
 // to be extended in app.js (or by plugins: `setup.priority = 'boot';`)
 IITC.map.options = {
   preferCanvas: 'PREFER_CANVAS' in window ? window.PREFER_CANVAS : true, // default is TRUE
@@ -321,6 +342,7 @@ IITC.map.options = {
  */
 IITC.map.setup = function () {
   setupCRS();
+  flattenMarkerTransforms();
 
   document.getElementById('map').textContent = ''; // clear 'Loading, please wait'
 
@@ -413,6 +435,9 @@ IITC.map.setup = function () {
   };
 
   window.map = map;
+
+  // the layer the core draws portals, links and fields with, if enabled
+  IITC.map.setupVectors();
 
   // map update status handling & update map hooks
   // ensures order of calls
