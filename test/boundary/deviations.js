@@ -32,6 +32,27 @@ export const deviations = {
     fork: true,
     why: 'the selected portal is reloaded once its details go stale, not only when it is selected again',
   },
+  // map data tiles: positions and names barely change, links, fields and levels are kept in step by COMM
+  mapDataFreshAge: {
+    upstream: 3 * 60,
+    fork: 15 * 60,
+    why: 'fewer getEntities requests; the iitc.mapDataFreshAge option, 15 minutes by default, and COMM marks changed tiles stale',
+  },
+  mapDataMaxAge: {
+    upstream: 5 * 60,
+    fork: 7 * 24 * 60 * 60,
+    why: 'stale tiles are kept, and stored across restarts, to be shown at once while they are fetched again',
+  },
+  mapDataStaleWhileLoading: {
+    upstream: false,
+    fork: true,
+    why: 'a stale tile is rendered as soon as a refresh starts, instead of only when fetching it again fails',
+  },
+  commMarksTilesStale: {
+    upstream: false,
+    fork: true,
+    why: 'a game message in COMM newer than a cached tile, naming one of its portals, makes the tile be fetched again',
+  },
   // with the WebGL option on, text label markers of registered icon classes have no element
   labelMarkerElement: {
     upstream: true,

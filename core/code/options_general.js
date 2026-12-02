@@ -78,10 +78,31 @@ IITC.options.register('iitc', {
     {
       type: 'boolean',
       key: 'portalDetailsCommWatch',
-      title: 'Watch COMM for portal changes',
-      description: 'Loads the all-channel COMM in the background, even with the chat closed, to notice changed portals sooner',
+      title: 'Watch COMM for map changes',
+      description: 'Loads the all-channel COMM in the background, even with the chat closed, to notice changed portals, links and fields sooner',
       default: true,
       onChange: (value) => IITC.portal.details._applyCommWatch(value),
+    },
+    {
+      type: 'number',
+      key: 'mapDataFreshAge',
+      title: 'Keep map data for, minutes',
+      description:
+        'Portals, links and fields of the map are loaded again after this time, or sooner when COMM shows a change to one of their portals; until then, and while they load again, the data kept is shown',
+      min: 1,
+      max: 240,
+      step: 1,
+      default: 15,
+      onChange: (value) => IITC.map.request?.applyFreshAge(value),
+    },
+    {
+      type: 'action',
+      title: 'Cached map data',
+      button: 'Clear',
+      action: async () => {
+        await IITC.map.request?.cache?.clear();
+        return 'Cleared';
+      },
     },
     {
       type: 'action',

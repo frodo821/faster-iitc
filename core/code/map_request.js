@@ -8,6 +8,14 @@
  */
 IITC.map.Request = function () {
   this.cache = new IITC.map.Cache();
+  // portals barely move or change names; links, fields and levels change, and COMM shows when. so tiles are
+  // fetched again after the fresh age of the options (or sooner when COMM names one of their portals), and stale
+  // tiles are kept for a week, to be shown while they are fetched again
+  this.MAP_DATA_STALE_KEEP = 7 * 24 * 60 * 60;
+  this.applyFreshAge(IITC.options?.get?.('iitc.mapDataFreshAge'));
+  // memory holds the tiles in use, and a few around; the store (see loadStoredTiles) holds many more
+  this.cache.REQUEST_CACHE_MAX_ITEMS = L.Browser.mobile ? 600 : 3000;
+  this.cache.REQUEST_CACHE_MAX_CHARS = (L.Browser.mobile ? 20e6 : 80e6) / 2;
   this.renderer = new IITC.map.Renderer();
   this.debugTiles = new IITC.map.DebugTiles();
 
@@ -75,6 +83,19 @@ IITC.map.Request = function () {
   this.setStatus('startup', undefined, -1);
 };
 
+/**
+ * Sets how long fetched map data tiles count as fresh. Tiles already cached keep the expiry they were stored with.
+ *
+ * @function
+ * @memberof IITC.map.Request
+ * @param {number} [minutes=15]
+ */
+IITC.map.Request.prototype.applyFreshAge = function (minutes) {
+  const seconds = (minutes > 0 ? minutes : 15) * 60;
+  this.cache.REQUEST_CACHE_FRESH_AGE = seconds;
+  this.cache.REQUEST_CACHE_MAX_AGE = Math.max(seconds, this.MAP_DATA_STALE_KEEP);
+};
+
 // backward-compatible alias for the renderer, historically exposed as `.render`
 Object.defineProperty(IITC.map.Request.prototype, 'render', {
   get() {
@@ -102,11 +123,93 @@ IITC.map.Request.prototype.start = function () {
   window.map.on('movestart', this.mapMoveStart, this);
   window.map.on('moveend', this.mapMoveEnd, this);
 
-  // then set a timeout to start the first refresh
-  this.refreshOnTimeout(this.STARTUP_REFRESH);
+  // then set a timeout to start the first refresh, once the tiles kept from the last run are back
   this.setStatus('refreshing', undefined, -1);
+  this.loadStoredTiles().then(() => this.refreshOnTimeout(this.STARTUP_REFRESH));
 
   this.cache?.startExpireInterval(15);
+
+  window.addHook('commDataAvailable', (data) => this.onCommData(data));
+};
+
+// longest wait, in seconds, for the store of tiles before the first refresh
+IITC.map.Request.prototype.STORE_LOAD_TIMEOUT = 3;
+
+/**
+ * Attaches the store of map data tiles kept across restarts to the cache: its index loads now, the tiles as
+ * refreshes need them. Changes are written as they come, and at once when the page is hidden, as a mobile app
+ * may be stopped then.
+ *
+ * @function
+ * @memberof IITC.map.Request
+ * @returns {Promise} Settles once the tiles are loaded, or after STORE_LOAD_TIMEOUT.
+ */
+IITC.map.Request.prototype.loadStoredTiles = function () {
+  if (!this.cache || !IITC.map.CacheStore) return Promise.resolve();
+  const load = IITC.map.CacheStore.open('map-data')
+    .then((store) => store && this.cache.attachStore(store))
+    .then((count) => {
+      if (count === undefined) return;
+      log.log(`map data: ${count} tiles in the store`);
+      setInterval(() => this.cache.pruneStore(), this.STORE_PRUNE_INTERVAL * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') this.cache.flush();
+      });
+    })
+    .catch((e) => log.warn('map data: cannot open the store of tiles', e));
+  return Promise.race([load, new Promise((resolve) => setTimeout(resolve, this.STORE_LOAD_TIMEOUT * 1000))]);
+};
+
+// seconds between the runs that drop old tiles from the store
+IITC.map.Request.prototype.STORE_PRUNE_INTERVAL = 10 * 60;
+
+// how soon a refresh comes once COMM shows a change in the data of the view, in seconds
+IITC.map.Request.prototype.COMM_REFRESH = 30;
+
+/**
+ * Marks stale the cached tiles that COMM shows to be out of date: those holding a portal that a game message
+ * (not chat) names, at a time after the tile was fetched, at every data zoom cached. COMM names portals by
+ * position, so the tiles are found by position too. A change in the view brings the next refresh closer.
+ *
+ * @function
+ * @memberof IITC.map.Request
+ * @param {Object} data - The data of the commDataAvailable hook.
+ */
+IITC.map.Request.prototype.onCommData = function (data) {
+  if (!this.cache || !data.result || !data.result.length) return;
+
+  // the tile parameters of the data zooms in the cache
+  let zooms;
+  const paramsOfCache = () => {
+    const seen = new Map();
+    for (const key of this.cache.keys(true)) {
+      const zoom = key.slice(0, key.indexOf('_'));
+      if (!seen.has(zoom)) seen.set(zoom, IITC.map.tiles.getMapZoomParameters(Number(zoom)));
+    }
+    return [...seen.values()];
+  };
+
+  let inView = false;
+  for (const msg of data.result) {
+    const plext = msg[2]?.plext;
+    if (!plext || plext.plextType === 'PLAYER_GENERATED') continue;
+    const time = msg[1];
+    for (const ent of plext.markup) {
+      if (ent[0] !== 'PORTAL') continue;
+      const lat = ent[1].latE6 / 1e6;
+      const lng = ent[1].lngE6 / 1e6;
+      zooms ||= paramsOfCache();
+      for (const params of zooms) {
+        const id = IITC.map.tiles.pointToTileId(params, IITC.map.tiles.lngToTile(lng, params), IITC.map.tiles.latToTile(lat, params));
+        if (this.cache.getTime(id) < time && this.cache.markStale(id) && this.fetchedDataParams?.bounds.contains([lat, lng])) inView = true;
+      }
+    }
+  }
+
+  // a refresh waiting on its timer comes sooner; one under way already fetches what it needs
+  if (inView && this.timer && this.timerExpectedTimeoutTime - Date.now() > this.COMM_REFRESH * 1000) {
+    this.refreshOnTimeout(this.COMM_REFRESH);
+  }
 };
 
 /**
@@ -304,11 +407,8 @@ IITC.map.Request.prototype.refresh = function () {
   this.failedTileCount = 0;
   this.staleTileCount = 0;
 
-  const tilesToFetchDistance = {};
-
-  // map center point - for fetching center tiles first
-  const mapCenterPoint = window.map.project(window.map.getCenter(), mapZoom);
-
+  // the tiles of the view
+  const tiles = [];
   // y goes from left to right
   for (let y = y1; y <= y2; y++) {
     // x goes from bottom to top(?)
@@ -325,28 +425,64 @@ IITC.map.Request.prototype.refresh = function () {
         [latSouth, lngWest],
         [latNorth, lngEast],
       ]);
+      tiles.push({ tile_id, latNorth, latSouth, lngWest, lngEast });
+    }
+  }
 
-      if (this.cache && this.cache.isFresh(tile_id)) {
-        // data is fresh in the cache - just render it
-        this.pushRenderQueue(tile_id, this.cache.get(tile_id), 'cache-fresh');
-        this.cachedTileCount += 1;
-      } else {
-        // no fresh data
+  // tiles the cache keeps in its store, not in memory, come back first; a refresh started meanwhile takes over
+  const refreshId = (this.refreshId = (this.refreshId || 0) + 1);
+  if (this.cache?._store) {
+    this.cache
+      .loadFromStore(tiles.map((tile) => tile.tile_id))
+      .catch((e) => log.warn('map data: cannot load stored tiles', e))
+      .then(() => {
+        if (refreshId === this.refreshId) this.queueTiles(tiles, mapZoom);
+      });
+  } else {
+    this.queueTiles(tiles, mapZoom);
+  }
+};
 
-        // tile needed. calculate the distance from the centre of the screen, to optimise the load order
+/**
+ * Renders the tiles of a refresh that are in the cache, and queues the others for download.
+ *
+ * @function
+ * @memberof IITC.map.Request
+ * @private
+ * @param {Object[]} tiles - The tiles of the view: id and bounds.
+ * @param {number} mapZoom
+ */
+IITC.map.Request.prototype.queueTiles = function (tiles, mapZoom) {
+  const tilesToFetchDistance = {};
 
-        const latCenter = (latNorth + latSouth) / 2;
-        const lngCenter = (lngEast + lngWest) / 2;
-        const tileLatLng = new L.LatLng(latCenter, lngCenter);
+  // map center point - for fetching center tiles first
+  const mapCenterPoint = window.map.project(window.map.getCenter(), mapZoom);
 
-        const tilePoint = window.map.project(tileLatLng, mapZoom);
+  for (const { tile_id, latNorth, latSouth, lngWest, lngEast } of tiles) {
+    if (this.cache && this.cache.isFresh(tile_id)) {
+      // data is fresh in the cache - just render it
+      this.pushRenderQueue(tile_id, this.cache.get(tile_id), 'cache-fresh');
+      this.cachedTileCount += 1;
+    } else {
+      // no fresh data
 
-        const delta = mapCenterPoint.subtract(tilePoint);
-        const distanceSquared = delta.x * delta.x + delta.y * delta.y;
+      // stale data is shown at once, and replaced when the tile comes back
+      const stale = this.cache ? this.cache.get(tile_id) : undefined;
+      if (stale) this.pushRenderQueue(tile_id, stale, 'cache-stale');
 
-        tilesToFetchDistance[tile_id] = distanceSquared;
-        this.requestedTileCount += 1;
-      }
+      // tile needed. calculate the distance from the centre of the screen, to optimise the load order
+
+      const latCenter = (latNorth + latSouth) / 2;
+      const lngCenter = (lngEast + lngWest) / 2;
+      const tileLatLng = new L.LatLng(latCenter, lngCenter);
+
+      const tilePoint = window.map.project(tileLatLng, mapZoom);
+
+      const delta = mapCenterPoint.subtract(tilePoint);
+      const distanceSquared = delta.x * delta.x + delta.y * delta.y;
+
+      tilesToFetchDistance[tile_id] = distanceSquared;
+      this.requestedTileCount += 1;
     }
   }
 
