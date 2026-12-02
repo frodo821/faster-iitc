@@ -1,5 +1,3 @@
-/* global IITC, log -- eslint */
-
 /**
  * @file Replication of options between devices through the file `iitc[options]` of the Sync plugin, while
  *       `iitc.syncOptions` is on. Each synced key is shared as `{ value, updated }`, or
@@ -8,6 +6,51 @@
  *       record. Changes are timed before the file is loaded too, and sent once it is
  */
 
+import type { OptionChangedEvent, OptionsPageRegisteredEvent } from './options';
+
+/** What the shared file holds for a key: its value, or that it was reset, with the time of the change. */
+interface SyncRecord {
+  value?: unknown;
+  deleted?: true;
+  updated: number;
+}
+
+type SyncRecords = Record<string, SyncRecord>;
+
+/** The times of the last change of each synced key on this device. */
+type SyncTimes = Record<string, number>;
+
+interface SyncPlugin {
+  store: Record<string, SyncRecords>;
+  started: boolean;
+  queued: Set<string>;
+  scheduled: boolean;
+  enabled(): boolean;
+  available(): boolean;
+  ready(): boolean;
+  start(): void;
+  queue(key: string): void;
+  flush(): void;
+  send(keys: string[]): void;
+  reconcile(keys?: string[]): void;
+}
+
+declare global {
+  interface IITCOptions {
+    /** The replication of options, for tests. */
+    _sync: {
+      TIMES_KEY: string;
+      records(keys?: string[]): SyncRecords;
+      reconcile(keys?: string[]): string[];
+      onOptionChanged(event: OptionChangedEvent): void;
+      onPageRegistered(event: OptionsPageRegisteredEvent): void;
+      loadTimes(): SyncTimes;
+      setTime(key: string, time: number | undefined): void;
+      syncPlugin: SyncPlugin;
+    };
+  }
+}
+
 // localStorage key of the times of the last change of each synced key on this device
 const TIMES_KEY = 'iitc-options-sync-times';
 
@@ -15,21 +58,21 @@ const TIMES_KEY = 'iitc-options-sync-times';
 const PLUGIN = 'iitc';
 const FIELD = 'options';
 
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // a usable time here: a whole number that + 1 still increases exactly
-const isTime = (time) => Number.isSafeInteger(time) && time >= 0 && time < Number.MAX_SAFE_INTEGER;
+const isTime = (time: unknown): time is number => typeof time === 'number' && Number.isSafeInteger(time) && time >= 0 && time < Number.MAX_SAFE_INTEGER;
 
 // a usable time in the shared records, with room for the + 1 of a change made after it
-const isFileTime = (time) => Number.isSafeInteger(time) && time >= 0 && time < 2 ** 52;
+const isFileTime = (time: unknown): time is number => typeof time === 'number' && Number.isSafeInteger(time) && time >= 0 && time < 2 ** 52;
 
 // the Sync plugin taking the records
-const syncPlugin = {
+const syncPlugin: SyncPlugin = {
   // the holder of the synced map; the plugin replaces the field when another client wrote the file
   store: { [FIELD]: {} },
   started: false,
   // keys changed here, sent together once the current task is done
-  queued: new Set(),
+  queued: new Set<string>(),
   scheduled: false,
 
   enabled: () => IITC.options.get('iitc.syncOptions') === true,
@@ -88,31 +131,32 @@ const syncPlugin = {
 };
 
 // the shared records, or undefined until the Sync plugin has taken the map and loaded the file
-const fileRecords = () => {
+const fileRecords = (): SyncRecords | undefined => {
   if (!syncPlugin.started) return undefined;
   const records = window.plugin.sync.getFileMap(PLUGIN, FIELD);
-  return isObject(records) ? records : undefined;
+  // what another client wrote: each record is checked where it is read
+  return isObject(records) ? (records as SyncRecords) : undefined;
 };
 
-const fileTime = (records, key) => {
+const fileTime = (records: SyncRecords | undefined, key: string) => {
   const updated = records && Object.hasOwn(records, key) ? records[key]?.updated : undefined;
   return isFileTime(updated) ? updated : undefined;
 };
 
-const loadTimes = () => {
-  let times;
+const loadTimes = (): SyncTimes => {
+  let times: unknown;
   try {
-    times = JSON.parse(localStorage.getItem(TIMES_KEY));
+    times = JSON.parse(localStorage.getItem(TIMES_KEY) as string);
   } catch {
     return {};
   }
   if (!isObject(times)) return {};
-  return Object.fromEntries(Object.entries(times).filter(([, time]) => isTime(time)));
+  return Object.fromEntries(Object.entries(times).filter(([, time]) => isTime(time))) as SyncTimes;
 };
 
 // reads, updates and stores at once, so a time recorded by a nested change is never overwritten;
 // undefined forgets the time
-const setTime = (key, time) => {
+const setTime = (key: string, time: number | undefined) => {
   const times = loadTimes();
   if (time === undefined) delete times[key];
   else times[key] = time;
@@ -122,7 +166,7 @@ const setTime = (key, time) => {
 // the record of a key as this device holds it, or undefined when it holds nothing it may send:
 // a stored value that cannot be read or fails its declaration (an old range, choices still
 // loading) would only be rejected elsewhere, and it is not a reset either
-const localRecord = (key, times) => {
+const localRecord = (key: string, times: SyncTimes): SyncRecord | undefined => {
   const updated = times[key] ?? 0;
   const state = IITC.options._storedState(key);
   if (state === 'missing') return { deleted: true, updated };
@@ -132,7 +176,7 @@ const localRecord = (key, times) => {
 
 // the records this device holds for the keys, all stored values that may leave the device by default,
 // leaving out keys it holds nothing to send for
-const records = (keys = Object.keys(IITC.options.exportValues({ sync: true }))) => {
+const records = (keys: string[] = Object.keys(IITC.options.exportValues({ sync: true }))): SyncRecords => {
   const times = loadTimes();
   return Object.fromEntries(keys.map((key) => [key, localRecord(key, times)]).filter(([, record]) => record));
 };
@@ -140,10 +184,10 @@ const records = (keys = Object.keys(IITC.options.exportValues({ sync: true }))) 
 // applies the shared records newer than what this device holds, and returns the keys the shared records
 // lack or hold older than this device, to be sent; with keys, only for those. Does nothing while
 // `iitc.syncOptions` is off
-const reconcile = (keys) => {
+const reconcile = (keys?: string[]): string[] => {
   const remote = fileRecords();
   if (!remote || IITC.options.get('iitc.syncOptions') !== true) return [];
-  const wanted = (key) => !keys || keys.includes(key);
+  const wanted = (key: string) => !keys || keys.includes(key);
 
   for (const [key, record] of Object.entries(remote)) {
     // a key not declared here yet is reconciled when its page registers
@@ -171,7 +215,7 @@ const reconcile = (keys) => {
 // a change made on this device gets its time and goes out with the next upload; values applied from the
 // shared records are not changes made here, and values moved from an older build get no time, so they
 // give way to the shared records
-const onOptionChanged = ({ key, value, source }) => {
+const onOptionChanged = ({ key, value, source }: OptionChangedEvent) => {
   if (key === 'iitc.syncOptions') {
     if (value !== true) return;
     if (syncPlugin.started) syncPlugin.reconcile();
@@ -187,7 +231,7 @@ const onOptionChanged = ({ key, value, source }) => {
 
 // the shared records of the keys a page or an extension declares, after the current task, so the plugin
 // that registers finishes its setup before onChange runs
-const onPageRegistered = ({ keys }) => {
+const onPageRegistered = ({ keys }: OptionsPageRegisteredEvent) => {
   queueMicrotask(() => syncPlugin.reconcile(keys));
 };
 

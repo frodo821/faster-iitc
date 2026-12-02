@@ -1,5 +1,3 @@
-/* global IITC -- eslint */
-
 /**
  * @file General options of IITC, declared as the `iitc` page for options of several core modules.
  *       This file sorts after options.js in the bundle, so the page exists before boot(), where
@@ -10,8 +8,8 @@
 const backup = () => JSON.stringify(IITC.options.exportValues(), null, 2);
 
 // stores the values of a backup, and tells what was left out
-const restore = (text) => {
-  let values;
+const restore = (text: string) => {
+  let values: unknown;
   try {
     values = JSON.parse(text);
   } catch {
@@ -19,7 +17,7 @@ const restore = (text) => {
   }
   if (values === null || typeof values !== 'object' || Array.isArray(values)) throw new Error('This is not an options backup');
 
-  const { applied, rejected, skipped } = IITC.options.importValues(values);
+  const { applied, rejected, skipped } = IITC.options.importValues(values as Record<string, unknown>);
   const total = applied.length + rejected.length + skipped.length;
   let report = `Imported ${applied.length} of ${total} options.`;
   // options of plugins that are not installed here
@@ -73,7 +71,7 @@ IITC.options.register('iitc', {
       max: 120,
       step: 1,
       default: 15,
-      onChange: (value) => IITC.portal.details._applyFreshAge(value),
+      onChange: (value: number) => IITC.portal.details._applyFreshAge(value),
     },
     {
       type: 'boolean',
@@ -81,7 +79,7 @@ IITC.options.register('iitc', {
       title: 'Watch COMM for map changes',
       description: 'Loads the all-channel COMM in the background, even with the chat closed, to notice changed portals, links and fields sooner',
       default: true,
-      onChange: (value) => IITC.portal.details._applyCommWatch(value),
+      onChange: (value: boolean) => IITC.portal.details._applyCommWatch(value),
     },
     {
       type: 'number',
@@ -93,7 +91,7 @@ IITC.options.register('iitc', {
       max: 240,
       step: 1,
       default: 15,
-      onChange: (value) => IITC.map.request?.applyFreshAge(value),
+      onChange: (value: number) => IITC.map.request?.applyFreshAge(value),
     },
     {
       type: 'action',
@@ -158,7 +156,7 @@ IITC.options.register('iitc', {
 
 // options of older builds, kept as plain strings under keys of their own; each moves once, converted, and
 // its key goes, so a value set back to the default later is not moved again
-const LEGACY = [
+const LEGACY: [legacyKey: string, key: string, convert: (stored: string) => unknown][] = [
   ['iitc-passcode-format', 'iitc.passcodeFormat', (format) => format],
   // 'true' records that the warning was dismissed for good
   ['pass-checking-intel-url', 'iitc.intelUrlWarning', (dismissed) => dismissed !== 'true'],
