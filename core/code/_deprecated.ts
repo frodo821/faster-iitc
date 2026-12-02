@@ -1,10 +1,51 @@
-/* global IITC, L -- eslint */
-
 /**
  * @file This file contains functions that are not use by IITC itself
  * and won't most likely not receive any updated
  * @module _deprecated
  */
+
+import type { PortalResonator } from './entity_decode';
+
+/** The AP of the actions on a portal, as portalApGainMaths estimates them. */
+export interface PortalApGain {
+  friendlyAp: number;
+  enemyAp: number;
+  destroyAp: number;
+  destroyResoAp: number;
+  captureAp: number;
+}
+
+/** What potentialPortalLevel reads of the details of a portal. */
+interface PotentialLevelDetails {
+  team: string;
+  resonators: Array<(PortalResonator & { level: number }) | null>;
+}
+
+declare global {
+  interface Window {
+    portalApGainMaths(resCount: number, linkCount: number, fieldCount: number): PortalApGain;
+    getPortalApGain(guid: string): PortalApGain | undefined;
+    potentialPortalLevel(d: PotentialLevelDetails): number;
+    findPortalLatLng(guid: string): L.LatLng | undefined;
+    /** replaced by the app, where it copies the text */
+    androidCopy(text?: string): boolean;
+    getTeam(details: { team: string }): number;
+    renderUpdateStatus(): void;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data of the portalSelected hook, as the status bar takes it
+    smartphoneInfo(selectedPortalData: any): void;
+    /** accessors of CSS variables, in pixels */
+    HIDDEN_SCROLLBAR_ASSUMED_WIDTH: number;
+    SIDEBAR_WIDTH: number;
+    CHAT_SHRINKED: number;
+    /** null until set, undefined once used */
+    urlPortal: string | null | undefined;
+    urlPortalLL: L.LatLng | null | undefined;
+    pushPortalGuidPositionCache(guid?: string, latE6?: number, lngE6?: number): void;
+    setupStyles(): void;
+    saveFile(data: string, filename?: string, dataType?: string): void;
+    aboutIITC(): void;
+  }
+}
 
 /**
  * Calculates the potential AP gain for capturing or destroying a portal, based on the number of resonators,
@@ -19,19 +60,19 @@
  *                   destroying resonators, creating fields, destroying links, capturing the portal, and total
  *                   AP for destroying and capturing.
  */
-window.portalApGainMaths = function (resCount, linkCount, fieldCount) {
-  var deployAp = (8 - resCount) * window.DEPLOY_RESONATOR;
+window.portalApGainMaths = function (resCount: number, linkCount: number, fieldCount: number) {
+  let deployAp = (8 - resCount) * window.DEPLOY_RESONATOR;
   if (resCount === 0) deployAp += window.CAPTURE_PORTAL;
   if (resCount !== 8) deployAp += window.COMPLETION_BONUS;
   // there could also be AP for upgrading existing resonators, and for deploying mods - but we don't have data for that
-  var friendlyAp = deployAp;
+  const friendlyAp = deployAp;
 
-  var destroyResoAp = resCount * window.DESTROY_RESONATOR;
-  var destroyLinkAp = linkCount * window.DESTROY_LINK;
-  var destroyFieldAp = fieldCount * window.DESTROY_FIELD;
-  var captureAp = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
-  var destroyAp = destroyResoAp + destroyLinkAp + destroyFieldAp;
-  var enemyAp = destroyAp + captureAp;
+  const destroyResoAp = resCount * window.DESTROY_RESONATOR;
+  const destroyLinkAp = linkCount * window.DESTROY_LINK;
+  const destroyFieldAp = fieldCount * window.DESTROY_FIELD;
+  const captureAp = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
+  const destroyAp = destroyResoAp + destroyLinkAp + destroyFieldAp;
+  const enemyAp = destroyAp + captureAp;
 
   return {
     friendlyAp: friendlyAp,
@@ -51,15 +92,15 @@ window.portalApGainMaths = function (resCount, linkCount, fieldCount) {
  * @param {string} guid - The GUID of the portal.
  * @returns {Object|undefined} An object containing various AP gain values, or undefined if the portal is not found.
  */
-window.getPortalApGain = function (guid) {
-  var p = window.portals[guid];
+window.getPortalApGain = function (guid: string) {
+  const p = window.portals[guid];
   if (p) {
-    var data = p.options.data;
+    const data = p.options.data;
 
-    var linkCount = IITC.portal.getLinksCount(guid);
-    var fieldCount = IITC.portal.getFieldsCount(guid);
+    const linkCount = IITC.portal.getLinksCount(guid);
+    const fieldCount = IITC.portal.getFieldsCount(guid);
 
-    var result = window.portalApGainMaths(data.resCount, linkCount, fieldCount);
+    const result = window.portalApGainMaths(data.resCount, linkCount, fieldCount);
     return result;
   }
 
@@ -74,19 +115,20 @@ window.getPortalApGain = function (guid) {
  * @param {Object} d - The portal detail object containing resonator and ownership information.
  * @returns {number} The potential level to which the player can upgrade the portal.
  */
-window.potentialPortalLevel = function (d) {
-  var current_level = IITC.portal.getLevel(d);
-  var potential_level = current_level;
+window.potentialPortalLevel = function (d: PotentialLevelDetails) {
+  const current_level = IITC.portal.getLevel(d);
+  let potential_level = current_level;
 
   if (window.PLAYER.team === d.team) {
-    var resonators_on_portal = d.resonators;
-    var resonator_levels = new Array();
+    const resonators_on_portal = d.resonators;
+    const resonator_levels: number[] = [];
 
     // figure out how many of each of these resonators can be placed by the player
-    var player_resontators = new Array();
-    for (var i = 1; i <= window.MAX_PORTAL_LEVEL; i++) {
+    const player_resontators: number[] = [];
+    for (let i = 1; i <= window.MAX_PORTAL_LEVEL; i++) {
       player_resontators[i] = i > window.PLAYER.level ? 0 : window.MAX_RESO_PER_PLAYER[i];
     }
+    // jQuery.each as before: it also goes through the values of an object, and through nothing at all
     $.each(resonators_on_portal, function (ind, reso) {
       if (reso !== null && reso.owner === window.PLAYER.nickname) {
         player_resontators[reso.level]--;
@@ -99,9 +141,9 @@ window.potentialPortalLevel = function (d) {
     });
 
     // Max out portal
-    var install_index = 0;
-    for (var j = window.MAX_PORTAL_LEVEL; j >= 1; j--) {
-      for (var install = player_resontators[j]; install > 0; install--) {
+    let install_index = 0;
+    for (let j = window.MAX_PORTAL_LEVEL; j >= 1; j--) {
+      for (let install = player_resontators[j]; install > 0; install--) {
         if (resonator_levels[install_index] < j) {
           resonator_levels[install_index] = j;
           install_index++;
@@ -126,22 +168,22 @@ window.potentialPortalLevel = function (d) {
  * @param {string} guid - The GUID of the portal.
  * @returns {L.LatLng|undefined} The LatLng location of the portal, or undefined if not found.
  */
-window.findPortalLatLng = function (guid) {
+window.findPortalLatLng = function (guid: string) {
   if (window.portals[guid]) {
     return window.portals[guid].getLatLng();
   }
 
   // not found in portals - try the cached (and possibly stale) details - good enough for location
-  var details = IITC.portal.details.get(guid);
+  const details = IITC.portal.details.get(guid);
   if (details) {
     return new L.LatLng(details.latE6 / 1e6, details.lngE6 / 1e6);
   }
 
   // now try searching through fields
-  for (var fguid in window.fields) {
-    var f = window.fields[fguid].options.data;
+  for (const fguid in window.fields) {
+    const f = window.fields[fguid].options.data;
 
-    for (var i in f.points) {
+    for (const i in f.points) {
       if (f.points[i].guid === guid) {
         return new L.LatLng(f.points[i].latE6 / 1e6, f.points[i].lngE6 / 1e6);
       }
@@ -149,8 +191,8 @@ window.findPortalLatLng = function (guid) {
   }
 
   // and finally search through links
-  for (var lguid in window.links) {
-    var l = window.links[lguid].options.data;
+  for (const lguid in window.links) {
+    const l = window.links[lguid].options.data;
     if (l.oGuid === guid) {
       return new L.LatLng(l.oLatE6 / 1e6, l.oLngE6 / 1e6);
     }
@@ -184,7 +226,7 @@ window.androidCopy = function () {
  * @param {Object} details - The details hash of an entity.
  * @returns {number} The team ID the entity belongs to.
  */
-window.getTeam = function (details) {
+window.getTeam = function (details: { team: string }) {
   return IITC.utils.getTeamId(details.team);
 };
 
@@ -208,7 +250,8 @@ window.renderUpdateStatus = function () {
  * @function smartphoneInfo
  * @param {Object} selectedPortalData - The object containing details about the selected portal.
  */
-window.smartphoneInfo = function (selectedPortalData) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data of the portalSelected hook, as the status bar takes it
+window.smartphoneInfo = function (selectedPortalData: any) {
   return IITC.statusbar.portal.update(selectedPortalData);
 };
 
@@ -222,7 +265,7 @@ Object.defineProperty(window, 'HIDDEN_SCROLLBAR_ASSUMED_WIDTH', {
   get: function () {
     return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hidden-scrollbar-width'), 10);
   },
-  set: function (value) {
+  set: function (value: number) {
     document.documentElement.style.setProperty('--hidden-scrollbar-width', value + 'px');
   },
   configurable: true,
@@ -238,7 +281,7 @@ Object.defineProperty(window, 'SIDEBAR_WIDTH', {
   get: function () {
     return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width'), 10);
   },
-  set: function (value) {
+  set: function (value: number) {
     document.documentElement.style.setProperty('--sidebar-width', value + 'px');
   },
   configurable: true,
@@ -254,7 +297,7 @@ Object.defineProperty(window, 'CHAT_SHRINKED', {
   get: function () {
     return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--chat-shrinked'), 10);
   },
-  set: function (value) {
+  set: function (value: number) {
     document.documentElement.style.setProperty('--chat-shrinked', value + 'px');
   },
   configurable: true,
@@ -301,10 +344,10 @@ window.pushPortalGuidPositionCache = function () {};
  * @deprecated inject a `<style>` element directly instead of patching this function.
  */
 window.setupStyles = function () {
-  const styles = [].join('\n');
+  const styles = ([] as string[]).join('\n');
   if (!styles) return;
 
-  $('head').append('<style>' + styles + '</style>');
+  document.head.insertAdjacentHTML('beforeend', '<style>' + styles + '</style>');
 };
 
 /**
@@ -316,7 +359,7 @@ window.setupStyles = function () {
  * @param {string} [filename] - The name of the file to save
  * @param {string} [dataType] - The MIME type of the file, used to filter file types in the app
  */
-window.saveFile = (data, filename, dataType) => IITC.utils.exportFile(data, filename, dataType);
+window.saveFile = (data: string, filename?: string, dataType?: string) => IITC.utils.exportFile(data, filename, dataType);
 
 /**
  * Opens the options window on the 'About IITC' page
