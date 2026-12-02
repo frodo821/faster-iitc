@@ -156,8 +156,6 @@ interface PortalAddedData {
 declare global {
   /** `IITC.portal`: portal data, lookups and selection; its parts add their namespaces. */
   interface IITCPortal {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the parts not converted yet
-    [key: string]: any;
     getLinks(guid: string): { in: string[]; out: string[] };
     getLinksCount(guid: string): number;
     getFields(guid: string): string[];

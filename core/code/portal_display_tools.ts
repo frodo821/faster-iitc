@@ -1,5 +1,3 @@
-/* global IITC, L -- eslint */
-
 /**
  * Namespace with helpers that turn portal detail data into displayable HTML or parts thereof.
  *
@@ -7,19 +5,74 @@
  * @namespace tools
  */
 
+import type { PortalDetails, PortalResonator } from './portal';
+
+/** A row of the four-column tables of the sidebar: label, value, and optionally a tooltip. */
+export type DetailsRow = [label: string, value: string | number, title?: string];
+
+declare global {
+  interface String {
+    /** the string with its first letter upper case, the others lower case (utils_polyfills.js) */
+    capitalize(): string;
+  }
+
+  interface IITCPortalDisplayTools {
+    getHistoryDetails(d: Partial<PortalDetails>): string;
+    getRangeText(d: Partial<PortalDetails>): DetailsRow;
+    getModDetails(d: Partial<PortalDetails>): string;
+    getEnergyText(d: Partial<PortalDetails>): DetailsRow;
+    getResonatorDetails(d: Partial<PortalDetails>): string;
+    renderResonatorDetails(slot: number | null, level: number, nrg: number, nick: string | null): [string, string];
+    getAttackApGainText(d: Partial<PortalDetails>, fieldCount: number, linkCount: number): DetailsRow;
+    getHackDetailsText(d: Partial<PortalDetails>): DetailsRow;
+    getMitigationText(d: Partial<PortalDetails>, linkCount: number): DetailsRow;
+    showPosLinks(lat: number, lng: number, name: string): void;
+    // overridable HTML templates
+    historyMissingTemplate: string;
+    historyTemplate: string;
+    rangeLinkTemplate: string;
+    modTemplate: string;
+    modEmptyTemplate: string;
+    resonatorMeterTemplate: string;
+    resonatorFillTemplate: string;
+    resonatorLevelTemplate: string;
+    resoDetailsTemplate: string;
+    nicknameTemplate: string;
+    posLinksTemplate: string;
+  }
+
+  interface IITCPortalDisplay {
+    tools: IITCPortalDisplayTools;
+  }
+
+  interface Window {
+    // legacy names of the IITC.portal.display.tools functions
+    getPortalHistoryDetails: IITCPortalDisplayTools['getHistoryDetails'];
+    getRangeText: IITCPortalDisplayTools['getRangeText'];
+    getModDetails: IITCPortalDisplayTools['getModDetails'];
+    getEnergyText: IITCPortalDisplayTools['getEnergyText'];
+    getResonatorDetails: IITCPortalDisplayTools['getResonatorDetails'];
+    renderResonatorDetails: IITCPortalDisplayTools['renderResonatorDetails'];
+    getAttackApGainText: IITCPortalDisplayTools['getAttackApGainText'];
+    getHackDetailsText: IITCPortalDisplayTools['getHackDetailsText'];
+    getMitigationText: IITCPortalDisplayTools['getMitigationText'];
+    showPortalPosLinks: IITCPortalDisplayTools['showPosLinks'];
+  }
+}
+
 /**
  * Template shown when a portal has no history data
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let historyMissingTemplate = '<div id="historydetails" class="missing">History missing</div>';
+const historyMissingTemplate = '<div id="historydetails" class="missing">History missing</div>';
 
 /**
  * Template of the portal history block (visited / captured / scout controlled)
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let historyTemplate =
+const historyTemplate =
   '<div id="historydetails">History: ' +
   '<span id="visited" {visited}>visited</span> | ' +
   '<span id="captured" {captured}>captured</span> | ' +
@@ -31,56 +84,56 @@ let historyTemplate =
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let rangeLinkTemplate = '<a onclick="IITC.portal.display.rangeLinkClick()"{strike}>{distance}</a>';
+const rangeLinkTemplate = '<a onclick="IITC.portal.display.rangeLinkClick()"{strike}>{distance}</a>';
 
 /**
  * Template of a single portal mod entry ({titleAttr} is a pre-built ` data-popover="..."` attribute or empty)
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let modTemplate = '<span{titleAttr} style="color:{color}">{name}</span>';
+const modTemplate = '<span{titleAttr} style="color:{color}">{name}</span>';
 
 /**
  * Template of an empty mod slot
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let modEmptyTemplate = '<span style="color:#000"></span>';
+const modEmptyTemplate = '<span style="color:#000"></span>';
 
 /**
  * Template of a resonator meter cell
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let resonatorMeterTemplate = '<span class="{className}" data-popover="{inf}">{fill}{lbar}</span>';
+const resonatorMeterTemplate = '<span class="{className}" data-popover="{inf}">{fill}{lbar}</span>';
 
 /**
  * Template of the resonator fill bar
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let resonatorFillTemplate = '<span style="{style}"></span>';
+const resonatorFillTemplate = '<span style="{style}"></span>';
 
 /**
  * Template of the resonator level label
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let resonatorLevelTemplate = '<span class="meter-level" style="color: {color};"> L {level} </span>';
+const resonatorLevelTemplate = '<span class="meter-level" style="color: {color};"> L {level} </span>';
 
 /**
  * Template wrapping the resonator details table
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let resoDetailsTemplate = '<table id="resodetails">{rows}</table>';
+const resoDetailsTemplate = '<table id="resodetails">{rows}</table>';
 
 /**
  * Template of a player nickname span
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let nicknameTemplate = '<span class="nickname">{nick}</span>';
+const nicknameTemplate = '<span class="nickname">{nick}</span>';
 
 /**
  * Template of the map-service links dialog shown by showPosLinks
@@ -88,7 +141,7 @@ let nicknameTemplate = '<span class="nickname">{nick}</span>';
  * @type {String}
  * @memberof IITC.portal.display.tools
  */
-let posLinksTemplate =
+const posLinksTemplate =
   '<div style="text-align: center;">' +
   '<div id="qrcode"></div>' +
   "<script>$('#qrcode').qrcode({text:'GEO:{lat},{lng}'});</script>" +
@@ -104,13 +157,13 @@ let posLinksTemplate =
  * @param {Object} d - The portal detail object containing the history properties.
  * @returns {string} HTML string representing the historical details of the portal.
  */
-const getHistoryDetails = function (d) {
+const getHistoryDetails = function (d: Partial<PortalDetails>) {
   if (!d.history) {
     return IITC.portal.display.tools.historyMissingTemplate;
   }
-  const classParts = {};
-  ['visited', 'captured', 'scoutControlled'].forEach((k) => {
-    classParts[k] = d.history[k] ? 'class="completed"' : '';
+  const classParts: Record<string, string> = {};
+  (['visited', 'captured', 'scoutControlled'] as const).forEach((k) => {
+    classParts[k] = d.history![k] ? 'class="completed"' : '';
   });
 
   return L.Util.template(IITC.portal.display.tools.historyTemplate, classParts);
@@ -123,7 +176,7 @@ const getHistoryDetails = function (d) {
  * @param {Object} d - The portal detail object containing range information.
  * @returns {Array} An array containing the range label, HTML content, and a tooltip title.
  */
-const getRangeText = function (d) {
+const getRangeText = function (d: Partial<PortalDetails>): DetailsRow {
   const range = IITC.portal.getRange(d);
 
   let title = `Base range:\t${window.digits(Math.floor(range.base))}m\nLink amp boost:\t×${range.boost}\nRange:\t${window.digits(Math.floor(range.range))}m`;
@@ -145,11 +198,11 @@ const getRangeText = function (d) {
  * @param {Object} d - The portal detail object containing mod information.
  * @returns {string} HTML string representing the mod details of the portal.
  */
-const getModDetails = function (d) {
-  const mods = [];
-  const modsTitle = [];
-  const modsColor = [];
-  d.mods.forEach((mod) => {
+const getModDetails = function (d: Partial<PortalDetails>) {
+  const mods: string[] = [];
+  const modsTitle: string[] = [];
+  const modsColor: string[] = [];
+  d.mods!.forEach((mod) => {
     let modName = '';
     let modTooltip = '';
     let modColor = '#000';
@@ -173,7 +226,8 @@ const getModDetails = function (d) {
         modTooltip += 'Stats:';
         for (const key in mod.stats) {
           if (!Object.hasOwn(mod.stats, key)) continue;
-          let val = mod.stats[key];
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stat as the server sends it, then its text
+          let val: any = mod.stats[key];
 
           // if (key === 'REMOVAL_STICKINESS' && val == 0) continue;  // stat on all mods recently - unknown meaning, not displayed in stock client
 
@@ -232,7 +286,7 @@ const getModDetails = function (d) {
  * @param {Object} d - The portal detail object containing energy information.
  * @returns {Array} An array containing the energy label, formatted energy values, and a tooltip title.
  */
-const getEnergyText = function (d) {
+const getEnergyText = function (d: Partial<PortalDetails>): DetailsRow {
   const currentNrg = IITC.portal.getCurrentEnergy(d);
   const totalNrg = IITC.portal.getTotalEnergy(d);
   const title = currentNrg + ' / ' + totalNrg;
@@ -247,8 +301,8 @@ const getEnergyText = function (d) {
  * @param {Object} d - The portal detail object containing resonator information.
  * @returns {string} HTML string representing the resonator details of the portal.
  */
-const getResonatorDetails = function (d) {
-  const resoDetails = [];
+const getResonatorDetails = function (d: Partial<PortalDetails>) {
+  const resoDetails: Array<[string, string]> = [];
   // octant=slot: 0=E, 1=NE, 2=N, 3=NW, 4=W, 5=SW, 6=S, SE=7
   // resos in the display should be ordered like this:
   //   N    NE         Since the view is displayed in rows, they
@@ -257,14 +311,14 @@ const getResonatorDetails = function (d) {
   //  SW    S
   // note: as of 2014-05-23 update, this is not true for portals with empty slots!
 
-  const processResonatorSlot = (reso, slot) => {
+  const processResonatorSlot = (reso: PortalResonator | null | undefined, slot: number | null) => {
     let lvl = 0,
       nrg = 0,
-      owner = null;
+      owner: string | null = null;
 
     if (reso) {
-      lvl = parseInt(reso.level);
-      nrg = parseInt(reso.energy);
+      lvl = parseInt(reso.level as string);
+      nrg = parseInt(reso.energy as string);
       owner = reso.owner;
     }
 
@@ -273,15 +327,15 @@ const getResonatorDetails = function (d) {
 
   // if all 8 resonators are deployed, we know which is in which slot
 
-  if (d.resonators.length === 8) {
+  if (d.resonators!.length === 8) {
     // fully deployed - we can make assumptions about deployment slots
     [2, 1, 3, 0, 4, 7, 5, 6].forEach((slot) => {
-      processResonatorSlot(d.resonators[slot], slot);
+      processResonatorSlot(d.resonators![slot], slot);
     });
   } else {
     // partially deployed portal - we can no longer find out which resonator is in which slot
     for (let ind = 0; ind < 8; ind++) {
-      processResonatorSlot(ind < d.resonators.length ? d.resonators[ind] : null, null);
+      processResonatorSlot(ind < d.resonators!.length ? d.resonators![ind] : null, null);
     }
   }
 
@@ -299,8 +353,8 @@ const getResonatorDetails = function (d) {
  * @param {string|null} nick - The nickname of the owner of the resonator, or null if not applicable.
  * @returns {Array} An array containing the HTML content of the resonator and the owner's nickname.
  */
-const renderResonatorDetails = function (slot, level, nrg, nick) {
-  const className = window.OCTANTS[slot] === 'N' ? 'meter north' : 'meter';
+const renderResonatorDetails = function (slot: number | null, level: number, nrg: number, nick: string | null): [string, string] {
+  const className = window.OCTANTS[slot!] === 'N' ? 'meter north' : 'meter';
 
   const max = window.RESO_NRG[level];
   const fillGrade = level > 0 ? (nrg / max) * 100 : 0;
@@ -332,7 +386,7 @@ const renderResonatorDetails = function (slot, level, nrg, nick) {
  * @param {number} linkCount - The number of links connected to the portal.
  * @returns {Array} An array containing the label 'AP Gain', total AP gain, and a breakdown tooltip.
  */
-const getAttackApGainText = function (d, fieldCount, linkCount) {
+const getAttackApGainText = function (d: Partial<PortalDetails>, fieldCount: number, linkCount: number): DetailsRow {
   const breakdown = IITC.portal.getAttackApGain(d, fieldCount, linkCount);
   let totalGain = breakdown.enemyAp;
 
@@ -358,7 +412,7 @@ const getAttackApGainText = function (d, fieldCount, linkCount) {
  * @param {Object} d - The portal detail object containing hack information.
  * @returns {Array} An array containing the label 'hacks', short hack info, and a detailed tooltip.
  */
-const getHackDetailsText = function (d) {
+const getHackDetailsText = function (d: Partial<PortalDetails>): DetailsRow {
   const hackDetails = IITC.portal.getHackDetails(d);
 
   const shortHackInfo = hackDetails.hacks + ' @ ' + window.formatInterval(hackDetails.cooldown);
@@ -380,10 +434,10 @@ const getHackDetailsText = function (d) {
  * @param {number} linkCount - The number of links connected to the portal.
  * @returns {Array} An array containing the label 'shielding', short mitigation info, and a detailed tooltip.
  */
-const getMitigationText = function (d, linkCount) {
+const getMitigationText = function (d: Partial<PortalDetails>, linkCount: number): DetailsRow {
   const mitigationDetails = IITC.portal.getMitigationDetails(d, linkCount);
 
-  let mitigationShort = mitigationDetails.total;
+  let mitigationShort = mitigationDetails.total as number | string;
   if (mitigationDetails.excess) mitigationShort += ' (+' + mitigationDetails.excess + ')';
 
   const title =
@@ -405,7 +459,7 @@ const getMitigationText = function (d, linkCount) {
  * @param {number} lng - Longitude of the location.
  * @param {string} name - Name of the location.
  */
-const showPosLinks = function (lat, lng, name) {
+const showPosLinks = function (lat: number, lng: number, name: string) {
   const html = L.Util.template(IITC.portal.display.tools.posLinksTemplate, {
     lat: lat,
     lng: lng,
@@ -441,7 +495,7 @@ IITC.portal.display.tools = {
   resoDetailsTemplate,
   nicknameTemplate,
   posLinksTemplate,
-};
+} as IITCPortalDisplayTools;
 
 // Map of legacy global names to their new names within IITC.portal.display.tools
 const legacyToolsMappings = {

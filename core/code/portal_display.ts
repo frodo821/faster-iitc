@@ -1,5 +1,3 @@
-/* global IITC, L -- eslint */
-
 /**
  * Namespace that renders portal details in the sidebar and highlights the selected portal on the map.
  *
@@ -7,12 +5,90 @@
  * @namespace display
  */
 
+import type { PortalDetails, PortalSummary } from './portal';
+import type { PortalMarker } from './portal_marker';
+
+/** The data of the portalDetailsUpdated hook, fired once the full details of a portal are in the sidebar. */
+export interface PortalDetailsUpdatedData {
+  guid: string;
+  portal: PortalMarker;
+  portalDetails: Partial<PortalDetails>;
+  /** the details in the format of the map data summary, for compatibility */
+  portalData: PortalSummary;
+}
+
+/** The data of the portalSelected hook. */
+export interface PortalSelectedData {
+  selectedPortalGuid: string | null;
+  unselectedPortalGuid: string | null;
+  /** what selected it: a mouse event type, 'renderPortalDetails', or what a plugin passes */
+  event: string | undefined;
+}
+
+export interface PermalinkOptions {
+  /** add the current map view */
+  includeMapView?: boolean;
+  /** a full URL, rather than one relative to the page */
+  fullURL?: boolean;
+}
+
+/** renderDetails, which remembers the portal shown last while the sidebar was visible. */
+type RenderDetails = ((guid: string | null, forceSelect?: boolean) => void) & { lastVisible?: string | null };
+
+// added to Leaflet by the geodesic plugin (core/external)
+interface GeodesicLeaflet {
+  geodesicCircle(latlng: L.LatLngExpression, radius: number, options?: L.CircleMarkerOptions): L.Circle;
+}
+
+declare global {
+  interface IITCPortalDisplay {
+    resetScroll(): void;
+    _renderMobileFullImage(url?: string): void;
+    renderUrl(lat: number, lng: number, title: string, guid: string): void;
+    renderDetails: RenderDetails;
+    renderToSidebar(portal: PortalMarker): void;
+    getMiscDetails(guid: string, d: Partial<PortalDetails> | undefined): string | undefined;
+    setIndicators(p: PortalMarker | null | undefined): void;
+    select(guid: string | null, event?: string): boolean;
+    rangeLinkClick(): void;
+    makePrimeLink(guid: string): string;
+    makePermalink(latlng?: L.LatLng | L.LatLngLiteral | number[], options?: PermalinkOptions): string;
+    // overridable HTML templates
+    moveToPortalIconTemplate: string;
+    randDetailsTemplate: string;
+    artifactTargetTemplate: string;
+    artifactFragmentsTemplate: string;
+    modsWrapperTemplate: string;
+    loadingStatusTemplate: string;
+    linkDetailsTemplate: string;
+    ellipsisLabelTemplate: string;
+  }
+
+  interface IITCPortal {
+    display: IITCPortalDisplay;
+  }
+
+  interface Window {
+    // legacy names of the IITC.portal.display functions
+    resetScrollOnNewPortal: IITCPortalDisplay['resetScroll'];
+    renderPortalUrl: IITCPortalDisplay['renderUrl'];
+    renderPortalDetails: IITCPortalDisplay['renderDetails'];
+    renderPortalToSideBar: IITCPortalDisplay['renderToSidebar'];
+    getPortalMiscDetails: IITCPortalDisplay['getMiscDetails'];
+    setPortalIndicators: IITCPortalDisplay['setIndicators'];
+    selectPortal: IITCPortalDisplay['select'];
+    rangeLinkClick: IITCPortalDisplay['rangeLinkClick'];
+    makePrimeLink: IITCPortalDisplay['makePrimeLink'];
+    makePermalink: IITCPortalDisplay['makePermalink'];
+  }
+}
+
 /**
  * Template of the "move to portal" icon shown next to the portal title
  * @type {String}
  * @memberof IITC.portal.display
  */
-let moveToPortalIconTemplate =
+const moveToPortalIconTemplate =
   '<iitc-icon filled class="icon-button" data-popover="Click to move to portal" label="Move to portal" fallback="📍">location_on</iitc-icon>';
 
 /**
@@ -20,49 +96,49 @@ let moveToPortalIconTemplate =
  * @type {String}
  * @memberof IITC.portal.display
  */
-let randDetailsTemplate = '<table id="randdetails">{rows}</table>';
+const randDetailsTemplate = '<table id="randdetails">{rows}</table>';
 
 /**
  * Template of the artifact target portal note
  * @type {String}
  * @memberof IITC.portal.display
  */
-let artifactTargetTemplate = '<div id="artifact_target">Target portal: {targets}</div>';
+const artifactTargetTemplate = '<div id="artifact_target">Target portal: {targets}</div>';
 
 /**
  * Template of the artifact shards note
  * @type {String}
  * @memberof IITC.portal.display
  */
-let artifactFragmentsTemplate = '<div id="artifact_fragments">Shards: {name} #{fragments}</div>';
+const artifactFragmentsTemplate = '<div id="artifact_fragments">Shards: {name} #{fragments}</div>';
 
 /**
  * Template wrapping the portal mods block
  * @type {String}
  * @memberof IITC.portal.display
  */
-let modsWrapperTemplate = '<div class="mods">{mods}</div>';
+const modsWrapperTemplate = '<div class="mods">{mods}</div>';
 
 /**
  * Template shown while full portal details are still loading
  * @type {String}
  * @memberof IITC.portal.display
  */
-let loadingStatusTemplate = '<div id="portalStatus">Loading details...</div>';
+const loadingStatusTemplate = '<div id="portalStatus">Loading details...</div>';
 
 /**
  * Template of the container that holds the portal links (permalink, scanner, map links)
  * @type {String}
  * @memberof IITC.portal.display
  */
-let linkDetailsTemplate = '<div class="linkdetails"></div>';
+const linkDetailsTemplate = '<div class="linkdetails"></div>';
 
 /**
  * Template of a label that truncates with an ellipsis (e.g. "attack frequency", "force amplifier")
  * @type {String}
  * @memberof IITC.portal.display
  */
-let ellipsisLabelTemplate = '<span data-popover="{label}" class="text-overflow-ellipsis">{label}</span>';
+const ellipsisLabelTemplate = '<span data-popover="{label}" class="text-overflow-ellipsis">{label}</span>';
 
 /**
  * Resets the scroll position of the sidebar when a new portal is selected.
@@ -88,7 +164,7 @@ const resetScroll = function () {
  * @private
  * @param {string} [url] - The portal image URL.
  */
-const _renderMobileFullImage = function (url) {
+const _renderMobileFullImage = function (url?: string) {
   document.querySelector('#sidebar > .fullimg')?.remove();
   if (!url || !IITC.utils.isSmartphone()) return;
 
@@ -109,10 +185,10 @@ const _renderMobileFullImage = function (url) {
  * @param {string} title - The title of the portal.
  * @param {string} guid - The GUID of the portal.
  */
-const renderUrl = function (lat, lng, title, guid) {
-  const linkDetails = document.querySelector('.linkdetails');
+const renderUrl = function (lat: number, lng: number, title: string, guid: string) {
+  const linkDetails = document.querySelector('.linkdetails')!;
 
-  const appendAside = (anchor) => {
+  const appendAside = (anchor: HTMLAnchorElement) => {
     const aside = document.createElement('aside');
     aside.append(anchor);
     linkDetails.append(aside);
@@ -130,7 +206,7 @@ const renderUrl = function (lat, lng, title, guid) {
   scannerLink.setAttribute('data-popover', 'Copy link to this portal for Ingress Prime');
   scannerLink.textContent = 'Copy scanner link';
   scannerLink.addEventListener('click', function (event) {
-    navigator.clipboard.writeText(event.target.href).then();
+    navigator.clipboard.writeText((event.target as HTMLAnchorElement).href).then();
     event.preventDefault();
     event.stopPropagation();
   });
@@ -151,7 +227,7 @@ const renderUrl = function (lat, lng, title, guid) {
  * @param {string|null} guid - The globally unique identifier of the portal to display details for.
  * @param {boolean} [forceSelect=false] - If true, forces the portal to be selected even if it's already the current portal.
  */
-const renderDetails = function (guid, forceSelect) {
+const renderDetails = function (guid: string | null, forceSelect?: boolean) {
   if (forceSelect || window.selectedPortal !== guid) {
     IITC.portal.display.select(guid && window.portals[guid] ? guid : null, 'renderPortalDetails');
   }
@@ -167,7 +243,7 @@ const renderDetails = function (guid, forceSelect) {
   }
 
   if (!guid || !window.portals[guid]) {
-    IITC.portal.selectWhenLoadedByGuid(guid);
+    IITC.portal.selectWhenLoadedByGuid(guid!);
     const portalDetails = document.getElementById('portaldetails');
     if (portalDetails) portalDetails.innerHTML = '';
     IITC.statusbar.portal.update();
@@ -176,7 +252,7 @@ const renderDetails = function (guid, forceSelect) {
   }
 
   IITC.portal.display.renderToSidebar(window.portals[guid]);
-};
+} as RenderDetails;
 
 /**
  * Renders the details of a portal in the sidebar.
@@ -184,7 +260,7 @@ const renderDetails = function (guid, forceSelect) {
  * @memberof IITC.portal.display
  * @param {L.PortalMarker} portal - The portal marker object holding portal details.
  */
-const renderToSidebar = function (portal) {
+const renderToSidebar = function (portal: PortalMarker) {
   const guid = portal.options.guid;
   const details = portal.getDetails();
   const hasFullDetails = portal.hasFullDetails();
@@ -207,10 +283,10 @@ const renderToSidebar = function (portal) {
 
   // portal level. start with basic data - then extend with fractional info in tooltip if available
   const levelInt = portal.options.level;
-  let levelDetails = levelInt;
+  let levelDetails: number | string = levelInt;
   if (hasFullDetails) {
     const portalLevel = IITC.portal.getLevel(details); // resonator-based fractional level
-    levelDetails = portalLevel;
+    levelDetails = portalLevel as number | string; // a text from here on
     if (levelInt !== 8) {
       const req_reso_levels = 8 * (levelInt + 1 - portalLevel);
       levelDetails += '\n' + req_reso_levels + ' resonator level(s) needed for next portal level';
@@ -220,7 +296,7 @@ const renderToSidebar = function (portal) {
   }
   levelDetails = 'Level ' + levelDetails;
 
-  const portalDetails = document.getElementById('portaldetails');
+  const portalDetails = document.getElementById('portaldetails')!;
   portalDetails.innerHTML = ''; // to ensure it's clear
   portalDetails.setAttribute('class', window.TEAM_TO_CSS[window.teamStringToId(details.team)]);
 
@@ -229,7 +305,7 @@ const renderToSidebar = function (portal) {
   header.setAttribute('id', 'portaltitle');
   header.setAttribute('class', 'title');
   header.innerHTML = IITC.portal.display.moveToPortalIconTemplate;
-  header.firstElementChild.addEventListener('click', function () {
+  header.firstElementChild!.addEventListener('click', function () {
     IITC.portal.zoomToAndShow(guid, [details.latE6 / 1e6, details.lngE6 / 1e6]);
     if (IITC.utils.isSmartphone()) {
       window.show('map');
@@ -262,7 +338,7 @@ const renderToSidebar = function (portal) {
   const levelSpan = document.createElement('span');
   levelSpan.setAttribute('id', 'level');
   levelSpan.setAttribute('data-popover', levelDetails);
-  levelSpan.textContent = levelInt;
+  levelSpan.textContent = levelInt as unknown as string; // set as a number, as before
 
   imgPreview.append(levelSpan);
   if (!IITC.utils.isSmartphone()) {
@@ -290,7 +366,7 @@ const renderToSidebar = function (portal) {
     // compatibility
     const data = IITC.portal.getSummaryData(details);
 
-    window.runHooks('portalDetailsUpdated', { guid: guid, portal: portal, portalDetails: details, portalData: data });
+    window.runHooks('portalDetailsUpdated', { guid: guid, portal: portal, portalDetails: details, portalData: data } satisfies PortalDetailsUpdatedData);
 
     IITC.portal.display.setIndicators(portal);
   }
@@ -304,8 +380,8 @@ const renderToSidebar = function (portal) {
  * @param {Object} d - The portal detail object containing various properties of the portal.
  * @returns {string} HTML string representing the miscellaneous details of the portal.
  */
-const getMiscDetails = function (guid, d) {
-  let randDetails;
+const getMiscDetails = function (guid: string, d: Partial<PortalDetails> | undefined) {
+  let randDetails: string | undefined;
 
   if (d) {
     // collect some random data that’s not worth to put in an own method
@@ -334,7 +410,7 @@ const getMiscDetails = function (guid, d) {
 
     // collect and html-ify random data
 
-    const randDetailsData = [
+    const randDetailsData: Array<Array<string | number | undefined>> = [
       // these pieces of data are only relevant when the portal is captured
       // maybe check if portal is captured and remove?
       // But this makes the info panel look rather empty for unclaimed portals
@@ -393,7 +469,7 @@ const getMiscDetails = function (guid, d) {
  * @memberof IITC.portal.display
  * @param {Object} p - The portal object for which to set the indicators.
  */
-const setIndicators = function (p) {
+const setIndicators = function (p: PortalMarker | null | undefined) {
   if (window.portalRangeIndicator) window.map.removeLayer(window.portalRangeIndicator);
   window.portalRangeIndicator = null;
   if (window.portalAccessIndicator) window.map.removeLayer(window.portalAccessIndicator);
@@ -412,7 +488,7 @@ const setIndicators = function (p) {
       const range = IITC.portal.getRange(d);
       window.portalRangeIndicator = (
         range.range > 0
-          ? L.geodesicCircle(coord, range.range, {
+          ? (L as unknown as GeodesicLeaflet).geodesicCircle(coord, range.range, {
               fill: false,
               color: window.RANGE_INDICATOR_COLOR,
               weight: 3,
@@ -439,13 +515,13 @@ const setIndicators = function (p) {
  * @param {string} guid - The GUID of the portal to select.
  * @returns {boolean} True if the same portal is re-selected (just an update), false if a different portal is selected.
  */
-const select = function (guid, event) {
+const select = function (guid: string | null, event?: string) {
   const update = window.selectedPortal === guid;
   const oldPortalGuid = window.selectedPortal;
   window.selectedPortal = guid;
 
-  const oldPortal = window.portals[oldPortalGuid];
-  const newPortal = window.portals[guid];
+  const oldPortal: PortalMarker | undefined = window.portals[oldPortalGuid];
+  const newPortal: PortalMarker | undefined = window.portals[guid!];
 
   // Restore style of unselected portal
   if (!update && oldPortal) oldPortal.setSelected(false);
@@ -459,7 +535,7 @@ const select = function (guid, event) {
     selectedPortalGuid: guid,
     unselectedPortalGuid: oldPortalGuid,
     event: event,
-  });
+  } satisfies PortalSelectedData);
   return update;
 };
 
@@ -480,7 +556,7 @@ const rangeLinkClick = function () {
  * @param {string} guid - The globally unique identifier of the portal.
  * @returns {string} The Ingress Prime link for the portal
  */
-const makePrimeLink = function (guid) {
+const makePrimeLink = function (guid: string) {
   return `https://link.ingress.com/portal/${guid}`;
 };
 
@@ -495,20 +571,20 @@ const makePrimeLink = function (guid) {
  * @param {boolean} [options.fullURL] - Generate a fully qualified URL (default: relative link).
  * @returns {string} The generated permalink URL.
  */
-const makePermalink = function (latlng, options) {
+const makePermalink = function (latlng?: L.LatLng | L.LatLngLiteral | number[], options?: PermalinkOptions) {
   options = options || {};
 
   // ensures that lat,lng are with same precision as in stock intel permalinks
-  const round = (l) => Math.floor(l * 1e6) / 1e6;
+  const round = (l: number) => Math.floor(l * 1e6) / 1e6;
 
   // the map center and portal markers may sit on a world copy past 180 degrees, a permalink always carries the wrapped longitude
   // whole worlds are shifted on the E6 grid the intel data uses, so the result lands back on it exactly
-  const wrapLng = (lng) => {
+  const wrapLng = (lng: number) => {
     const lngE6 = Math.round(lng * 1e6);
     return (lngE6 - Math.round(lngE6 / 360e6) * 360e6) / 1e6;
   };
 
-  const args = [];
+  const args: string[] = [];
   if (!latlng || options.includeMapView) {
     const c = window.map.getCenter();
     args.push('ll=' + [round(c.lat), wrapLng(round(c.lng))].join(','), 'z=' + window.map.getZoom());
@@ -517,7 +593,7 @@ const makePermalink = function (latlng, options) {
     if ('lat' in latlng) {
       latlng = [latlng.lat, latlng.lng];
     }
-    args.push('pll=' + [latlng[0], wrapLng(latlng[1])].join(','));
+    args.push('pll=' + [(latlng as number[])[0], wrapLng((latlng as number[])[1])].join(','));
   }
   let url = '';
   if (options.fullURL) {
@@ -548,7 +624,7 @@ IITC.portal.display = {
   loadingStatusTemplate,
   linkDetailsTemplate,
   ellipsisLabelTemplate,
-};
+} as IITCPortalDisplay;
 
 // Map of legacy global names to their new names within IITC.portal.display
 const legacyDisplayMappings = {
