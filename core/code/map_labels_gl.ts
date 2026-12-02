@@ -1,5 +1,3 @@
-/* global IITC, L -- eslint */
-
 /**
  * @file Text labels of plugins, drawn with WebGL instead of as DOM markers.
  *
@@ -14,6 +12,158 @@
  *
  * What plugins see differently: `getElement()` of a taken marker returns nothing.
  */
+
+import type { ProjectedCRS, VectorLayerClass, VectorMap } from './map_vectors';
+
+interface TextShadow {
+  color: string;
+  x: number;
+  y: number;
+  blur: number;
+}
+
+/** The look of the labels of an icon class, read from its CSS. */
+interface LabelStyle {
+  font: string;
+  fontSize: number;
+  lineHeight: number;
+  color: string;
+  align: CanvasTextAlign;
+  padding: { top: number; right: number; bottom: number; left: number };
+  shadows: TextShadow[];
+  clip: boolean;
+  maxLines: number | undefined;
+}
+
+/** The image of a label: its canvas, the offset of its top left from the marker point, and its place in the atlas. */
+interface LabelImage {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  slot: { x: number; y: number } | undefined;
+  /** the atlas the image is uploaded to */
+  atlas?: number;
+}
+
+interface Shelf {
+  x: number;
+  y: number;
+  h: number;
+}
+
+/** A marker of a label, as the patched L.Marker sees it. */
+interface LabelMarker {
+  options: L.MarkerOptions & { icon: L.DivIcon };
+  _map: L.Map | null | undefined;
+  _iitcLabels?: GLLabelLayer;
+  getLatLng(): L.LatLng;
+  onAdd(map: L.Map): void;
+  onRemove(map: L.Map): void;
+  update(): LabelMarker;
+  setIcon(icon: L.Icon | L.DivIcon): LabelMarker;
+  _updateOpacity(): void;
+}
+
+/** What `install` touches of the prototype of L.Marker. */
+interface MarkerProto {
+  _iitcLabelsInstalled?: boolean;
+  onAdd(this: LabelMarker, map: L.Map): void;
+  onRemove(this: LabelMarker, map: L.Map): void;
+  update(this: LabelMarker): LabelMarker;
+  setIcon(this: LabelMarker, icon: L.Icon | L.DivIcon): LabelMarker;
+  _updateOpacity(this: LabelMarker): void;
+}
+
+/** A label shown: its marker, and while drawn, its image and unit position. */
+interface Label {
+  marker: LabelMarker;
+  image: LabelImage | undefined;
+  unit: L.Point;
+}
+
+interface GLLabelLayerOptions {
+  pane: string;
+  paneZIndex: number;
+  padding: number;
+  maxRatio: number;
+  imageBudget: number;
+}
+
+type UniformName = 'u_offset' | 'u_scale' | 'u_device' | 'u_ratio' | 'u_atlas';
+
+/** IITC.map.GLLabelLayer, as its methods see it. */
+interface GLLabelLayer {
+  constructor: GLLabelLayerClass;
+  options: GLLabelLayerOptions;
+  _map: VectorMap | undefined;
+  _crs: ProjectedCRS;
+  _container: HTMLCanvasElement;
+  _gl: WebGL2RenderingContext | undefined;
+  _program: WebGLProgram;
+  _uniforms: Record<UniformName, WebGLUniformLocation | null>;
+  _vao: WebGLVertexArrayObject;
+  _buffer: WebGLBuffer;
+  _texture: WebGLTexture;
+  _ratio: number;
+  _labels: Map<number, Label>;
+  _images: Map<string, LabelImage>;
+  _styles: Map<string, LabelStyle>;
+  _shelves: Shelf[];
+  _atlasId: number;
+  _scratch: HTMLCanvasElement | undefined;
+  _drawn: Label[];
+  _count: number;
+  _origin: L.Point | undefined;
+  _dirty: boolean;
+  _frame: number | undefined;
+  stats: { builds: number; buildMs: number; draws: number; drawMs: number; images: number; imageMs: number };
+  getPane(name?: string): HTMLElement | undefined;
+  addTo(map: L.Map | L.LayerGroup): GLLabelLayer;
+
+  initialize(options?: Partial<GLLabelLayerOptions>): void;
+  accepts(marker: LabelMarker): boolean;
+  onAdd(map: VectorMap): void;
+  onRemove(): void;
+  getEvents(): Record<string, (this: GLLabelLayer) => void>;
+  addLabel(marker: LabelMarker): void;
+  removeLabel(marker: LabelMarker): void;
+  updateLabel(marker?: LabelMarker): void;
+  _invalidate(): void;
+  _hide(): void;
+  _show(): void;
+  _style(className: string): LabelStyle;
+  _imageKey(options: L.DivIconOptions): { key: string; size: L.Point; anchor: L.Point };
+  _cachedImage(icon: L.DivIcon): LabelImage | undefined;
+  _image(icon: L.DivIcon): LabelImage;
+  _allocate(w: number, h: number): { x: number; y: number } | undefined;
+  _upload(image: LabelImage): boolean;
+  _resetAtlas(): void;
+  _initGL(): void;
+  _build(): void;
+  _render(): void;
+}
+
+interface GLLabelLayerStatics {
+  layoutText: typeof layoutText;
+  parseTextShadow: typeof parseTextShadow;
+  textOf: typeof textOf;
+  classes: Set<string>;
+  install(): void;
+}
+
+type GLLabelLayerClass = VectorLayerClass<GLLabelLayer, GLLabelLayerOptions> & GLLabelLayerStatics;
+
+type GLLabelLayerProps = Partial<Omit<GLLabelLayer, 'constructor'>> & {
+  statics: GLLabelLayerStatics & ThisType<GLLabelLayerClass>;
+} & ThisType<GLLabelLayer>;
+
+declare global {
+  interface IITCMap {
+    GLLabelLayer: GLLabelLayerClass;
+    /** the layer of the text labels of plugins, with WebGL vectors */
+    labels: GLLabelLayer | undefined;
+  }
+}
 
 // size of the texture the label images are packed into, in device pixels
 const ATLAS_SIZE = 2048;
@@ -31,8 +181,8 @@ const CJK = /[⺀-鿿가-힯豈-﫿＀-￯]/;
  * @param {number} [maxLines]
  * @returns {string[]}
  */
-const layoutText = (text, width, measure, maxLines) => {
-  const lines = [];
+const layoutText = (text: string, width: number, measure: (text: string) => number, maxLines?: number): string[] => {
+  const lines: string[] = [];
   let rest = String(text).replace(/\s+/g, ' ').trim();
   while (rest) {
     if (measure(rest) <= width) {
@@ -71,8 +221,8 @@ const layoutText = (text, width, measure, maxLines) => {
 };
 
 // splits a CSS list at the commas outside parentheses
-const splitList = (value) => {
-  const parts = [];
+const splitList = (value: string) => {
+  const parts: string[] = [];
   let depth = 0;
   let start = 0;
   for (let i = 0; i < value.length; i++) {
@@ -95,7 +245,7 @@ const splitList = (value) => {
  * @param {number} fontSize - For lengths in em.
  * @returns {{color: string, x: number, y: number, blur: number}[]}
  */
-const parseTextShadow = (value, fontSize) => {
+const parseTextShadow = (value: string, fontSize: number): TextShadow[] => {
   if (!value || value === 'none') return [];
   return splitList(value).map((shadow) => {
     const colorMatch = /(?:rgba?|hsla?)\([^)]*\)|#[0-9a-f]+|(?<![\w.-])[a-z]+(?![\w(])/i.exec(shadow);
@@ -109,18 +259,18 @@ const parseTextShadow = (value, fontSize) => {
   });
 };
 
-const readStyle = (className, pane) => {
+const readStyle = (className: string, pane: HTMLElement): LabelStyle => {
   const doc = pane.ownerDocument;
   const probe = doc.createElement('div');
   probe.className = `leaflet-marker-icon ${className}`;
   probe.style.visibility = 'hidden';
   pane.appendChild(probe);
-  const cs = doc.defaultView.getComputedStyle(probe);
+  const cs = doc.defaultView!.getComputedStyle(probe);
   const fontSize = parseFloat(cs.fontSize) || 12;
   const lineHeight = parseFloat(cs.lineHeight) || fontSize * 1.2;
   const clamp = parseInt(cs.getPropertyValue('-webkit-line-clamp'), 10);
-  const px = (v) => parseFloat(v) || 0;
-  const style = {
+  const px = (v: string) => parseFloat(v) || 0;
+  const style: LabelStyle = {
     font: `${cs.fontStyle || 'normal'} ${cs.fontWeight || 'normal'} ${fontSize}px ${cs.fontFamily || 'sans-serif'}`,
     fontSize,
     lineHeight,
@@ -136,7 +286,7 @@ const readStyle = (className, pane) => {
 };
 
 // plain text of the html of a div icon, or undefined if it holds markup
-const textOf = (html) => {
+const textOf = (html: unknown): string | undefined => {
   if (typeof html === 'number') return String(html);
   if (typeof html !== 'string' || html.includes('<')) return undefined;
   if (!html.includes('&')) return html;
@@ -209,7 +359,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
      * Makes `L.Marker` hand the markers this layer takes to `IITC.map.labels`, when that is set. Done once.
      */
     install: function () {
-      const proto = L.Marker.prototype;
+      const proto = L.Marker.prototype as unknown as MarkerProto;
       if (proto._iitcLabelsInstalled) return;
       proto._iitcLabelsInstalled = true;
       const { onAdd, onRemove, update, setIcon, _updateOpacity: updateOpacity } = proto;
@@ -281,8 +431,8 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   },
 
   onAdd: function (map) {
-    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = this.options.paneZIndex;
-    this._crs = map.options.crs;
+    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = String(this.options.paneZIndex);
+    this._crs = map.options.crs as ProjectedCRS;
     const canvas = (this._container = document.createElement('canvas'));
     canvas.className = 'iitc-gl-labels';
     canvas.style.pointerEvents = 'none';
@@ -294,13 +444,13 @@ IITC.map.GLLabelLayer = L.Layer.extend({
       this._initGL();
       this._render();
     });
-    this.getPane().appendChild(canvas);
+    this.getPane()!.appendChild(canvas);
     this._initGL();
     this._render();
   },
 
   onRemove: function () {
-    L.Util.cancelAnimFrame(this._frame);
+    L.Util.cancelAnimFrame(this._frame as number);
     this._frame = undefined;
     this._container.remove();
     this._gl = undefined;
@@ -320,7 +470,8 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   // --- labels, from the patched L.Marker ---
 
   addLabel: function (marker) {
-    this._labels.set(L.stamp(marker), { marker });
+    // its image and position come when it is drawn
+    this._labels.set(L.stamp(marker), { marker } as Label);
     this._invalidate();
   },
 
@@ -356,7 +507,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   _style: function (className) {
     let style = this._styles.get(className);
     if (!style) {
-      style = readStyle(className, this._map.getPane('markerPane') || this.getPane());
+      style = readStyle(className, (this._map!.getPane('markerPane') || this.getPane())!);
       this._styles.set(className, style);
     }
     return style;
@@ -381,13 +532,13 @@ IITC.map.GLLabelLayer = L.Layer.extend({
 
   _image: function (icon) {
     const options = icon.options;
-    const text = textOf(options.html);
+    const text = textOf(options.html) as string;
     const { key, size, anchor } = this._imageKey(options);
     let image = this._images.get(key);
     if (image) return image;
 
     const start = performance.now();
-    const style = this._style(options.className);
+    const style = this._style(options.className as string);
     const ratio = this._ratio;
     const pad = style.padding;
     const boxW = size.x + pad.left + pad.right;
@@ -413,13 +564,13 @@ IITC.map.GLLabelLayer = L.Layer.extend({
       ctx.textBaseline = 'middle';
       const lines = layoutText(text, size.x, (t) => ctx.measureText(t).width, style.maxLines);
       const x = pad.left + (style.align === 'center' ? size.x / 2 : style.align === 'left' ? 0 : size.x);
-      const y = (i) => pad.top + style.lineHeight * (i + 0.5);
+      const y = (i: number) => pad.top + style.lineHeight * (i + 0.5);
       // CSS paints the shadows from the last to the first, below the text: each is the text in the shadow color,
       // drawn apart and blurred into the image (a blur radius of a text shadow is twice the deviation of the blur)
       const layer = (this._scratch ||= document.createElement('canvas'));
       layer.width = canvas.width;
       layer.height = canvas.height;
-      const lctx = layer.getContext('2d');
+      const lctx = layer.getContext('2d') as CanvasRenderingContext2D;
       for (const shadow of [...style.shadows].reverse()) {
         lctx.setTransform(1, 0, 0, 1, 0, 0);
         lctx.clearRect(0, 0, layer.width, layer.height);
@@ -439,7 +590,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
       lines.forEach((line, i) => ctx.fillText(line, x, y(i)));
     }
 
-    image = { canvas, x: -anchor.x - margin || 0, y: -anchor.y - margin || 0, slot: undefined };
+    image = { canvas, x: -anchor.x - margin || 0, y: -anchor.y - margin || 0, slot: undefined } as LabelImage;
     this._images.set(key, image);
     this.stats.images++;
     this.stats.imageMs += performance.now() - start;
@@ -463,7 +614,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   },
 
   _upload: function (image) {
-    const gl = this._gl;
+    const gl = this._gl!;
     let slot = this._allocate(image.canvas.width, image.canvas.height);
     if (!slot) {
       // full: start again, with the images of the labels shown now
@@ -482,7 +633,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     this._shelves = [];
     this._atlasId = (this._atlasId || 0) + 1;
     // images of labels no longer shown are dropped; the others are uploaded again as they are drawn
-    const shown = new Set();
+    const shown = new Set<LabelImage>();
     for (const label of this._labels.values()) if (label.image) shown.add(label.image);
     for (const [key, image] of this._images) if (!shown.has(image)) this._images.delete(key);
   },
@@ -493,12 +644,12 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     const gl = this._container.getContext('webgl2', { antialias: false, premultipliedAlpha: true, alpha: true, depth: false, stencil: false });
     this._gl = gl || undefined;
     if (!gl) return;
-    const program = gl.createProgram();
+    const program = gl.createProgram() as WebGLProgram;
     for (const [type, source] of [
       [gl.VERTEX_SHADER, VS],
       [gl.FRAGMENT_SHADER, FS],
-    ]) {
-      const shader = gl.createShader(type);
+    ] as Array<[number, string]>) {
+      const shader = gl.createShader(type) as WebGLShader;
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`GLLabelLayer shader: ${gl.getShaderInfoLog(shader)}`);
@@ -507,17 +658,17 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`GLLabelLayer program: ${gl.getProgramInfoLog(program)}`);
     this._program = program;
-    this._uniforms = {};
-    for (const name of ['u_offset', 'u_scale', 'u_device', 'u_ratio', 'u_atlas']) this._uniforms[name] = gl.getUniformLocation(program, name);
+    this._uniforms = {} as GLLabelLayer['_uniforms'];
+    for (const name of ['u_offset', 'u_scale', 'u_device', 'u_ratio', 'u_atlas'] as UniformName[]) this._uniforms[name] = gl.getUniformLocation(program, name);
 
-    this._vao = gl.createVertexArray();
+    this._vao = gl.createVertexArray() as WebGLVertexArrayObject;
     gl.bindVertexArray(this._vao);
-    const corners = gl.createBuffer();
+    const corners = gl.createBuffer() as WebGLBuffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    this._buffer = gl.createBuffer();
+    this._buffer = gl.createBuffer() as WebGLBuffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, this._buffer);
     const stride = LABEL_FLOATS * 4;
     [
@@ -531,7 +682,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     });
     gl.bindVertexArray(null);
 
-    this._texture = gl.createTexture();
+    this._texture = gl.createTexture() as WebGLTexture;
     gl.bindTexture(gl.TEXTURE_2D, this._texture);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, ATLAS_SIZE, ATLAS_SIZE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -548,9 +699,9 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   // fills the instance buffer, around the unit position of the view center
   _build: function () {
     const start = performance.now();
-    const map = this._map;
+    const map = this._map!;
     const crs = this._crs;
-    const unit = (latlng) => crs.transformation.transform(crs.projection.project(latlng), 1);
+    const unit = (latlng: L.LatLng) => crs.transformation.transform(crs.projection.project(latlng), 1);
     const origin = unit(map.getCenter());
     this._origin = origin;
 
@@ -559,7 +710,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     // new images are drawn for a few milliseconds a frame, nearest the view center first; the labels without
     // an image yet show in the next frames
     const center = unit(map.getCenter());
-    const distance = (label) => Math.abs(label.unit.x - center.x) + Math.abs(label.unit.y - center.y);
+    const distance = (label: Label) => Math.abs(label.unit.x - center.x) + Math.abs(label.unit.y - center.y);
     for (const label of labels) label.unit = unit(label.marker.getLatLng());
     labels.sort((a, b) => distance(a) - distance(b));
     let pending = false;
@@ -607,7 +758,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
       data[i++] = (slot.y + canvas.height) / ATLAS_SIZE;
       count++;
     }
-    const gl = this._gl;
+    const gl = this._gl!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this._buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, i), gl.DYNAMIC_DRAW);
     this._count = count;
@@ -645,7 +796,7 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     // far from the origin of the buffer, float32 positions lose precision: build it again around the view
     if (Math.abs(origin.x * scale - world.x) > 1 << 15 || Math.abs(origin.y * scale - world.y) > 1 << 15) {
       this._build();
-      origin = this._origin;
+      origin = this._origin!;
     }
 
     gl.viewport(0, 0, width, height);
@@ -670,4 +821,4 @@ IITC.map.GLLabelLayer = L.Layer.extend({
     this.stats.draws++;
     this.stats.drawMs += performance.now() - start;
   },
-});
+} satisfies GLLabelLayerProps) as unknown as GLLabelLayerClass;
