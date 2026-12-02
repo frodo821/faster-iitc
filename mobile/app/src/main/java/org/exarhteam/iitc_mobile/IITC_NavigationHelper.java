@@ -53,6 +53,7 @@ public class IITC_NavigationHelper extends ActionBarDrawerToggle implements OnIt
     private boolean mDesktopMode = false;
     private Pane mPane = Pane.MAP;
     private String mHighlighter = null;
+    private CharSequence mMapStatus = null;
     // null = none shown yet, true = hamburger shown, false = arrow shown
     private Boolean mIconIsMenu = null;
     private float mLastDrawerSlideOffset = 0f;
@@ -125,7 +126,7 @@ public class IITC_NavigationHelper extends ActionBarDrawerToggle implements OnIt
         if (isDesktopActive()) {
             mActionBar.setDisplayHomeAsUpEnabled(false); // Hide "up" indicator
             mActionBar.setHomeButtonEnabled(false); // Make icon unclickable
-            mActionBar.setTitle(mIitc.getString(R.string.app_name));
+            mActionBar.setTitle(null);
             mDrawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, mDrawerLeft);
             mDrawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, mDrawerRight);
             mToolbar.setNavigationIcon(null);
@@ -151,19 +152,24 @@ public class IITC_NavigationHelper extends ActionBarDrawerToggle implements OnIt
                 mIconIsMenu = wantMenu;
             }
 
-            if (mDrawerLayout.isDrawerOpen(mDrawerLeft) || mPane == Pane.MAP) {
-                mActionBar.setTitle(mIitc.getString(R.string.app_name));
-            } else {
+            if (mPane != Pane.MAP && !mDrawerLayout.isDrawerOpen(mDrawerLeft)) {
                 mActionBar.setTitle(mPane.label);
+            } else {
+                mActionBar.setTitle(null);
             }
         }
 
+        // The bottom bar carries no app name: on the map it names the active highlighter, if any,
+        // over the map status
         final boolean mapVisible = isDesktopActive() || mPane == Pane.MAP;
-        if ("No Highlights".equals(mHighlighter) || isDrawerOpened() || mIitc.isLoading() || !mapVisible) {
-            mActionBar.setSubtitle(null);
+        if (mapVisible && !isDrawerOpened() && !mIitc.isLoading()) {
+            mActionBar.setTitle("No Highlights".equals(mHighlighter) ? null : mHighlighter);
+            mActionBar.setSubtitle(mMapStatus);
         } else {
-            mActionBar.setSubtitle(mHighlighter);
+            mActionBar.setSubtitle(null);
         }
+
+        mIitc.updateMapStatusVisibility();
     }
 
     /**
@@ -222,6 +228,10 @@ public class IITC_NavigationHelper extends ActionBarDrawerToggle implements OnIt
 
     public void hideActionBar() {
         mActionBar.hide();
+    }
+
+    public boolean isActionBarShowing() {
+        return mActionBar.isShowing();
     }
 
     public boolean isDrawerOpened() {
@@ -332,6 +342,11 @@ public class IITC_NavigationHelper extends ActionBarDrawerToggle implements OnIt
 
     public void setDebugMode(final boolean enabled) {
         mNavigationAdapter.reset();
+    }
+
+    public void setMapStatus(final CharSequence status) {
+        mMapStatus = status;
+        updateViews();
     }
 
     public void setHighlighter(final String name) {

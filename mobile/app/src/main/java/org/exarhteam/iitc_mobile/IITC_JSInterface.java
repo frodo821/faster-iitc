@@ -161,23 +161,18 @@ public class IITC_JSInterface {
 
     @JavascriptInterface
     public void setProgress(final double progress) {
-        mIitc.runOnUiThread(() -> {
-            try {
-                if (progress != -1) {
-                    // maximum for setProgress is 10,000
-                    mIitc.setProgressBarIndeterminate(false);
-                    mIitc.setProgress((int) Math.round(progress * 10000));
-                }
-                else {
-                    mIitc.setProgressBarIndeterminate(true);
-                    mIitc.setProgress(1);
-                }
-            } catch(NullPointerException e) {
-                // for some reason, setProgressBarIndeterminate throws a NullPointerException on some devices
-                e.printStackTrace();
-                mIitc.setProgress(10000); // hide the progress bar
-            }
-        });
+        mIitc.runOnUiThread(() -> mIitc.getMapStatus().setProgress(progress));
+    }
+
+    // the bridge passes only strings, so IITC's statusbar sends its data as JSON
+    @JavascriptInterface
+    public void setPortalStatusJson(final String json) {
+        mIitc.runOnUiThread(() -> mIitc.getMapStatus().setPortalStatus(json));
+    }
+
+    @JavascriptInterface
+    public void setMapStatusJson(final String json) {
+        mIitc.runOnUiThread(() -> mIitc.getMapStatus().setMapStatus(json));
     }
 
     @JavascriptInterface

@@ -198,6 +198,7 @@ public class IITC_WebView extends WebView {
             loadUrl("javascript: $('#updatestatus').show();");
         }
         mIitc.invalidateOptionsMenu();
+        mIitc.updateMapStatusVisibility();
 
         // Update safe area insets when fullscreen mode changes
         applySafeAreaInsets();
@@ -212,6 +213,13 @@ public class IITC_WebView extends WebView {
         for (final String entry : entries) {
             mFullscreenStatus += Integer.parseInt(entry);
         }
+    }
+
+    /**
+     * Whether fullscreen is on and set to hide IITC's status bar.
+     */
+    public boolean hidesStatusBar() {
+        return isInFullscreen() && (mFullscreenStatus & FS_STATUSBAR) != 0;
     }
 
     public boolean isInFullscreen() {
@@ -249,12 +257,14 @@ public class IITC_WebView extends WebView {
         float density = getContext().getResources().getDisplayMetrics().density;
 
         // Calculate effective values based on app state
-        boolean isFullscreen = isInFullscreen();
         boolean isDebugging = mIitc.isDebugging();
 
-        int topCss = isFullscreen ? Math.round(mSafeAreaTopPx / density) : 0;
+        // The map always runs under the status bar; the bottom edge is covered by the bottom bar
+        // (or the debug panel) unless fullscreen has hidden the bar
+        boolean bottomBarShown = mIitc.getNavigationHelper() != null && mIitc.getNavigationHelper().isActionBarShowing();
+        int topCss = Math.round(mSafeAreaTopPx / density);
         int rightCss = Math.round(mSafeAreaRightPx / density);
-        int bottomCss = isDebugging ? 0 : Math.round(mSafeAreaBottomPx / density);
+        int bottomCss = (isDebugging || bottomBarShown) ? 0 : Math.round(mSafeAreaBottomPx / density);
         int leftCss = Math.round(mSafeAreaLeftPx / density);
 
         String safeAreaJs = String.format(

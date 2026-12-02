@@ -66,6 +66,29 @@ IITC.statusbar.hide = function () {
 };
 
 /**
+ * Whether the app shows the selected portal natively. An app can take the status either as arguments
+ * (`app.setPortalStatus`) or, where its bridge passes only strings (Android), as one JSON string
+ * (`app.setPortalStatusJson`).
+ *
+ * @function IITC.statusbar.hasAppPortalApi
+ * @returns {boolean}
+ */
+IITC.statusbar.hasAppPortalApi = function () {
+  return !!(window.isApp && (window.app.setPortalStatus || window.app.setPortalStatusJson));
+};
+
+/**
+ * Whether the app shows the map status natively, either as arguments (`app.setMapStatus`) or as one
+ * JSON string (`app.setMapStatusJson`).
+ *
+ * @function IITC.statusbar.hasAppMapApi
+ * @returns {boolean}
+ */
+IITC.statusbar.hasAppMapApi = function () {
+  return !!(window.isApp && (window.app.setMapStatus || window.app.setMapStatusJson));
+};
+
+/**
  * Templates for map status HTML elements
  * @type {Object.<string, string>}
  */
@@ -125,8 +148,8 @@ IITC.statusbar.portalTemplates = {
  */
 IITC.statusbar.init = function () {
   // Determine display modes for portal and map status
-  const usePortalApi = window.isApp && window.app.setPortalStatus;
-  const useMapApi = window.isApp && window.app.setMapStatus;
+  const usePortalApi = IITC.statusbar.hasAppPortalApi();
+  const useMapApi = IITC.statusbar.hasAppMapApi();
 
   // Set display flags based on API availability
   this.showHtmlPortalInfo = IITC.utils.isSmartphone() && !usePortalApi;
@@ -295,11 +318,12 @@ IITC.statusbar.map = {
    *
    * @function IITC.statusbar.map.update
    * @fires app.setMapStatus - When in app mode
+   * @fires app.setMapStatusJson - When in app mode, with the data from getData() as JSON
    * @fires app.setProgress - When in app mode
    */
   update() {
     // Early exit if we don't need map status updates
-    if (!IITC.statusbar.showHtmlMapInfo && !(window.isApp && (window.app.setMapStatus || window.app.setProgress))) {
+    if (!IITC.statusbar.showHtmlMapInfo && !IITC.statusbar.hasAppMapApi() && !(window.isApp && window.app.setProgress)) {
       return;
     }
 
@@ -311,7 +335,9 @@ IITC.statusbar.map = {
       const data = this.getData();
 
       if (window.isApp) {
-        if (window.app.setMapStatus) {
+        if (window.app.setMapStatusJson) {
+          window.app.setMapStatusJson(JSON.stringify(data));
+        } else if (window.app.setMapStatus) {
           window.app.setMapStatus(data.portalLevels, data.mapStatus, data.requests);
         }
 
@@ -511,10 +537,11 @@ IITC.statusbar.portal = {
    * @function IITC.statusbar.portal.update
    * @param {Object} [selectedPortalData] - Object containing the selectedPortalGuid
    * @fires app.setPortalStatus - When in app mode
+   * @fires app.setPortalStatusJson - When in app mode, with the data as JSON (`null` when nothing is selected)
    */
   update(selectedPortalData) {
     // Early exit if we don't need portal status (not in app and not smartphone)
-    if (!IITC.statusbar.showHtmlPortalInfo && !(window.isApp && window.app.setPortalStatus)) {
+    if (!IITC.statusbar.showHtmlPortalInfo && !IITC.statusbar.hasAppPortalApi()) {
       return;
     }
 
@@ -526,7 +553,9 @@ IITC.statusbar.portal = {
       const guid = selectedPortalData ? selectedPortalData.selectedPortalGuid : undefined;
       const data = this.getData(guid);
 
-      if (window.isApp && window.app.setPortalStatus) {
+      if (window.isApp && window.app.setPortalStatusJson) {
+        window.app.setPortalStatusJson(JSON.stringify(data));
+      } else if (window.isApp && window.app.setPortalStatus) {
         if (data) {
           window.app.setPortalStatus(data.guid, data.team, data.level, data.title, data.health, data.resonators, data.levelColor, data.isLoading);
         } else {

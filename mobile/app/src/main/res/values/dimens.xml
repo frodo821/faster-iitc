@@ -12,6 +12,9 @@
     <!-- margin around app icons in share activity -->
     <dimen name="icon_margin">8dp</dimen>
 
+    <!-- height of the bottom bar, without the navigation bar inset -->
+    <dimen name="bottom_bar_height">48dp</dimen>
+
     <!-- debug views button -->
     <dimen name="button_size">32dp</dimen>
     <dimen name="button_margin">2dp</dimen>

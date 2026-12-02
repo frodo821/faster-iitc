@@ -92,6 +92,7 @@ public class IITC_Mobile extends AppCompatActivity
     private IITC_UserLocation mUserLocation;
     private IITC_NavigationHelper mNavigationHelper;
     private IITC_MapSettings mMapSettings;
+    private IITC_MapStatus mMapStatus;
     private final Vector<ResponseHandler> mResponseHandlers = new Vector<ResponseHandler>();
     private boolean mDexRunning = false;
     private boolean mDexDesktopMode = true;
@@ -313,6 +314,9 @@ public class IITC_Mobile extends AppCompatActivity
         // compat actionbar
         Toolbar toolbar = (Toolbar) findViewById(R.id.iitc_toolbar);
         setSupportActionBar(toolbar);
+
+        // native status: selected portal button, map status and loading line
+        mMapStatus = new IITC_MapStatus(this);
 
         // pass ActionBar to helper because we deprecated getActionBar
         mNavigationHelper = new IITC_NavigationHelper(this, super.getSupportActionBar(), toolbar);
@@ -1159,6 +1163,8 @@ public class IITC_Mobile extends AppCompatActivity
             }
         }
 
+        updateMapStatusVisibility();
+
         // Update safe area insets when debug mode changes
         if (wasDebugging != mDebugging) {
             mIitcWebView.applySafeAreaInsets();
@@ -1301,6 +1307,22 @@ public class IITC_Mobile extends AppCompatActivity
     @Override
     public ActionBar getActionBar() {
         return super.getActionBar();
+    }
+
+    public IITC_MapStatus getMapStatus() {
+        return mMapStatus;
+    }
+
+    /**
+     * Shows the selected portal button only while the map itself is on screen.
+     */
+    public void updateMapStatusVisibility() {
+        if (mMapStatus == null || mNavigationHelper == null || mIitcWebView == null) return;
+        final boolean mapPane = mNavigationHelper.isDesktopActive() || mCurrentPane == Pane.MAP;
+        mMapStatus.setVisible(mapPane
+                && !mIsLoading
+                && mIitcWebView.getVisibility() == View.VISIBLE
+                && !mIitcWebView.hidesStatusBar());
     }
 
     public IITC_NavigationHelper getNavigationHelper() {

@@ -8,60 +8,166 @@
     android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/main_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <include layout="@layout/toolbar_layout" />
-
-        <org.exarhteam.iitc_mobile.IITC_WebView
-            android:id="@+id/iitc_webview"
-            android:layout_width="match_parent"
-            android:layout_height="fill_parent"
-            android:layout_weight="1" />
-
-        <ImageView
-            android:id="@+id/imageLoading"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/black"
-            android:src="@drawable/iitc"
-            android:visibility="gone"
-            tools:ignore="ContentDescription" />
-
         <FrameLayout
-            android:id="@+id/layoutDebug"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:visibility="gone">
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-            <com.melnykov.fab.FloatingActionButton
-                android:id="@+id/debugScrollButton"
-                android:layout_width="wrap_content"
-                android:layout_height="165dp"
-                android:layout_gravity="bottom|right"
-                android:layout_marginStart="16dp"
-                android:layout_marginLeft="16dp"
-                android:layout_marginTop="16dp"
-                android:layout_marginEnd="16dp"
-                android:layout_marginRight="16dp"
-                android:layout_marginBottom="16dp"
-                android:src="@drawable/ic_keyboard_arrow_down_white_fab"
-                fab:fab_type="mini"
-                app:fab_colorRipple="@color/iitc_blue_lighten_4"
-                fab:fab_colorNormal="@color/iitc_blue_lighten_3"
-                fab:fab_colorPressed="@color/iitc_blue_lighten_3" />
+            <org.exarhteam.iitc_mobile.IITC_WebView
+                android:id="@+id/iitc_webview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/lvDebug"
-                android:layout_width="fill_parent"
+            <ImageView
+                android:id="@+id/imageLoading"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@color/iitc_blue_dark"
-                android:scrollbars="vertical"
-                android:stackFromBottom="true"
-                android:transcriptMode="alwaysScroll" />
+                android:background="@android:color/black"
+                android:src="@drawable/iitc"
+                android:visibility="gone"
+                tools:ignore="ContentDescription" />
 
+            <FrameLayout
+                android:id="@+id/layoutDebug"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone">
+
+                <com.melnykov.fab.FloatingActionButton
+                    android:id="@+id/debugScrollButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="165dp"
+                    android:layout_gravity="bottom|right"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginBottom="16dp"
+                    android:src="@drawable/ic_keyboard_arrow_down_white_fab"
+                    fab:fab_type="mini"
+                    app:fab_colorRipple="@color/iitc_blue_lighten_4"
+                    fab:fab_colorNormal="@color/iitc_blue_lighten_3"
+                    fab:fab_colorPressed="@color/iitc_blue_lighten_3" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/lvDebug"
+                    android:layout_width="fill_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/iitc_blue_dark"
+                    android:scrollbars="vertical"
+                    android:stackFromBottom="true"
+                    android:transcriptMode="alwaysScroll" />
+
+            </FrameLayout>
+
+            <!-- keeps the status bar icons readable over the map; height is set from the insets -->
+            <View
+                android:id="@+id/statusBarScrim"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_gravity="top"
+                android:background="@drawable/status_bar_scrim" />
+
+            <!-- map loading progress, along the bottom edge of the map -->
+            <ProgressBar
+                android:id="@+id/mapProgress"
+                style="@style/Widget.AppCompat.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:layout_gravity="bottom"
+                android:max="10000"
+                android:maxHeight="3dp"
+                android:minHeight="3dp"
+                android:progressBackgroundTint="@android:color/transparent"
+                android:progressTint="@color/iitc_blue_lighten_4"
+                android:indeterminateTint="@color/iitc_blue_lighten_4"
+                android:visibility="gone" />
+
+            <!-- selected portal; an info button while nothing is selected. Opens the info pane -->
+            <LinearLayout
+                android:id="@+id/portalStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="12dp"
+                android:clickable="true"
+                android:elevation="6dp"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/portalStatusIcon"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:padding="12dp"
+                    tools:ignore="ContentDescription" />
+
+                <LinearLayout
+                    android:id="@+id/portalStatusInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/portalStatusLevel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="5dp"
+                            android:paddingEnd="5dp"
+                            android:textColor="@android:color/white"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/portalStatusTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:ellipsize="end"
+                            android:maxWidth="200dp"
+                            android:singleLine="true"
+                            android:textColor="@android:color/white"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/portalStatusHealth"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:textColor="#ffb0bec5"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <org.exarhteam.iitc_mobile.ResonatorBarView
+                        android:id="@+id/portalStatusResonators"
+                        android:layout_width="match_parent"
+                        android:layout_height="4dp"
+                        android:layout_marginTop="6dp"
+                        android:minWidth="120dp" />
+                </LinearLayout>
+            </LinearLayout>
         </FrameLayout>
 
         <LinearLayout
@@ -184,6 +290,8 @@
                     android:src="@drawable/ic_send_white" />
             </LinearLayout>
         </LinearLayout>
+
+        <include layout="@layout/toolbar_layout" />
     </LinearLayout>
 
     <!-- The navigation drawer -->
@@ -193,7 +301,7 @@
         android:layout_width="180dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:layout_marginTop="?attr/actionBarSize"
+        android:layout_marginBottom="@dimen/bottom_bar_height"
         android:background="@color/drawer_background"
         android:choiceMode="singleChoice"
         android:divider="@android:color/transparent"
@@ -206,7 +314,7 @@
         android:layout_width="260dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
-        android:layout_marginTop="?attr/actionBarSize"
+        android:layout_marginBottom="@dimen/bottom_bar_height"
         android:background="@color/drawer_background"
         android:divider="@android:color/transparent"
         android:dividerHeight="0dp"/>

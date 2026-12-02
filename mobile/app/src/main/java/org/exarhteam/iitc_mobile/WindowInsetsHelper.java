@@ -122,30 +122,48 @@ public class WindowInsetsHelper {
     }
 
     /**
-     * Apply window insets to all views in the main activity
+     * Apply window insets to all views in the main activity.
+     *
+     * The map runs edge to edge under the status bar (the web side gets the top inset as CSS), and the
+     * toolbar is a bottom bar that takes the navigation bar inset. While the keyboard is up, the whole
+     * content area is lifted above it, so the bar and the debug panel stay visible.
      */
     private static void applyMainActivityInsets(IITC_Mobile activity, int statusBarHeight,
                                                int systemBarLeft, int systemBarRight, int systemBarBottom,
                                                int imeBottom) {
-        // Handle toolbar - add top padding for status bar height
+        final boolean imeVisible = imeBottom > systemBarBottom;
+
+        android.view.View mainContent = activity.findViewById(R.id.main_content);
+        if (mainContent != null) {
+            mainContent.setPadding(0, 0, 0, imeVisible ? imeBottom : 0);
+        }
+
+        // Bottom bar: sides for landscape bars and cutouts, bottom for the navigation bar
         androidx.appcompat.widget.Toolbar toolbar = activity.findViewById(R.id.iitc_toolbar);
         if (toolbar != null) {
             toolbar.setPadding(
                 systemBarLeft,
-                statusBarHeight,
+                0,
                 systemBarRight,
-                toolbar.getPaddingBottom()
+                imeVisible ? 0 : systemBarBottom
             );
         }
 
-        // Handle debug panel - add side and bottom padding for system bars or keyboard
+        android.view.View statusBarScrim = activity.findViewById(R.id.statusBarScrim);
+        if (statusBarScrim != null) {
+            android.view.ViewGroup.LayoutParams scrimParams = statusBarScrim.getLayoutParams();
+            scrimParams.height = statusBarHeight;
+            statusBarScrim.setLayoutParams(scrimParams);
+        }
+
+        // Debug panel sits above the bottom bar, so it needs only the side insets
         android.view.View debugPanel = activity.findViewById(R.id.viewDebug);
         if (debugPanel != null) {
             debugPanel.setPadding(
                 systemBarLeft,
                 debugPanel.getPaddingTop(),
                 systemBarRight,
-                Math.max(systemBarBottom, imeBottom)
+                0
             );
         }
 
@@ -153,10 +171,22 @@ public class WindowInsetsHelper {
         if (debugRecyclerView != null) {
             debugRecyclerView.setPadding(
                 systemBarLeft,
-                debugRecyclerView.getPaddingTop(),
+                statusBarHeight,
                 systemBarRight,
                 debugRecyclerView.getPaddingBottom()
             );
+        }
+
+        // Selected portal button floats over the map's bottom-left corner
+        android.view.View portalStatus = activity.findViewById(R.id.portalStatus);
+        if (portalStatus != null) {
+            android.view.ViewGroup.MarginLayoutParams params =
+                (android.view.ViewGroup.MarginLayoutParams) portalStatus.getLayoutParams();
+            int margin = (int) android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_DIP, 12,
+                activity.getResources().getDisplayMetrics());
+            params.setMargins(margin + systemBarLeft, margin, margin + systemBarRight, margin);
+            portalStatus.setLayoutParams(params);
         }
 
         // Handle floating action button in debug layout
@@ -179,16 +209,17 @@ public class WindowInsetsHelper {
             debugScrollButton.setLayoutParams(fabParams);
         }
 
-        // Handle navigation drawers - add top padding to start below toolbar
-        int actionBarSize = getActionBarSize(activity);
-        int totalTopPadding = statusBarHeight + actionBarSize;
+        // Navigation drawers run from below the status bar down to the top of the bottom bar
+        int bottomBarHeight = activity.getResources().getDimensionPixelSize(R.dimen.bottom_bar_height);
+        int drawerBottomMargin = bottomBarHeight + (imeVisible ? imeBottom : systemBarBottom);
 
         android.view.View leftDrawer = activity.findViewById(R.id.left_drawer);
         if (leftDrawer != null) {
             android.view.ViewGroup.MarginLayoutParams marginParams =
                     (android.view.ViewGroup.MarginLayoutParams) leftDrawer.getLayoutParams();
             marginParams.topMargin = 0;
-            
+            marginParams.bottomMargin = drawerBottomMargin;
+
             // Get original width in pixels
             int originalWidthPx = (int) android.util.TypedValue.applyDimension(
                 android.util.TypedValue.COMPLEX_UNIT_DIP, 180, 
@@ -200,9 +231,9 @@ public class WindowInsetsHelper {
 
             leftDrawer.setPadding(
                 systemBarLeft,
-                totalTopPadding, // Status bar + toolbar height
+                statusBarHeight,
                 leftDrawer.getPaddingRight(),
-                systemBarBottom
+                0
             );
         }
 
@@ -211,7 +242,8 @@ public class WindowInsetsHelper {
             android.view.ViewGroup.MarginLayoutParams marginParams =
                     (android.view.ViewGroup.MarginLayoutParams) rightDrawer.getLayoutParams();
             marginParams.topMargin = 0;
-            
+            marginParams.bottomMargin = drawerBottomMargin;
+
             // Get original width in pixels
             int originalWidthPx = (int) android.util.TypedValue.applyDimension(
                 android.util.TypedValue.COMPLEX_UNIT_DIP, 260, 
@@ -223,9 +255,9 @@ public class WindowInsetsHelper {
 
             rightDrawer.setPadding(
                 rightDrawer.getPaddingLeft(),
-                totalTopPadding, // Status bar + toolbar height
+                statusBarHeight,
                 systemBarRight,
-                systemBarBottom
+                0
             );
         }
 
@@ -234,18 +266,5 @@ public class WindowInsetsHelper {
         if (webView != null) {
             webView.setSafeAreaInsets(statusBarHeight, systemBarRight, systemBarBottom, systemBarLeft);
         }
-    }
-
-    /**
-     * Get the action bar size from the current theme
-     */
-    private static int getActionBarSize(Activity activity) {
-        int actionBarSize = 0;
-        android.util.TypedValue tv = new android.util.TypedValue();
-        if (activity.getTheme().resolveAttribute(android.R.attr.actionBarSize, tv, true)) {
-            actionBarSize = android.util.TypedValue.complexToDimensionPixelSize(tv.data,
-                           activity.getResources().getDisplayMetrics());
-        }
-        return actionBarSize;
     }
 }
