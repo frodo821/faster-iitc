@@ -1,4 +1,99 @@
-/* global log, L, IITC, app */
+import type { ChannelData, ParsedMessage } from './comm';
+
+/**
+ * Describes a channel of the chat panel: the stock COMM channels (see comm.ts), and those plugins add with
+ * IITC.chat.addChannel (message relays, logs and the like).
+ */
+export interface ChannelDescription {
+  /** Unique id, matches the 'tab' parameter of server requests. */
+  id: string;
+  /** Visible name. */
+  name: string;
+  /** The prompt of the input. */
+  inputPrompt?: string;
+  /** The class given to #chatinput. */
+  inputClass?: string;
+  /** Sends a message typed in the input. */
+  sendMessage?: (id: string, message: string) => void;
+  /** Requests new messages; older ones when scrolled to the top. */
+  request?: (id: string, getOlderMsgs: boolean, isRetry?: boolean) => void;
+  /** Renders the channel, on tab change; `oldMsgsWereAdded` when messages came at the top (to keep the scroll position). */
+  render?: (id: string, oldMsgsWereAdded?: boolean) => void;
+  /** Whether the channel is reset when the view changes. */
+  localBounds?: boolean;
+  /** The position of the tab, from 1 (also its access key); set by IITC.chat. */
+  index?: number;
+}
+
+/** The UI flags of a channel element, also kept in its jQuery `.data()`. */
+export interface ChannelState {
+  needsScrollTop?: number | null;
+  ignoreNextScroll?: boolean;
+  needsClearing?: boolean | null;
+  [key: string]: unknown;
+}
+
+/** The data of the hook nicknameClicked. Handlers return false to keep the nickname out of the input. */
+export interface NicknameClickedData {
+  event: Event;
+  nickname: string;
+}
+
+declare global {
+  interface IITCChat {
+    channelTabTemplate: string;
+    channelContainerTemplate: string;
+    channels: ChannelDescription[];
+    addNickname(nick: string): void;
+    nicknameClicked(event: Event, nickname: string): boolean;
+    channelState(el: Element): ChannelState;
+    getActive(): string | undefined;
+    getChannelDesc(tab: string | undefined): ChannelDescription | null;
+    /** The channels each plugin asked to be fetched in the background, by plugin. */
+    backgroundInstanceChannel?: Record<string, Record<string, boolean>>;
+    /** The channels to fetch in the background, as true. */
+    backgroundChannels?: Record<string, boolean>;
+    backgroundChannelData(instance: string, channel: string, flag: boolean): void;
+    request(): void;
+    needMoreMessages(): void;
+    chooseTab(tab: string): void;
+    toggle(): void;
+    show(name: string): void;
+    chooser(event: Event): void;
+    keepScrollPosition(box: HTMLElement | JQuery, scrollBefore: number, isOldMsgs?: boolean): void;
+    addChannel(channelDesc: ChannelDescription): boolean;
+    setupTabs(): void;
+    setup(): void;
+    setupTime(): void;
+    handleTabCompletion(): void;
+    postMsg(): void;
+    setupPosting(): void;
+    renderMsg(msg: string, nick: string, time: number, team: number, msgToPlayer: boolean, systemNarrowcast: boolean): string;
+    tabToChannel(tab: string): string;
+    // set by setupTabs, for legacy plugins
+    _public?: ChannelData;
+    _faction?: ChannelData;
+    _alerts?: ChannelData;
+    requestPublic?(getOlderMsgs: boolean, isRetry?: boolean): void;
+    requestFaction?(getOlderMsgs: boolean, isRetry?: boolean): void;
+    requestAlerts?(getOlderMsgs: boolean, isRetry?: boolean): void;
+    renderPublic?(oldMsgsWereAdded?: boolean): void;
+    renderFaction?(oldMsgsWereAdded?: boolean): void;
+    renderAlerts?(oldMsgsWereAdded?: boolean): void;
+  }
+
+  interface IITCNamespace {
+    chat: IITCChat;
+  }
+
+  interface Window {
+    /** IITC.chat, which also gives the functions moved to IITC.comm under their former names. */
+    chat: IITCChat;
+  }
+}
+
+// the bridge of the Android app
+declare const app: { addPane(name: string, label: string, icon: string): void };
 
 /**
  * Chat-panel UI framework: tabs, input, scrolling and the channel-registration API.
@@ -9,7 +104,7 @@
  */
 
 // Create the IITC.chat namespace holding the chat-panel UI framework
-IITC.chat = {};
+IITC.chat = {} as IITCChat;
 const chat = IITC.chat;
 
 /**
@@ -39,7 +134,7 @@ chat.channelContainerTemplate = '<div id="chat{id}"><table></table></div>';
  * @param {string} nick - The nickname to add.
  */
 chat.addNickname = (nick) => {
-  const c = document.getElementById('chattext');
+  const c = document.getElementById('chattext') as HTMLInputElement;
   c.value = `${[c.value.trim(), nick].join(' ').trim()} `;
   c.focus();
 };
@@ -69,7 +164,7 @@ chat.nicknameClicked = (event, nickname) => {
 };
 
 // Per-channel-element UI flags (needsScrollTop, ignoreNextScroll, needsClearing)
-const _channelState = new WeakMap();
+const _channelState = new WeakMap<Element, ChannelState>();
 
 /**
  * Returns the per-channel-element UI flag store for the given channel DOM element.
@@ -84,14 +179,14 @@ const _channelState = new WeakMap();
 chat.channelState = (el) => {
   let state = _channelState.get(el);
   if (!state) {
-    state = new Proxy(
+    state = new Proxy<ChannelState>(
       {},
       {
-        get(target, key) {
+        get(target, key: string) {
           if (key in target) return target[key];
           return $(el).data(key);
         },
-        set(target, key, value) {
+        set(target, key: string, value) {
           target[key] = value;
           $(el).data(key, value);
           return true;
@@ -160,7 +255,7 @@ chat.channels = [];
  * @returns {string} The name of the active chat tab.
  */
 chat.getActive = () => {
-  return document.querySelector('#chatcontrols .active')?.dataset.channel;
+  return document.querySelector<HTMLElement>('#chatcontrols .active')?.dataset.channel;
 };
 
 /**
@@ -196,9 +291,9 @@ chat.backgroundChannelData = (instance, channel, flag) => {
   // 2. for each instance monitoring COMM...
   Object.keys(chat.backgroundInstanceChannel).forEach((instance) => {
     // 3. and for each channel monitored by this instance...
-    Object.keys(chat.backgroundInstanceChannel[instance]).forEach((channel) => {
+    Object.keys(chat.backgroundInstanceChannel![instance]).forEach((channel) => {
       // 4. if it's monitored, set the channel flag
-      if (chat.backgroundInstanceChannel[instance][channel]) chat.backgroundChannels[channel] = true;
+      if (chat.backgroundInstanceChannel![instance][channel]) chat.backgroundChannels![channel] = true;
     });
   });
 };
@@ -258,24 +353,24 @@ chat.chooseTab = (tab) => {
   localStorage['iitc-chat-tab'] = tab;
 
   const oldChannel = chat.getChannelDesc(oldTab);
-  const channel = chat.getChannelDesc(tab);
+  const channel = chat.getChannelDesc(tab) as ChannelDescription;
 
-  const chatInput = document.getElementById('chatinput');
+  const chatInput = document.getElementById('chatinput') as HTMLElement;
   if (oldChannel && oldChannel.inputClass) chatInput.classList.remove(oldChannel.inputClass);
   if (channel.inputClass) chatInput.classList.add(channel.inputClass);
 
-  chatInput.querySelector('mark').textContent = channel.inputPrompt || '';
+  (chatInput.querySelector('mark') as HTMLElement).textContent = channel.inputPrompt || '';
 
   document.querySelector('#chatcontrols .active')?.classList.remove('active');
   document.querySelector(`#chatcontrols a[data-channel='${tab}']`)?.classList.add('active');
 
   if (tab !== oldTab) window.startRefreshTimeout(0.1 * 1000); // only chat uses the refresh timer stuff, so a perfect way of forcing an early refresh after a tab change
 
-  document.querySelectorAll('#chat > div').forEach((div) => {
+  document.querySelectorAll<HTMLElement>('#chat > div').forEach((div) => {
     div.style.display = 'none';
   });
 
-  const elm = document.getElementById(`chat${tab}`);
+  const elm = document.getElementById(`chat${tab}`) as HTMLElement;
   elm.style.display = '';
 
   if (channel.render) channel.render(tab);
@@ -296,8 +391,8 @@ chat.chooseTab = (tab) => {
  * @memberof IITC.chat
  */
 chat.toggle = () => {
-  const chatEl = document.getElementById('chat');
-  const chatControls = document.getElementById('chatcontrols');
+  const chatEl = document.getElementById('chat') as HTMLElement;
+  const chatControls = document.getElementById('chatcontrols') as HTMLElement;
   if (chatEl.classList.contains('expand') || chatControls.classList.contains('expand')) {
     chatEl.classList.remove('expand');
     chatControls.classList.remove('expand');
@@ -331,8 +426,8 @@ chat.show = (name) => {
   } else {
     IITC.statusbar.show();
   }
-  document.getElementById('chat').style.display = '';
-  document.getElementById('chatinput').style.display = '';
+  (document.getElementById('chat') as HTMLElement).style.display = '';
+  (document.getElementById('chatinput') as HTMLElement).style.display = '';
 
   chat.chooseTab(name);
 };
@@ -346,7 +441,7 @@ chat.show = (name) => {
  * @param {Event} event - The event triggered by clicking a chat tab.
  */
 chat.chooser = (event) => {
-  const tab = event.target.dataset.channel;
+  const tab = (event.target as HTMLElement).dataset.channel as string;
 
   if (IITC.utils.isSmartphone() && !window.useAppPanes()) {
     window.show(tab);
@@ -372,7 +467,7 @@ chat.keepScrollPosition = (box, scrollBefore, isOldMsgs) => {
   // change the view and enabling this would make the chat scroll down
   // for every added message, even if the user wants to read old stuff.
 
-  const elm = box instanceof jQuery ? box[0] : box;
+  const elm = box instanceof jQuery ? (box as JQuery)[0] : (box as HTMLElement);
   const state = chat.channelState(elm);
 
   if (!IITC.utils._isVisible(elm) && !isOldMsgs) {
@@ -398,14 +493,14 @@ chat.keepScrollPosition = (box, scrollBefore, isOldMsgs) => {
  * @param {ChannelDescription} channelDesc - channel description
  * @private
  */
-function createChannelContainer(channelDesc) {
+function createChannelContainer(channelDesc: ChannelDescription) {
   const chatDiv = document.getElementById('chat');
   // looked up inside the panel: document-wide, 'chat' + id would also hit #chatcontrols and friends
   if (!chatDiv || chatDiv.querySelector(`[id="chat${channelDesc.id}"]`)) return;
 
   const channelDiv = L.Util.template(chat.channelContainerTemplate, channelDesc);
   chatDiv.insertAdjacentHTML('beforeend', channelDiv);
-  const elm = chatDiv.lastElementChild;
+  const elm = chatDiv.lastElementChild as Element;
   if (channelDesc.request) {
     elm.addEventListener('scroll', () => {
       const state = chat.channelState(elm);
@@ -413,8 +508,8 @@ function createChannelContainer(channelDesc) {
         state.ignoreNextScroll = false;
         return;
       }
-      if (elm.scrollTop < window.CHAT_REQUEST_SCROLL_TOP) channelDesc.request(channelDesc.id, true);
-      if (window.scrollBottom(elm) === 0) channelDesc.request(channelDesc.id, false);
+      if (elm.scrollTop < window.CHAT_REQUEST_SCROLL_TOP) channelDesc.request!(channelDesc.id, true);
+      if (window.scrollBottom(elm) === 0) channelDesc.request!(channelDesc.id, false);
     });
   }
 }
@@ -425,11 +520,11 @@ function createChannelContainer(channelDesc) {
  * @param {ChannelDescription} channelDesc - channel description
  * @private
  */
-function createChannelTab(channelDesc) {
-  const chatControls = document.getElementById('chatcontrols');
+function createChannelTab(channelDesc: ChannelDescription) {
+  const chatControls = document.getElementById('chatcontrols') as HTMLElement;
   const accessLink = L.Util.template(chat.channelTabTemplate, channelDesc);
   chatControls.insertAdjacentHTML('beforeend', accessLink);
-  chatControls.lastElementChild.addEventListener('click', chat.chooser);
+  (chatControls.lastElementChild as Element).addEventListener('click', chat.chooser);
 
   createChannelContainer(channelDesc);
 
@@ -571,17 +666,17 @@ chat.setup = () => {
 
   // show the panel first: chooseTab() cannot apply the deferred needsScrollTop while hidden
   ['chatcontrols', 'chat', 'chatinput'].forEach((id) => {
-    document.getElementById(id).style.display = '';
+    (document.getElementById(id) as HTMLElement).style.display = '';
   });
 
   if (localStorage['iitc-chat-tab']) {
     chat.chooseTab(localStorage['iitc-chat-tab']);
   }
 
-  document.querySelector('#chatcontrols a').addEventListener('click', chat.toggle);
+  (document.querySelector('#chatcontrols a') as Element).addEventListener('click', chat.toggle);
 
-  document.getElementById('chatinput').addEventListener('click', () => {
-    document.querySelector('#chatinput input').focus();
+  (document.getElementById('chatinput') as HTMLElement).addEventListener('click', () => {
+    (document.querySelector('#chatinput input') as HTMLInputElement).focus();
   });
 
   chat.setupTime();
@@ -590,11 +685,11 @@ chat.setup = () => {
   window.requests.addRefreshFunction(chat.request);
 
   const cls = window.PLAYER.team === 'RESISTANCE' ? 'res' : 'enl';
-  document.querySelector('#chatinput mark').classList.add(cls);
+  (document.querySelector('#chatinput mark') as Element).classList.add(cls);
 
   document.addEventListener('click', (event) => {
-    const nickname = event.target.closest('.nickname');
-    if (nickname) return chat.nicknameClicked(event, nickname.textContent);
+    const nickname = (event.target as Element).closest('.nickname');
+    if (nickname) return chat.nicknameClicked(event, nickname.textContent as string);
   });
 };
 
@@ -605,7 +700,7 @@ chat.setup = () => {
  * @memberof IITC.chat
  */
 chat.setupTime = () => {
-  const inputTime = document.querySelector('#chatinput time');
+  const inputTime = document.querySelector('#chatinput time') as HTMLElement;
   const updateTime = () => {
     if (window.isIdle()) return;
     const d = new Date();
@@ -631,24 +726,24 @@ chat.setupTime = () => {
  * @memberof IITC.chat
  */
 chat.handleTabCompletion = () => {
-  const el = document.querySelector('#chatinput input');
-  const curPos = el.selectionStart;
+  const el = document.querySelector('#chatinput input') as HTMLInputElement;
+  const curPos = el.selectionStart as number;
   const text = el.value;
   const word = text
     .slice(0, curPos)
     .replace(/.*\b([a-z0-9-_])/, '$1')
     .toLowerCase();
 
-  let list = [];
+  let list: string[] = [];
   document.querySelectorAll('#chat > div').forEach((div) => {
     if (!IITC.utils._isVisible(div)) return;
     div.querySelectorAll('mark').forEach((mark) => {
-      list.push(mark.textContent);
+      list.push(mark.textContent as string);
     });
   });
   list = window.uniqueArray(list);
 
-  let nick = null;
+  let nick: string | null = null;
   for (let i = 0; i < list.length; i++) {
     if (!list[i].toLowerCase().startsWith(word)) continue;
     if (nick && nick !== list[i]) {
@@ -676,15 +771,15 @@ chat.handleTabCompletion = () => {
  */
 chat.postMsg = () => {
   const c = chat.getActive();
-  const channel = chat.getChannelDesc(c);
+  const channel = chat.getChannelDesc(c) as ChannelDescription;
 
-  const input = document.querySelector('#chatinput input');
+  const input = document.querySelector('#chatinput input') as HTMLInputElement;
   const msg = (input.value || '').trim();
   if (!msg || msg === '') return;
 
   if (channel.sendMessage) {
     input.value = '';
-    return channel.sendMessage(c, msg);
+    return channel.sendMessage(c as string, msg);
   }
 };
 
@@ -695,7 +790,7 @@ chat.postMsg = () => {
  */
 chat.setupPosting = () => {
   if (!IITC.utils.isSmartphone()) {
-    document.querySelector('#chatinput input').addEventListener('keydown', (event) => {
+    (document.querySelector('#chatinput input') as HTMLInputElement).addEventListener('keydown', (event) => {
       try {
         const kc = event.keyCode ? event.keyCode : event.which;
         if (kc === 13) {
@@ -714,7 +809,7 @@ chat.setupPosting = () => {
     });
   }
 
-  document.getElementById('chatinput').addEventListener('submit', (event) => {
+  (document.getElementById('chatinput') as HTMLElement).addEventListener('submit', (event) => {
     event.preventDefault();
     chat.postMsg();
   });
@@ -735,7 +830,7 @@ chat.setupPosting = () => {
  */
 chat.renderMsg = (msg, nick, time, team, msgToPlayer, systemNarrowcast) => {
   // Imitating data usually derived from processing raw chat data
-  const fakeData = {
+  const fakeData: ParsedMessage = {
     guid: `legacyguid-${Math.random()}`,
     time: time,
     public: !systemNarrowcast,
@@ -815,14 +910,14 @@ const newCommApi = [
 ];
 
 // Function to map legacy function names to their new names in comm
-function mapLegacyFunctionNameToCommApi(functionName) {
+function mapLegacyFunctionNameToCommApi(functionName: string) {
   const index = legacyFunctions.indexOf(functionName);
   return index !== -1 ? newCommApi[index] : functionName;
 }
 
 // Create a proxy for chat to ensure backward compatibility of migrated functions from chat to comm
-window.chat = new Proxy(chat, {
-  get(target, prop, receiver) {
+window.chat = new Proxy(chat as unknown as Record<string | symbol, unknown>, {
+  get(target: Record<string | symbol, unknown>, prop: string, receiver) {
     if (prop in target) {
       // Return the property from chat if it's defined
       return target[prop];
@@ -834,7 +929,7 @@ window.chat = new Proxy(chat, {
     // Return default value if the property is not found
     return Reflect.get(target, prop, receiver);
   },
-  set(target, prop, value) {
+  set(target: Record<string | symbol, unknown>, prop: string, value) {
     if (legacyFunctions.includes(prop)) {
       // Map the legacy function name to its new name in comm and redirect the assignment there,
       // so IITC.chat (the proxy target) never gains its own copy of a comm-owned function
@@ -846,4 +941,4 @@ window.chat = new Proxy(chat, {
     target[prop] = value;
     return true; // Indicates that the assignment was successful
   },
-});
+}) as unknown as IITCChat;

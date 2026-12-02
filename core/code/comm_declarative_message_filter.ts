@@ -1,4 +1,37 @@
-/* global IITC */
+import type { ParsedMessage } from './comm';
+
+/** A condition of a rule: the value at `field` of the message is `value`, or matches `pattern`. */
+export interface FilterCondition {
+  /** The path of a field of the parsed message, as `player.team` or `markup[4][1].plain`. */
+  field: string;
+  value?: unknown;
+  pattern?: string | RegExp;
+  /** Whether the condition holds when the value does not match. */
+  invert?: boolean;
+}
+
+/** A rule hides a message when all its conditions hold. */
+export interface FilterRule {
+  conditions: FilterCondition[];
+  [key: string]: unknown;
+}
+
+interface DeclarativeMessageFilter {
+  _rules: Record<string, FilterRule>;
+  addRule: (id: string, rule: FilterRule) => void;
+  removeRule: (id: string) => void;
+  getRuleById: (id: string) => FilterRule | null;
+  getAllRules: () => Record<string, FilterRule>;
+  getMessageValueByPath: (object: unknown, path: string) => unknown;
+  matchesRule: (message: ParsedMessage, rule: FilterRule) => boolean;
+  filterMessage: (message: ParsedMessage) => boolean;
+}
+
+declare global {
+  interface IITCComm {
+    declarativeMessageFilter: DeclarativeMessageFilter;
+  }
+}
 
 /**
  * Declarative message filter for COMM API
@@ -91,7 +124,8 @@ IITC.comm.declarativeMessageFilter = {
    */
   getMessageValueByPath: (object, path) => {
     const parts = path.replace(/\[(\w+)]/g, '.$1').split('.');
-    let current = object;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any field of any message
+    let current: any = object;
 
     for (const part of parts) {
       if (part in current) {
@@ -118,8 +152,8 @@ IITC.comm.declarativeMessageFilter = {
       if ('value' in condition) {
         result = messageValue === condition.value;
       } else if ('pattern' in condition) {
-        const regex = new RegExp(condition.pattern);
-        result = regex.test(messageValue);
+        const regex = new RegExp(condition.pattern as string | RegExp);
+        result = regex.test(messageValue as string);
       } else {
         return false; // If the condition does not contain 'value' or 'pattern', we consider that the message does not match the rule
       }
