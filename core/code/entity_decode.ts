@@ -1,5 +1,3 @@
-/* global log -- eslint */
-
 /**
  * @file Decode the on-network array entity format into an object format closer to that used before
  * makes much more sense as an object, means that existing code didn't need to change, and it's what the
@@ -8,10 +6,103 @@
  * @module entity_decode
  */
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- an entity as the Intel server sends it
+type EntityArray = any[];
+
+export interface PortalMod {
+  owner: string;
+  name: string;
+  rarity: string;
+  stats: Record<string, string>;
+}
+
+export interface PortalResonator {
+  owner: string;
+  level: number;
+  energy: number;
+}
+
+export interface ArtifactBrief {
+  fragment: Record<string, unknown[]>;
+  target: Record<string, unknown[]>;
+}
+
+export interface ArtifactDetail {
+  type: string;
+  displayName: string;
+  fragments: unknown[];
+}
+
+export interface PortalHistory {
+  _raw: number;
+  visited: boolean;
+  captured: boolean;
+  scoutControlled: boolean;
+}
+
+export interface CorePortalData {
+  team: string;
+  latE6: number;
+  lngE6: number;
+}
+
+export interface SummaryPortalData {
+  level: number;
+  health: number;
+  resCount: number;
+  image: string;
+  title: string;
+  ornaments: string[];
+  mission: boolean;
+  mission50plus: boolean;
+  artifactBrief: ArtifactBrief | null;
+  timestamp: number;
+}
+
+export interface DetailsPortalData {
+  mods: (PortalMod | null)[];
+  resonators: (PortalResonator | null)[];
+  owner: string;
+  artifactDetail: ArtifactDetail | null;
+}
+
+export interface ExtendedPortalData {
+  history: PortalHistory;
+}
+
+/** A portal as decoded: the fields of each level of detail come with the data that has them. */
+export type PortalData = CorePortalData & Partial<SummaryPortalData> & Partial<DetailsPortalData> & Partial<ExtendedPortalData>;
+
+export type PortalDetailLevel = 'core' | 'summary' | 'detailed' | 'extended' | 'anyknown';
+
+interface DecodeArray {
+  (): void;
+  dataLen: Record<PortalDetailLevel, number[]>;
+  portal(a: EntityArray, details?: PortalDetailLevel): PortalData | undefined;
+  portalSummary(a: EntityArray): PortalData | undefined;
+  portalDetail(a: EntityArray): PortalData | undefined;
+}
+
+declare global {
+  interface Window {
+    decodeArray: DecodeArray;
+  }
+}
+
 /**
  * @namespace window.decodeArray
  */
-window.decodeArray = function () {};
+window.decodeArray = function () {} as DecodeArray;
+
+/**
+ * Copies the fields of `source` that are not undefined, as jQuery.extend did: a field the array
+ * does not have is left out of the portal data, not set to undefined
+ */
+function extendDefined(target: object, source: object) {
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined) (target as Record<string, unknown>)[key] = value;
+  }
+}
 
 /**
  * Parses a mod array into an object.
@@ -20,7 +111,7 @@ window.decodeArray = function () {};
  * @param {Array} arr - The mod array.
  * @returns {Object|null} Parsed mod object or null if the input is falsy.
  */
-function parseMod(arr) {
+function parseMod(arr: EntityArray | null): PortalMod | null {
   if (!arr) {
     return null;
   }
@@ -39,7 +130,7 @@ function parseMod(arr) {
  * @param {Array} arr - The resonator array.
  * @returns {Object|null} Parsed resonator object or null if the input is falsy.
  */
-function parseResonator(arr) {
+function parseResonator(arr: EntityArray | null): PortalResonator | null {
   if (!arr) {
     return null;
   }
@@ -56,7 +147,7 @@ function parseResonator(arr) {
  * @param {Array} arr - The artifact brief array.
  * @returns {Object|null} Parsed artifact brief object or null if the input is falsy.
  */
-function parseArtifactBrief(arr) {
+function parseArtifactBrief(arr: EntityArray | null): ArtifactBrief | null {
   if (!arr) {
     return null;
   }
@@ -68,9 +159,9 @@ function parseArtifactBrief(arr) {
   // making a guess - first level is for different artifact types, second index would allow for
   // extra data for that artifact type
 
-  function decodeArtifactArray(arr) {
-    var result = {};
-    for (var i = 0; i < arr.length; i++) {
+  function decodeArtifactArray(arr: EntityArray) {
+    const result: Record<string, unknown[]> = {};
+    for (let i = 0; i < arr.length; i++) {
       // we'll use the type as the key - and store any additional array values as the value
       // that will be an empty array for now, so only object keys are useful data
       result[arr[i][0]] = arr[i].slice(1);
@@ -91,7 +182,7 @@ function parseArtifactBrief(arr) {
  * @param {Array} arr - The artifact detail array.
  * @returns {Object|null} Parsed artifact detail object or null if the input is falsy.
  */
-function parseArtifactDetail(arr) {
+function parseArtifactDetail(arr: EntityArray | null): ArtifactDetail | null {
   if (!arr) {
     return null;
   }
@@ -113,7 +204,7 @@ function parseArtifactDetail(arr) {
  * @param {number} bitarray - The history detail bit array.
  * @returns {Object} Parsed history detail object.
  */
-function parseHistoryDetail(bitarray) {
+function parseHistoryDetail(bitarray: number): PortalHistory {
   return {
     _raw: bitarray,
     visited: !!(bitarray & 1),
@@ -124,7 +215,7 @@ function parseHistoryDetail(bitarray) {
 
 // there's also a 'placeholder' portal - generated from the data in links/fields. only has team/lat/lng
 
-var CORE_PORTAL_DATA_LENGTH = 4;
+const CORE_PORTAL_DATA_LENGTH = 4;
 
 /**
  * Parses the core portal data from an array.
@@ -133,7 +224,7 @@ var CORE_PORTAL_DATA_LENGTH = 4;
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the core data of a portal.
  */
-function corePortalData(a) {
+function corePortalData(a: EntityArray): CorePortalData {
   return {
     // a[0] == type (always 'p')
     team: a[1],
@@ -142,9 +233,9 @@ function corePortalData(a) {
   };
 }
 
-var SUMMARY_PORTAL_DATA_LENGTH = 14;
-var DETAILED_PORTAL_DATA_LENGTH = SUMMARY_PORTAL_DATA_LENGTH + 4;
-var EXTENDED_PORTAL_DATA_LENGTH = DETAILED_PORTAL_DATA_LENGTH + 1;
+const SUMMARY_PORTAL_DATA_LENGTH = 14;
+const DETAILED_PORTAL_DATA_LENGTH = SUMMARY_PORTAL_DATA_LENGTH + 4;
+const EXTENDED_PORTAL_DATA_LENGTH = DETAILED_PORTAL_DATA_LENGTH + 1;
 
 /**
  * Parses the summary portal data from an array.
@@ -153,7 +244,7 @@ var EXTENDED_PORTAL_DATA_LENGTH = DETAILED_PORTAL_DATA_LENGTH + 1;
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the summary data of a portal.
  */
-function summaryPortalData(a) {
+function summaryPortalData(a: EntityArray): SummaryPortalData {
   return {
     level: a[4],
     health: a[5],
@@ -175,7 +266,7 @@ function summaryPortalData(a) {
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the detailed data of a portal.
  */
-function detailsPortalData(a) {
+function detailsPortalData(a: EntityArray): DetailsPortalData {
   return {
     mods: a[SUMMARY_PORTAL_DATA_LENGTH].map(parseMod),
     resonators: a[SUMMARY_PORTAL_DATA_LENGTH + 1].map(parseResonator),
@@ -190,7 +281,7 @@ function detailsPortalData(a) {
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the extended data of a portal.
  */
-function extendedPortalData(a) {
+function extendedPortalData(a: EntityArray): ExtendedPortalData {
   return {
     history: parseHistoryDetail(a[DETAILED_PORTAL_DATA_LENGTH] || 0),
   };
@@ -213,7 +304,7 @@ window.decodeArray.dataLen = {
  *                                        Can be 'core', 'summary', 'detailed', 'extended', or 'anyknown'.
  * @returns {Object} An object containing decoded portal data.
  */
-window.decodeArray.portal = function (a, details) {
+window.decodeArray.portal = function (a: EntityArray, details?: PortalDetailLevel) {
   if (!a) {
     log.warn('Argument not specified');
     return;
@@ -224,27 +315,27 @@ window.decodeArray.portal = function (a, details) {
   }
 
   details = details || 'anyknown';
-  var expected = window.decodeArray.dataLen[details];
+  const expected = window.decodeArray.dataLen[details];
   if (expected.indexOf(a.length) === -1) {
     log.warn('Unexpected portal data length: ' + a.length + ' (' + details + ')');
   }
 
-  var data = corePortalData(a);
+  const data: PortalData = corePortalData(a);
 
   if (a.length >= SUMMARY_PORTAL_DATA_LENGTH) {
-    $.extend(data, summaryPortalData(a));
+    extendDefined(data, summaryPortalData(a));
   }
 
   if (a.length >= DETAILED_PORTAL_DATA_LENGTH) {
     if (a[SUMMARY_PORTAL_DATA_LENGTH]) {
-      $.extend(data, detailsPortalData(a));
+      extendDefined(data, detailsPortalData(a));
     } else if (details === 'detailed') {
       log.warn('Portal details missing');
     }
   }
 
   if (a.length >= EXTENDED_PORTAL_DATA_LENGTH || details === 'extended' || details === 'detailed') {
-    $.extend(data, extendedPortalData(a));
+    extendDefined(data, extendedPortalData(a));
     if (data.history && data.history.captured && !data.history.visited) {
       log.warn('Inconsistent history data found in portal "' + data.title + '"');
     }
@@ -253,12 +344,12 @@ window.decodeArray.portal = function (a, details) {
   return data;
 };
 
-window.decodeArray.portalSummary = function (a) {
+window.decodeArray.portalSummary = function (a: EntityArray) {
   // deprecated!!
   return window.decodeArray.portal(a, 'summary');
 };
 
-window.decodeArray.portalDetail = function (a) {
+window.decodeArray.portalDetail = function (a: EntityArray) {
   // deprecated!!
   return window.decodeArray.portal(a, 'detailed');
 };
