@@ -523,7 +523,7 @@ const updateEntry = () => {
   }
   setMapButton(mode === 'button');
   if (mode === 'pane' && !view.paneAdded) {
-    window.app.addPane(PANE_ID, 'Options', 'tune');
+    window.app.addPane!(PANE_ID, 'Options', 'tune');
     view.paneAdded = true;
   }
 };
