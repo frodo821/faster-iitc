@@ -218,9 +218,11 @@ describe('boundary: passcode redeeming', () => {
       window.setupRedeem();
     });
 
+    // a key typed in the field, as the browser dispatches it
     const enter = (value, which = 13) => {
       field.value = value;
-      $(field).trigger($.Event('keypress', { which }));
+      const event = new document.defaultView.KeyboardEvent('keypress', { bubbles: true, cancelable: true, keyCode: which, charCode: which, which });
+      field.dispatchEvent(event);
     };
 
     it('sends the passcode on Enter, without non-printable characters, and keeps it on the request', () => {
