@@ -13,7 +13,7 @@
  * @namespace window.artifact
  */
 
-import type { PortalSummaryData } from './portal';
+import type { PortalSummaryData } from './entity_decode';
 
 /** What is known of one type of artifact at a portal: whether it is a target (team unknown), and has shards. */
 export interface ArtifactPortalTypeInfo {

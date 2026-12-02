@@ -567,7 +567,7 @@ function requestChannel(channel: string, getOlderMsgs: boolean, isRetry?: boolea
       ? () => {
           _requestRunning[channel] = false;
         }
-      : (_: unknown, textStatus: string) => {
+      : (_: unknown, textStatus: string | undefined) => {
           if (textStatus === 'abort') _requestRunning[channel] = false;
           else IITC.comm.requestChannel(channel, getOlderMsgs, true);
         }
@@ -905,8 +905,9 @@ const transformMessage = (data: ParsedMessage) => {
  * @returns {string} The HTML string representing a table cell with the formatted time.
  */
 function renderTimeCell(unixtime: number, classNames: string) {
-  const time: string = window.unixTimeToHHmm(unixtime);
-  const datetime: string = window.unixTimeToDateTimeString(unixtime, true);
+  // a message always has a time: the formatters give null only for none
+  const time = window.unixTimeToHHmm(unixtime) as string;
+  const datetime = window.unixTimeToDateTimeString(unixtime, true) as string;
   // add <small> tags around the milliseconds
   const datetime_title = `${datetime.slice(0, 19)}<small class="milliseconds">${datetime.slice(19)}</small>`
     .replace(/</g, '&lt;')

@@ -1,3 +1,6 @@
+import type { PortalDetailLevel } from './entity_decode';
+import type { PortalData } from './portal';
+
 /**
  * A game entity of the map data: guid, timestamp, and the data, whose first item is its type: 'p' portal,
  * 'e' link, 'r' field.
@@ -73,7 +76,7 @@ export interface Renderer {
   clearFieldsOutsideBounds(bounds: L.LatLngBounds): void;
   processTileData(tiledata: { deletedGameEntityGuids?: string[]; gameEntities?: GameEntity[] }): void;
   processDeletedGameEntityGuids(deleted: string[]): void;
-  processGameEntities(entities: GameEntity[], details?: string): void;
+  processGameEntities(entities: GameEntity[], details?: PortalDetailLevel): void;
   endRenderPass(): void;
   bringPortalsToFront(): void;
   deleteEntity(guid: string): void;
@@ -81,7 +84,7 @@ export interface Renderer {
   deleteLinkEntity(guid: string): void;
   deleteFieldEntity(guid: string): void;
   createPlaceholderPortalEntity(guid: string, latE6: number, lngE6: number, team: string, timestamp?: number): void;
-  createPortalEntity(ent: GameEntity, details?: string): PortalMarker;
+  createPortalEntity(ent: GameEntity, details?: PortalDetailLevel): PortalMarker;
   createFieldEntity(ent: GameEntity): void;
   createLinkEntity(ent: GameEntity): void;
   rescalePortalMarkers(): void;
@@ -533,7 +536,8 @@ IITC.map.Renderer.prototype.createPortalEntity = function (ent, details) {
 
   let previousData = undefined;
 
-  const data = window.decodeArray.portal(ent[2], details);
+  // the decoded portal becomes the data of its marker: the guid, timestamp and entity are added just below
+  const data = window.decodeArray.portal(ent[2], details) as PortalData;
   const guid = ent[0];
 
   // add missing fields

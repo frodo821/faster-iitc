@@ -5,10 +5,11 @@
  * @namespace tools
  */
 
-import type { PortalDetails, PortalResonator } from './portal';
+import type { PortalDetails, PortalResonator } from './entity_decode';
+import type { FourColumnBlock } from './utils';
 
 /** A row of the four-column tables of the sidebar: label, value, and optionally a tooltip. */
-export type DetailsRow = [label: string, value: string | number, title?: string];
+export type DetailsRow = FourColumnBlock;
 
 declare global {
   interface String {

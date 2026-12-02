@@ -37,7 +37,11 @@ declare global {
     isTouchDevice(): boolean;
     isSmartphone(): boolean;
     scrollBottom(elm: string | Element | JQuery): number;
-    createElement(tag: string, props?: Record<string, unknown>, ...children: ElementChild[]): HTMLElement;
+    createElement<K extends string>(
+      tag: K,
+      props?: Record<string, unknown>,
+      ...children: ElementChild[]
+    ): K extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[K] : HTMLElement;
     escapeJS(str: unknown): string;
     escapeHtml(str: string, allowedTags?: string[]): string;
     prettyEnergy(nrg: number): string | number;

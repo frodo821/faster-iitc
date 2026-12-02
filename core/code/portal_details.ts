@@ -5,7 +5,8 @@
  * @namespace details
  */
 
-import type { PortalData, PortalDetails } from './portal';
+import type { PortalDetails } from './entity_decode';
+import type { PortalData } from './portal';
 import type { PortalMarker } from './portal_marker';
 
 /**

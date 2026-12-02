@@ -9,30 +9,36 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an entity as the Intel server sends it
 type EntityArray = any[];
 
+/** A mod on a portal. */
 export interface PortalMod {
   owner: string;
   name: string;
   rarity: string;
-  stats: Record<string, string>;
+  /** stat name to value; the server sends numbers as strings for some stats */
+  stats: Record<string, string | number>;
 }
 
+/** A resonator on a portal. */
 export interface PortalResonator {
   owner: string;
-  level: number;
-  energy: number;
+  level: number | string;
+  energy: number | string;
 }
 
+/** Artifact types at a portal: type to extra data (none known so far). */
 export interface ArtifactBrief {
   fragment: Record<string, unknown[]>;
   target: Record<string, unknown[]>;
 }
 
+/** The shards at a portal, from its details. */
 export interface ArtifactDetail {
   type: string;
   displayName: string;
-  fragments: unknown[];
+  fragments: Array<number | string>;
 }
 
+/** What the agent did at a portal: a bit field and its bits. */
 export interface PortalHistory {
   _raw: number;
   visited: boolean;
@@ -40,13 +46,16 @@ export interface PortalHistory {
   scoutControlled: boolean;
 }
 
-export interface CorePortalData {
+/** The data of a placeholder portal, made from the ends of links and fields: team and position only. */
+export interface PortalCoreData {
+  /** team as the server sends it ('E', 'R', 'N', 'M'), or its name */
   team: string;
   latE6: number;
   lngE6: number;
 }
 
-export interface SummaryPortalData {
+/** The data of a portal in map data tiles: the core data and a summary. */
+export interface PortalSummaryData extends PortalCoreData {
   level: number;
   health: number;
   resCount: number;
@@ -59,28 +68,29 @@ export interface SummaryPortalData {
   timestamp: number;
 }
 
-export interface DetailsPortalData {
-  mods: (PortalMod | null)[];
-  resonators: (PortalResonator | null)[];
+/** The full details of a portal, from getPortalDetails: the summary, mods, resonators, owner, shards, history. */
+export interface PortalDetails extends PortalSummaryData {
+  mods: Array<PortalMod | null>;
+  resonators: Array<PortalResonator | null>;
   owner: string;
   artifactDetail: ArtifactDetail | null;
+  history?: PortalHistory;
 }
 
-export interface ExtendedPortalData {
-  history: PortalHistory;
-}
-
-/** A portal as decoded: the fields of each level of detail come with the data that has them. */
-export type PortalData = CorePortalData & Partial<SummaryPortalData> & Partial<DetailsPortalData> & Partial<ExtendedPortalData>;
+/** A portal as decoded from an array of any length: the fields of each level of detail come with the data that has them. */
+export type DecodedPortal = PortalCoreData & Partial<Omit<PortalDetails, keyof PortalCoreData>>;
 
 export type PortalDetailLevel = 'core' | 'summary' | 'detailed' | 'extended' | 'anyknown';
 
 interface DecodeArray {
   (): void;
   dataLen: Record<PortalDetailLevel, number[]>;
-  portal(a: EntityArray, details?: PortalDetailLevel): PortalData | undefined;
-  portalSummary(a: EntityArray): PortalData | undefined;
-  portalDetail(a: EntityArray): PortalData | undefined;
+  // the level of detail asked is the one expected; undefined comes back when no array is given
+  portal(a: EntityArray, details: 'summary'): PortalSummaryData;
+  portal(a: EntityArray, details: 'detailed' | 'extended'): PortalDetails;
+  portal(a: EntityArray, details?: PortalDetailLevel): DecodedPortal;
+  portalSummary(a: EntityArray): PortalSummaryData;
+  portalDetail(a: EntityArray): PortalDetails;
 }
 
 declare global {
@@ -224,7 +234,7 @@ const CORE_PORTAL_DATA_LENGTH = 4;
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the core data of a portal.
  */
-function corePortalData(a: EntityArray): CorePortalData {
+function corePortalData(a: EntityArray): PortalCoreData {
   return {
     // a[0] == type (always 'p')
     team: a[1],
@@ -244,7 +254,7 @@ const EXTENDED_PORTAL_DATA_LENGTH = DETAILED_PORTAL_DATA_LENGTH + 1;
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the summary data of a portal.
  */
-function summaryPortalData(a: EntityArray): SummaryPortalData {
+function summaryPortalData(a: EntityArray): Omit<PortalSummaryData, keyof PortalCoreData> {
   return {
     level: a[4],
     health: a[5],
@@ -266,7 +276,7 @@ function summaryPortalData(a: EntityArray): SummaryPortalData {
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the detailed data of a portal.
  */
-function detailsPortalData(a: EntityArray): DetailsPortalData {
+function detailsPortalData(a: EntityArray): Pick<PortalDetails, 'mods' | 'resonators' | 'owner' | 'artifactDetail'> {
   return {
     mods: a[SUMMARY_PORTAL_DATA_LENGTH].map(parseMod),
     resonators: a[SUMMARY_PORTAL_DATA_LENGTH + 1].map(parseResonator),
@@ -281,7 +291,7 @@ function detailsPortalData(a: EntityArray): DetailsPortalData {
  * @param {Array} a - The portal data array.
  * @returns {Object} An object containing the extended data of a portal.
  */
-function extendedPortalData(a: EntityArray): ExtendedPortalData {
+function extendedPortalData(a: EntityArray): { history: PortalHistory } {
   return {
     history: parseHistoryDetail(a[DETAILED_PORTAL_DATA_LENGTH] || 0),
   };
@@ -320,7 +330,7 @@ window.decodeArray.portal = function (a: EntityArray, details?: PortalDetailLeve
     log.warn('Unexpected portal data length: ' + a.length + ' (' + details + ')');
   }
 
-  const data: PortalData = corePortalData(a);
+  const data: DecodedPortal = corePortalData(a);
 
   if (a.length >= SUMMARY_PORTAL_DATA_LENGTH) {
     extendDefined(data, summaryPortalData(a));
@@ -342,7 +352,8 @@ window.decodeArray.portal = function (a: EntityArray, details?: PortalDetailLeve
   }
 
   return data;
-};
+  // a function expression cannot declare overloads: the level of detail asked is the one expected
+} as DecodeArray['portal'];
 
 window.decodeArray.portalSummary = function (a: EntityArray) {
   // deprecated!!

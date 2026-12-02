@@ -5,8 +5,10 @@
  * @namespace display
  */
 
-import type { PortalDetails, PortalSummary } from './portal';
+import type { PortalDetails } from './entity_decode';
+import type { PortalSummary } from './portal';
 import type { PortalMarker } from './portal_marker';
+import type { DetailsRow } from './portal_display_tools';
 
 /** The data of the portalDetailsUpdated hook, fired once the full details of a portal are in the sidebar. */
 export interface PortalDetailsUpdatedData {
@@ -395,14 +397,14 @@ const getMiscDetails = function (guid: string, d: Partial<PortalDetails> | undef
       `${links.outgoing} links out\n` +
       `${links.incoming} links in\n` +
       `(${links.outgoing + links.incoming} total)`;
-    const linksText = ['links', links.outgoing + ' out / ' + links.incoming + ' in', title];
+    const linksText: DetailsRow = ['links', links.outgoing + ' out / ' + links.incoming + ' in', title];
 
     const player = d.owner ? L.Util.template(IITC.portal.display.tools.nicknameTemplate, { nick: d.owner }) : '-';
-    const playerText = ['owner', player];
+    const playerText: DetailsRow = ['owner', player];
 
     const fieldCount = IITC.portal.getFieldsCount(guid);
 
-    const fieldsText = ['fields', fieldCount];
+    const fieldsText: DetailsRow = ['fields', fieldCount];
 
     const apGainText = IITC.portal.display.tools.getAttackApGainText(d, fieldCount, linkCount);
 
@@ -410,7 +412,7 @@ const getMiscDetails = function (guid: string, d: Partial<PortalDetails> | undef
 
     // collect and html-ify random data
 
-    const randDetailsData: Array<Array<string | number | undefined>> = [
+    const randDetailsData: DetailsRow[] = [
       // these pieces of data are only relevant when the portal is captured
       // maybe check if portal is captured and remove?
       // But this makes the info panel look rather empty for unclaimed portals

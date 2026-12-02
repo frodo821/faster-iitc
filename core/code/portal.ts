@@ -5,85 +5,18 @@
  * @namespace portal
  */
 
-/** A mod on a portal, as decoded from the Intel data (see entity_decode.js). */
-export interface PortalMod {
-  owner: string;
-  name: string;
-  rarity: string;
-  /** stat name to value; the server sends numbers as strings for some stats */
-  stats: Record<string, string | number>;
-}
-
-/** A resonator on a portal, as decoded from the Intel data. */
-export interface PortalResonator {
-  owner: string;
-  level: number | string;
-  energy: number | string;
-}
-
-/** Artifact types at a portal: type to extra data (none known so far). */
-export interface ArtifactBrief {
-  fragment: Record<string, unknown[]>;
-  target: Record<string, unknown[]>;
-}
-
-/** The shards at a portal, from its details. */
-export interface ArtifactDetail {
-  type: string;
-  displayName: string;
-  fragments: Array<number | string>;
-}
-
-/** What the agent did at a portal: a bit field and its bits. */
-export interface PortalHistory {
-  _raw: number;
-  visited: boolean;
-  captured: boolean;
-  scoutControlled: boolean;
-}
-
-/** The data of a placeholder portal, made from the ends of links and fields: team and position only. */
-export interface PortalCoreData {
-  /** team as the server sends it ('E', 'R', 'N', 'M'), or its name */
-  team: string;
-  latE6: number;
-  lngE6: number;
-}
-
-/** The data of a portal in map data tiles: the core data and a summary. */
-export interface PortalSummaryData extends PortalCoreData {
-  level: number;
-  health: number;
-  resCount: number;
-  image: string;
-  title: string;
-  ornaments: string[];
-  mission: boolean;
-  mission50plus: boolean;
-  artifactBrief: ArtifactBrief | null;
-  timestamp: number;
-}
-
-/** The full details of a portal, from getPortalDetails: the summary, mods, resonators, owner, shards, history. */
-export interface PortalDetails extends PortalSummaryData {
-  mods: Array<PortalMod | null>;
-  resonators: Array<PortalResonator | null>;
-  owner: string;
-  artifactDetail: ArtifactDetail | null;
-  history?: PortalHistory;
-}
+import type { DecodedPortal, PortalDetails, PortalMod } from './entity_decode';
 
 /**
  * The data a portal marker holds, as the renderer gives it: whatever was decoded (from a placeholder to the full
  * details), with the guid and timestamp of the entity, and the entity itself (legacy).
  */
-export type PortalData = PortalCoreData &
-  Partial<Omit<PortalDetails, keyof PortalCoreData>> & {
-    guid: string;
-    timestamp: number;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the entity array, straight from the server
-    ent?: any;
-  };
+export type PortalData = DecodedPortal & {
+  guid: string;
+  timestamp: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the entity array, straight from the server
+  ent?: any;
+};
 
 /** A portal as the portal functions read it: a portal marker, or anything with the same options. */
 export interface PortalLike {
