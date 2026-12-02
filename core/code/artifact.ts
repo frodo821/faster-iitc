@@ -1,5 +1,3 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * @file Provides functions related to Ingress artifacts, including setup, data request, and processing functions.
  * Added as part of the ingress #13magnus in november 2013, artifacts
@@ -15,7 +13,73 @@
  * @namespace window.artifact
  */
 
-window.artifact = function () {};
+import type { PortalSummaryData } from './portal';
+
+/** What is known of one type of artifact at a portal: whether it is a target (team unknown), and has shards. */
+export interface ArtifactPortalTypeInfo {
+  /** TEAM_NONE for a target portal, as the team is no longer known */
+  target?: number;
+  /** true when shards are at the portal; which ones is no longer known */
+  fragments?: boolean;
+}
+
+/** The artifact data of a portal: by artifact type, and its decoded summary as `_data`. */
+export type ArtifactPortalInfo = Record<string, ArtifactPortalTypeInfo> & { _data: PortalSummaryData };
+
+/** A portal entity of the artifacts, as map data has them: [guid, timestamp, portal array]. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the portal array, straight from the server
+export type ArtifactEntity = [guid: string, timestamp: number, ent: any[]];
+
+/** A getArtifactPortals answer: the portal arrays by guid. */
+interface ArtifactResponse {
+  error?: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal arrays, straight from the server
+  result?: Record<string, any[]>;
+}
+
+/** The data of the mapDataEntityInject hook. */
+interface EntityInjectData {
+  callback(entities: ArtifactEntity[], details: string): void;
+}
+
+/** `window.artifact`: a function, for no use but to hold the artifact functions and data. */
+export interface Artifact {
+  (): void;
+  REFRESH_JITTER: number;
+  REFRESH_SUCCESS: number;
+  REFRESH_FAILURE: number;
+  idle: boolean;
+  portalInfo: Record<string, ArtifactPortalInfo>;
+  artifactTypes: Record<string, object>;
+  entities: ArtifactEntity[];
+  _layer: L.LayerGroup;
+  setup(): void;
+  requestData(): void;
+  idleResume(): void;
+  handleSuccess(data: ArtifactResponse): void;
+  handleFailure(): void;
+  processData(data: ArtifactResponse): void;
+  clearData(): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal arrays, straight from the server
+  processResult(portals: Record<string, any[]>): void;
+  getArtifactTypes(): string[];
+  isArtifact(type: string): boolean;
+  getArtifactEntities(): ArtifactEntity[];
+  entityInject(data: EntityInjectData): void;
+  getInterestingPortals(): string[];
+  isInterestingPortal(guid: string): boolean;
+  getPortalData(guid: string, artifactId: string): ArtifactPortalTypeInfo | undefined;
+  updateLayer(): void;
+  showArtifactList(): void;
+}
+
+declare global {
+  interface Window {
+    artifact: Artifact;
+  }
+}
+
+window.artifact = function () {} as Artifact;
 
 /**
  * Sets up artifact data fetching, layer creation, and UI elements.
@@ -75,12 +139,12 @@ window.artifact.idleResume = function () {
  * @function window.artifact.handleSuccess
  * @param {Object} data - Artifact data received from the server.
  */
-window.artifact.handleSuccess = function (data) {
+window.artifact.handleSuccess = function (data: ArtifactResponse) {
   window.artifact.processData(data);
 
   // start the next refresh at a multiple of REFRESH_SUCCESS seconds, plus a random REFRESH_JITTER amount to prevent excessive server hits at one time
-  var now = Date.now();
-  var nextTime =
+  const now = Date.now();
+  const nextTime =
     Math.ceil(now / (window.artifact.REFRESH_SUCCESS * 1000)) * (window.artifact.REFRESH_SUCCESS * 1000) +
     Math.floor(Math.random() * window.artifact.REFRESH_JITTER * 1000);
 
@@ -100,13 +164,13 @@ window.artifact.handleFailure = function () {
  * @function window.artifact.processData
  * @param {Object} data - Artifact data to process.
  */
-window.artifact.processData = function (data) {
+window.artifact.processData = function (data: ArtifactResponse) {
   if (data.error || !data.result) {
     log.warn('Failed to find result in getArtifactPortals response');
     return;
   }
 
-  var oldArtifacts = window.artifact.entities;
+  const oldArtifacts = window.artifact.entities;
   window.artifact.clearData();
 
   window.artifact.processResult(data.result);
@@ -132,12 +196,13 @@ window.artifact.clearData = function () {
  * @function window.artifact.processResult
  * @param {Object} portals - The artifact portal data.
  */
-window.artifact.processResult = function (portals) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal arrays, straight from the server
+window.artifact.processResult = function (portals: Record<string, any[]>) {
   // portals is an object, keyed from the portal GUID, containing the portal entity array
 
-  for (var guid in portals) {
-    var ent = portals[guid];
-    var data = window.decodeArray.portal(ent, 'summary');
+  for (const guid in portals) {
+    const ent = portals[guid];
+    const data: PortalSummaryData = window.decodeArray.portal(ent, 'summary');
 
     if (!data.artifactBrief) {
       // 2/12/2017 - Shard removed from a portal leaves it in artifact results but has no artifactBrief
@@ -149,12 +214,12 @@ window.artifact.processResult = function (portals) {
     // - a target portal or not - no idea for which faction
     // - has one (or more) fragments, or not
 
-    if (!window.artifact.portalInfo[guid]) window.artifact.portalInfo[guid] = {};
+    if (!window.artifact.portalInfo[guid]) window.artifact.portalInfo[guid] = {} as ArtifactPortalInfo;
 
     // store the decoded data - needed for lat/lng for layer markers
     window.artifact.portalInfo[guid]._data = data;
 
-    for (let type in data.artifactBrief.target) {
+    for (const type in data.artifactBrief.target) {
       if (!window.artifact.artifactTypes[type]) window.artifact.artifactTypes[type] = {};
 
       if (!window.artifact.portalInfo[guid][type]) window.artifact.portalInfo[guid][type] = {};
@@ -162,7 +227,7 @@ window.artifact.processResult = function (portals) {
       window.artifact.portalInfo[guid][type].target = window.TEAM_NONE; // as we no longer know the team...
     }
 
-    for (let type in data.artifactBrief.fragment) {
+    for (const type in data.artifactBrief.fragment) {
       if (!window.artifact.artifactTypes[type]) window.artifact.artifactTypes[type] = {};
 
       if (!window.artifact.portalInfo[guid][type]) window.artifact.portalInfo[guid][type] = {};
@@ -190,7 +255,7 @@ window.artifact.getArtifactTypes = function () {
  * @param {string} type - The type to check.
  * @returns {boolean} True if the type is an artifact, false otherwise.
  */
-window.artifact.isArtifact = function (type) {
+window.artifact.isArtifact = function (type: string) {
   return type in window.artifact.artifactTypes;
 };
 
@@ -209,7 +274,7 @@ window.artifact.getArtifactEntities = function () {
  * Inject artifact portals into render process
  * @param {Object} data
  */
-window.artifact.entityInject = function (data) {
+window.artifact.entityInject = function (data: EntityInjectData) {
   data.callback(window.artifact.entities, 'summary');
 };
 
@@ -228,7 +293,7 @@ window.artifact.getInterestingPortals = function () {
  * @param {string} guid - The GUID of the portal to check.
  * @returns {boolean} True if the portal is involved in artifacts, false otherwise.
  */
-window.artifact.isInterestingPortal = function (guid) {
+window.artifact.isInterestingPortal = function (guid: string) {
   return guid in window.artifact.portalInfo;
 };
 
@@ -241,7 +306,7 @@ window.artifact.isInterestingPortal = function (guid) {
  *
  * unused by IITC
  */
-window.artifact.getPortalData = function (guid, artifactId) {
+window.artifact.getPortalData = function (guid: string, artifactId: string) {
   return window.artifact.portalInfo[guid] && window.artifact.portalInfo[guid][artifactId];
 };
 
@@ -252,10 +317,12 @@ window.artifact.getPortalData = function (guid, artifactId) {
 window.artifact.updateLayer = function () {
   window.artifact._layer.clearLayers();
 
-  $.each(window.artifact.portalInfo, function (guid, data) {
-    var latlng = new L.LatLng(data._data.latE6 / 1e6, data._data.lngE6 / 1e6);
+  for (const guid in window.artifact.portalInfo) {
+    const data = window.artifact.portalInfo[guid];
+    const latlng = new L.LatLng(data._data.latE6 / 1e6, data._data.lngE6 / 1e6);
 
-    $.each(data, function (type) {
+    // the types, and _data, which is neither a target nor has fragments
+    for (const type in data) {
       // we'll construct the URL form the type - stock seems to do that now
 
       let iconUrl, iconSize, opacity;
@@ -291,8 +358,8 @@ window.artifact.updateLayer = function () {
 
         window.artifact._layer.addLayer(marker);
       }
-    }); // end $.each(data, function(type,detail)
-  }); // end $.each(artifact.portalInfo, function(guid,data)
+    }
+  }
 };
 
 /**
@@ -300,17 +367,17 @@ window.artifact.updateLayer = function () {
  * @function window.artifact.showArtifactList
  */
 window.artifact.showArtifactList = function () {
-  var html = '';
+  let html = '';
 
   if (Object.keys(window.artifact.artifactTypes).length === 0) {
     html += '<i>No artifacts at this time</i>';
   }
 
-  var first = true;
-  $.each(window.artifact.artifactTypes, function (type) {
+  let first = true;
+  for (const type in window.artifact.artifactTypes) {
     // no nice way to convert the Niantic internal name into the correct display name
     // (we do get the description string once a portal with that shard type is selected - could cache that somewhere?)
-    var name = type.capitalize() + ' shards';
+    const name = type.capitalize() + ' shards';
 
     if (!first) html += '<hr>';
     first = false;
@@ -319,14 +386,15 @@ window.artifact.showArtifactList = function () {
     html += '<table class="artifact artifact-' + type + '">';
     html += '<tr><th>Portal</th><th>Details</th></tr>';
 
-    var tableRows = [];
+    const tableRows: Array<[string, string]> = [];
 
-    $.each(window.artifact.portalInfo, function (guid, data) {
+    for (const guid in window.artifact.portalInfo) {
+      const data = window.artifact.portalInfo[guid];
       if (type in data) {
         // this portal has data for this artifact type - add it to the table
 
-        var onclick = "IITC.portal.zoomToAndShow('" + guid + "',[" + data._data.latE6 / 1e6 + ',' + data._data.lngE6 / 1e6 + '])';
-        var row = '<tr><td class="portal"><a onclick="' + onclick + '">' + window.escapeHtmlSpecialChars(data._data.title) + '</a></td>';
+        const onclick = "IITC.portal.zoomToAndShow('" + guid + "',[" + data._data.latE6 / 1e6 + ',' + data._data.lngE6 / 1e6 + '])';
+        let row = '<tr><td class="portal"><a onclick="' + onclick + '">' + window.escapeHtmlSpecialChars(data._data.title) + '</a></td>';
 
         row += '<td class="info">';
 
@@ -344,7 +412,7 @@ window.artifact.showArtifactList = function () {
           if (data[type].target !== undefined) {
             row += '<br>';
           }
-          var fragmentName = 'shard';
+          const fragmentName = 'shard';
           // row += '<span class="fragments'+(data[type].target?' '+TEAM_TO_CSS[data[type].target]:'')+'">'+fragmentName+': #'+data[type].fragments.join(', #')+'</span> ';
           row += '<span class="fragments' + (data[type].target ? ' ' + window.TEAM_TO_CSS[data[type].target] : '') + '">' + fragmentName + ': yes</span> ';
         }
@@ -352,11 +420,11 @@ window.artifact.showArtifactList = function () {
         row += '</td></tr>';
 
         // sort by target portals first, then by portal GUID
-        var sortVal = (data[type].target !== undefined ? 'A' : 'Z') + guid;
+        const sortVal = (data[type].target !== undefined ? 'A' : 'Z') + guid;
 
         tableRows.push([sortVal, row]);
       }
-    });
+    }
 
     // check for no rows, and add a note to the table instead
     if (tableRows.length === 0) {
@@ -378,7 +446,7 @@ window.artifact.showArtifactList = function () {
       .join('');
 
     html += '</table>';
-  });
+  }
 
   // In Summer 2015, Niantic changed the data format for artifact portals. We no longer know:
   // - Which team each target portal is for - only that it is a target
