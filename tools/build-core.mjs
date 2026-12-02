@@ -33,7 +33,7 @@ const compile = async (file) => {
   const ext = extname(file);
   const source = readFileSync(join(codeDir, file), 'utf8');
   if (ext === '.js') return source;
-  const { code, warnings } = await transform(source, {
+  let { code, warnings } = await transform(source, {
     loader: 'ts',
     sourcefile: `core/code/${file}`,
     target: 'es2022',
@@ -42,6 +42,8 @@ const compile = async (file) => {
     tsconfigRaw: { compilerOptions: { useDefineForClassFields: true, verbatimModuleSyntax: false } },
   });
   for (const warning of warnings) process.stderr.write(`core/code/${file}: ${warning.text}\n`);
+  // build_plugin.py fills in its templates ('@include_string:...@' and the like) only in single quotes
+  code = code.replace(/"(@\w+(?::[\w./-]+)?@)"/g, "'$1'");
   const statement = code.match(/^\s*(import|export)\b.*$/m);
   if (statement) throw new Error(`core/code/${file}: modules share only globals, and import only types; found: ${statement[0].trim()}`);
   return code;
