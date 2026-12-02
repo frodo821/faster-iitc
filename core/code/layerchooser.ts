@@ -1,6 +1,139 @@
 'use strict';
 
-/* global L, log -- eslint */
+/** What the layer chooser keeps of each layer: plugins read it through layerInfo. */
+export interface LayerInfo {
+  layer: L.Layer;
+  /** the name the layer was added with; unique in the control */
+  name: string;
+  /** the label shown instead of the name, set by setLabel; may hold HTML */
+  label?: string;
+  overlay: boolean;
+  persistent: boolean;
+  /** of a base layer: whether its map is dark */
+  isDark?: boolean;
+  sortPriority: number;
+  /** of an overlay: whether it is shown when no state of it is recorded */
+  default?: boolean;
+  labelEl?: HTMLElement;
+  /** records the state of the layer when it is added to the map or removed */
+  statusTracking?: (this: LayerChooser, e: L.LeafletEvent) => void;
+}
+
+/** The options of addBaseLayer and addOverlay. */
+export interface AddLayerOptions {
+  persistent?: boolean;
+  isDark?: boolean;
+  sortPriority?: number;
+  default?: boolean;
+  enable?: boolean;
+}
+
+export interface LayerChooserOptions extends Omit<L.Control.LayersOptions, 'sortFunction'> {
+  sortFunction?: (a: LayerInfo, b: LayerInfo) => number;
+  /** the map the initial layers are added to, before the control itself is */
+  map?: L.Map;
+}
+
+/** The event of a label long-clicked in the layer chooser, fired as `longclick` on its layer. */
+export interface LayersControlInteractionEvent {
+  control: LayerChooser;
+  data: LayerInfo;
+  originalEvent: JQuery.TriggeredEvent | { type: 'taphold' };
+  preventDefault(): void;
+  defaultPrevented?: boolean;
+}
+
+/** The deprecated list of layers of getLayers, which the app shows. */
+interface LayerListEntry {
+  layerId: number;
+  name: string;
+  active: boolean;
+}
+
+// a layer, a name or label, or a label element of the control, and the index of a layer, for showLayer only
+type LayerRef = L.Layer | string | HTMLElement;
+
+/** `window.layerChooser`, the instance IITC.map.setup creates. */
+export interface LayerChooser extends Omit<L.Control.Layers, 'options' | 'addBaseLayer' | 'addOverlay' | 'removeLayer'> {
+  options: LayerChooserOptions;
+  _overlayStatus: Record<string, boolean>;
+  _mapToAdd: L.Map | undefined;
+  /** the name of the base layer recorded, to show when it is added */
+  lastBaseLayerName: string | null;
+  _earlyRestoreDone: boolean;
+  /** the sortPriority of the layer added last; plugins start at 1000 */
+  _lastPriority: number;
+  // of L.Control.Layers
+  _map: L.Map;
+  _layers: LayerInfo[];
+  _overlaysList: HTMLElement;
+  _lastZIndex: number;
+  _onLayerChange(e: L.LeafletEvent): void;
+  _expandIfNotCollapsed(): this;
+  _update(): this;
+
+  _addLayer(layer: L.Layer, name: string, overlay: boolean, options?: AddLayerOptions): void;
+  _addItem(obj: LayerInfo): HTMLElement;
+  addBaseLayer(layer: L.Layer, name: string, options?: AddLayerOptions): this;
+  addOverlay(layer: L.Layer, name: string, options?: AddLayerOptions): this;
+  removeLayer(layer: LayerRef, options?: { keepOnMap?: boolean }): this;
+  _storeOverlayState(name: string, isDisplayed: boolean): void;
+  _isOverlayDisplayed(name: string, defaultState?: boolean): boolean | undefined;
+  __byName(this: string, data: LayerInfo): boolean;
+  __byLayer(this: L.Layer, data: LayerInfo): boolean;
+  __byLabelEl(this: HTMLElement, data: LayerInfo): boolean;
+  layerInfo(layer: LayerRef | undefined): LayerInfo | undefined;
+  getLayer(layer: LayerRef | null | undefined): L.Layer | undefined;
+  showLayer(layer: LayerRef | number, display?: boolean): this;
+  notifyBaseLayerChange(): void;
+  setLabel(layer: LayerRef, label?: string): this;
+  _onLongClick(data: LayerInfo | undefined, originalEvent?: JQuery.TriggeredEvent): void;
+  _initLayout(): void;
+  _filterOverlays(data: LayerInfo): boolean;
+  _toggleOverlay(data: LayerInfo | undefined): void;
+  _stripHtmlTags(str: string): string;
+  getLayers(): { baseLayers: LayerListEntry[]; overlayLayers: LayerListEntry[] };
+  /** added by app.ts in the app: sends the layers to it */
+  _setAppLayers?(): void;
+}
+
+/** `window.LayerChooser`: a Leaflet class, as L.Control.Layers.extend makes it. */
+export interface LayerChooserConstructor {
+  new (baseLayers?: L.Control.LayersObject, overlays?: L.Control.LayersObject, options?: LayerChooserOptions): LayerChooser;
+  prototype: LayerChooser;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as L.Class.extend
+  extend(props: any): any;
+  include(props: Partial<LayerChooser> & ThisType<LayerChooser>): LayerChooserConstructor;
+  addInitHook(fn: (this: LayerChooser) => void): LayerChooserConstructor;
+}
+
+declare global {
+  interface Window {
+    LayerChooser: LayerChooserConstructor;
+    /** @deprecated the recorded state of the overlays; use `map.hasLayer` */
+    overlayStatus: Record<string, boolean>;
+    /** @deprecated the recorded state of an overlay, or `defaultDisplay`; use `layerChooser.getLayer` or `map.hasLayer` */
+    isLayerGroupDisplayed(name: string, defaultDisplay?: boolean): boolean | undefined;
+    /** @deprecated use `layerChooser.addOverlay` */
+    addLayerGroup(name: string, layerGroup: L.Layer, defaultDisplay?: boolean): void;
+    /** @deprecated use `layerChooser.removeLayer` */
+    removeLayerGroup(layerGroup: L.Layer): void;
+  }
+}
+
+// the parts of L.Control.Layers that @types/leaflet leaves out, which the chooser calls
+interface LayersPrototype {
+  initialize(this: LayerChooser, ...args: unknown[]): void;
+  _addItem(this: LayerChooser, obj: { layer: L.Layer; overlay: boolean; name: string }): HTMLElement;
+  removeLayer(this: LayerChooser, ...args: unknown[]): LayerChooser;
+  _initLayout(this: LayerChooser): void;
+}
+
+// a layer as the chooser sees it: with the data it kept of it while removed, and the options of Leaflet
+type ChooserLayer = L.Layer & { _chooser?: LayerInfo; setZIndex?(zIndex: number): void; options?: { isDark?: boolean } };
+
+// the methods below have `this` typed as the chooser
+type Methods = Partial<LayerChooser> & ThisType<LayerChooser>;
 
 /**
  * Represents a control for selecting layers on the map. It extends the Leaflet's L.Control.Layers class.
@@ -11,7 +144,7 @@
  * @class LayerChooser
  * @extends L.Control.Layers
  */
-var LayerChooser = L.Control.Layers.extend({
+const LayerChooser = L.Control.Layers.extend({
   options: {
     /**
      * @property {Boolean} sortLayers=true - Ensures stable sort order (based on initial), while still providing
@@ -26,9 +159,9 @@ var LayerChooser = L.Control.Layers.extend({
      *                                     the layer's data.
      * @see https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/sort
      */
-    sortFunction: function (A, B) {
-      var a = A.sortPriority;
-      var b = B.sortPriority;
+    sortFunction: function (A: LayerInfo, B: LayerInfo) {
+      const a = A.sortPriority;
+      const b = B.sortPriority;
       return a < b ? -1 : b < a ? 1 : 0;
     },
   },
@@ -42,9 +175,9 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {L.Layer[]} overlays - Array of overlay layers to include in the chooser.
    * @param {Object} [options] - Additional options for the LayerChooser control.
    */
-  initialize: function (baseLayers, overlays, options) {
+  initialize: function (baseLayers?: L.Control.LayersObject, overlays?: L.Control.LayersObject, options?: LayerChooserOptions) {
     this._overlayStatus = {};
-    var layersJSON = localStorage['ingress.intelmap.layergroupdisplayed'];
+    const layersJSON = localStorage['ingress.intelmap.layergroupdisplayed'];
     if (layersJSON) {
       try {
         this._overlayStatus = JSON.parse(layersJSON);
@@ -56,15 +189,17 @@ var LayerChooser = L.Control.Layers.extend({
     this.lastBaseLayerName = localStorage['iitc-base-map'] || null;
     this._earlyRestoreDone = false;
     this._lastPriority = -1000; // initial layers get priority <0
-    L.Control.Layers.prototype.initialize.apply(this, arguments);
+    // eslint-disable-next-line prefer-rest-params -- passes on all it is given, as the arity stays 3
+    (L.Control.Layers.prototype as unknown as LayersPrototype).initialize.apply(this, arguments as unknown as unknown[]);
     this._lastPriority = 0; // any following gets >0
   },
 
-  _addLayer: function (layer, name, overlay, options) {
+  _addLayer: function (layer: ChooserLayer, name: string, overlay: boolean, options?: AddLayerOptions) {
     options = options || {};
     // _chooser property stores layerChooser data after layer removal
     // (in case if it's meant to be re-added)
-    var data = layer._chooser;
+    // its sortPriority is set below
+    let data: (Omit<LayerInfo, 'sortPriority'> & { sortPriority?: number }) | undefined = layer._chooser;
     if (!data) {
       data = {
         layer: layer,
@@ -73,8 +208,8 @@ var LayerChooser = L.Control.Layers.extend({
         name: name,
         // label: name,
         overlay: overlay,
-        persistent: 'persistent' in options ? options.persistent : true,
-      };
+        persistent: 'persistent' in options ? options.persistent! : true,
+      } as LayerInfo;
     } else {
       delete layer._chooser;
     }
@@ -86,7 +221,7 @@ var LayerChooser = L.Control.Layers.extend({
     }
     // provide stable sort order
     if ('sortPriority' in options) {
-      data.sortPriority = options.sortPriority;
+      data.sortPriority = options.sortPriority!;
     } else if (!('sortPriority' in data)) {
       this._lastPriority = this._lastPriority + 10;
       data.sortPriority = this._lastPriority;
@@ -96,10 +231,10 @@ var LayerChooser = L.Control.Layers.extend({
       layer.on('add remove', this._onLayerChange, this);
     }
 
-    this._layers.push(data);
+    this._layers.push(data as LayerInfo);
 
     if (this.options.sortLayers) {
-      this._layers.sort(this.options.sortFunction);
+      this._layers.sort(this.options.sortFunction!);
     }
 
     if (this.options.autoZIndex && layer.setZIndex) {
@@ -113,7 +248,7 @@ var LayerChooser = L.Control.Layers.extend({
     if (data.overlay) {
       data.default = 'default' in options ? options.default : true;
     }
-    var map = this._map || this._mapToAdd;
+    const map = (this._map || this._mapToAdd)!;
     if (!data.persistent) {
       if (!data.overlay) return;
       if ('enable' in options ? options.enable : data.default) {
@@ -122,14 +257,14 @@ var LayerChooser = L.Control.Layers.extend({
       return;
     }
     if (overlay) {
-      data.statusTracking = function (e) {
-        this._storeOverlayState(data.name, e.type === 'add');
+      data.statusTracking = function (this: LayerChooser, e: L.LeafletEvent) {
+        this._storeOverlayState(data!.name, e.type === 'add');
       };
-      layer.on('add remove', data.statusTracking, this);
+      layer.on('add remove', data.statusTracking as L.LeafletEventHandlerFn, this);
       if ('enable' in options) {
         // do as explicitly specified
         map[options.enable ? 'addLayer' : 'removeLayer'](layer);
-      } else if (layer._map) {
+      } else if ((layer as unknown as { _map?: L.Map })._map) {
         // already on map, only store state
         this._storeOverlayState(data.name, true);
       } else {
@@ -141,12 +276,12 @@ var LayerChooser = L.Control.Layers.extend({
     } else {
       // Persist base-layer selection whenever it becomes active.
       data.statusTracking = function () {
-        localStorage['iitc-base-map'] = data.name;
+        localStorage['iitc-base-map'] = data!.name;
       };
       layer.on('add', data.statusTracking, this);
       // Early restore of saved basemap (handles late-loading providers)
       try {
-        var saved = this.lastBaseLayerName || localStorage['iitc-base-map'];
+        const saved = this.lastBaseLayerName || localStorage['iitc-base-map'];
         if (!this._earlyRestoreDone && this._map && saved && name === saved) {
           this._earlyRestoreDone = true;
           this.showLayer(layer, true);
@@ -156,8 +291,8 @@ var LayerChooser = L.Control.Layers.extend({
       }
     }
   },
-  _addItem: function (obj) {
-    var labelEl = L.Control.Layers.prototype._addItem.call(this, {
+  _addItem: function (obj: LayerInfo) {
+    const labelEl = (L.Control.Layers.prototype as unknown as LayersPrototype)._addItem.call(this, {
       layer: obj.layer,
       overlay: obj.overlay,
       name: obj.label || obj.name,
@@ -182,7 +317,7 @@ var LayerChooser = L.Control.Layers.extend({
    *                                          will be assigned implicitly in an increasing manner.
    * @returns {LayerChooser} Returns the `LayerChooser` instance for chaining.
    */
-  addBaseLayer: function (layer, name, options) {
+  addBaseLayer: function (layer: L.Layer, name: string, options?: AddLayerOptions) {
     this._addLayer(layer, name, false, options);
     return this._map ? this._update() : this;
   },
@@ -204,7 +339,7 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {Boolean} [options.enable] - If set, enforces the specified state, ignoring any previously saved state.
    * @returns {LayerChooser} Returns the `LayerChooser` instance for chaining.
    */
-  addOverlay: function (layer, name, options) {
+  addOverlay: function (layer: L.Layer, name: string, options?: AddLayerOptions) {
     this._addLayer(layer, name, true, options);
     return this._map ? this._update() : this;
   },
@@ -217,50 +352,51 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {Object} [options] - Additional options, including `keepOnMap` to keep the layer on the map.
    * @returns {LayerChooser} Returns the `LayerChooser` instance for chaining.
    */
-  removeLayer: function (layer, options) {
+  removeLayer: function (layer: LayerRef | undefined, options?: { keepOnMap?: boolean }) {
     layer = this.getLayer(layer);
-    var data = this.layerInfo(layer);
+    const data = this.layerInfo(layer);
     if (data) {
       options = options || {};
       if (data.statusTracking) {
         data.layer.off('add remove', data.statusTracking, this);
         delete data.statusTracking;
       }
-      L.Control.Layers.prototype.removeLayer.apply(this, arguments);
+      // eslint-disable-next-line prefer-rest-params -- the layer as given, even a name, which Leaflet cannot find
+      (L.Control.Layers.prototype as unknown as LayersPrototype).removeLayer.apply(this, arguments as unknown as unknown[]);
       if (this._map && !options.keepOnMap) {
         window.map.removeLayer(data.layer);
       }
       delete data.labelEl;
       // delete data.inputEl;
-      layer._chooser = data;
+      (layer as L.Layer & { _chooser?: LayerInfo })._chooser = data;
     } else {
       log.warn('Layer not found: ', layer);
     }
     return this;
   },
 
-  _storeOverlayState: function (name, isDisplayed) {
+  _storeOverlayState: function (name: string, isDisplayed: boolean) {
     this._overlayStatus[name] = isDisplayed;
     localStorage['ingress.intelmap.layergroupdisplayed'] = JSON.stringify(this._overlayStatus);
   },
 
-  _isOverlayDisplayed: function (name, defaultState) {
+  _isOverlayDisplayed: function (name: string, defaultState?: boolean) {
     if (name in this._overlayStatus) {
       return this._overlayStatus[name];
     }
     return defaultState;
   },
 
-  __byName: function (data) {
-    var name = this.toString();
+  __byName: function (this: string, data: LayerInfo) {
+    const name = this.toString();
     return data.name === name || data.label === name;
   },
 
-  __byLayer: function (data) {
+  __byLayer: function (this: L.Layer, data: LayerInfo) {
     return data.layer === this;
   },
 
-  __byLabelEl: function (data) {
+  __byLabelEl: function (this: HTMLElement, data: LayerInfo) {
     return data.labelEl === this;
   },
 
@@ -278,9 +414,10 @@ var LayerChooser = L.Control.Layers.extend({
    * @returns {Object} Layer info object with following properties: `layer`, `name`, `label`, `overlay`, `sortPriority`,
    *                   `persistent`, `default`, `labelEl`, `inputEl`, `statusTracking`.
    */
-  layerInfo: function (layer) {
-    var fn = layer instanceof L.Layer ? this.__byLayer : layer instanceof HTMLElement ? this.__byLabelEl : this.__byName;
-    return this._layers.find(fn, layer);
+  layerInfo: function (layer: LayerRef | undefined) {
+    const fn = layer instanceof L.Layer ? this.__byLayer : layer instanceof HTMLElement ? this.__byLabelEl : this.__byName;
+    // each finder reads what to find as `this`
+    return this._layers.find(fn as (data: LayerInfo) => boolean, layer);
   },
 
   /**
@@ -291,8 +428,8 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {String|L.Layer|HTMLElement} layer - The name, layer object, or label element of the layer.
    * @returns {L.Layer} The corresponding Leaflet layer object.
    */
-  getLayer: function (layer) {
-    var data = this.layerInfo(layer);
+  getLayer: function (layer: LayerRef | null | undefined) {
+    const data = this.layerInfo(layer!);
     return data && data.layer;
   },
 
@@ -307,22 +444,22 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {Boolean} [display=true] - Pass `false` to hide the layer, or `true`/omit to show it.
    * @returns {LayerChooser} Returns the `LayerChooser` instance for chaining.
    */
-  showLayer: function (layer, display) {
-    var data = this._layers[layer]; // layer is index, private use only
+  showLayer: function (layer: LayerRef | number, display?: boolean) {
+    let data: LayerInfo | undefined = this._layers[layer as number]; // layer is index, private use only
     if (!data) {
-      data = this.layerInfo(layer);
+      data = this.layerInfo(layer as LayerRef);
       if (!data) {
         log.warn('Layer not found: ', layer);
         return this;
       }
     }
-    var map = this._map;
+    const map = this._map;
     if (display || arguments.length === 1) {
       if (!map.hasLayer(data.layer)) {
         if (!data.overlay) {
           // if it's a base layer, remove any others
           this._layers.forEach(function (el) {
-            if (!el.overlay && el.layer !== data.layer) {
+            if (!el.overlay && el.layer !== data!.layer) {
               map.removeLayer(el.layer);
             }
           });
@@ -343,17 +480,17 @@ var LayerChooser = L.Control.Layers.extend({
    * @returns {void}
    */
   notifyBaseLayerChange: function () {
-    var map = this._map;
+    const map = this._map;
     if (!map) {
       return;
     }
-    var active = this._layers.find(function (data) {
+    const active = this._layers.find(function (data) {
       return !data.overlay && map.hasLayer(data.layer);
     });
     if (!active) {
       return;
     }
-    var isDark = active.isDark !== false; // default to dark
+    const isDark = active.isDark !== false; // default to dark
     window.runHooks('baseLayerChanged', { name: active.name, layer: active.layer, isDark: isDark });
   },
 
@@ -365,20 +502,20 @@ var LayerChooser = L.Control.Layers.extend({
    * @param {String} [label] - The label text (HTML allowed) to set. Resets to original name if not provided.
    * @returns {LayerChooser} Returns the `LayerChooser` instance for chaining.
    */
-  setLabel: function (layer, label) {
-    var data = this.layerInfo(layer);
+  setLabel: function (layer: LayerRef, label?: string) {
+    const data = this.layerInfo(layer);
     if (!data) {
       log.warn('Layer not found: ', layer);
       return this;
     }
     data.label = label;
-    var nameEl = data.labelEl.querySelector('span');
+    const nameEl = data.labelEl!.querySelector('span')!;
     nameEl.innerHTML = ' ' + label;
     return this;
   },
 
-  _onLongClick: function (data, originalEvent) {
-    var defaultPrevented;
+  _onLongClick: function (data: LayerInfo, originalEvent?: JQuery.TriggeredEvent) {
+    let defaultPrevented: boolean | undefined;
 
     // @miniclass LayersControlInteractionEvent (LayerChooser)
     // @inherits Event
@@ -392,11 +529,11 @@ var LayerChooser = L.Control.Layers.extend({
     // The original mouse/jQuery event that triggered this Leaflet event.
     // @method preventDefault: Function
     // Method to prevent default action of event (like overlays toggling), otherwise handled by layerChooser.
-    var obj = {
+    const obj: LayersControlInteractionEvent = {
       control: this,
       data: data,
       originalEvent: originalEvent || { type: 'taphold' },
-      preventDefault: function () {
+      preventDefault: function (this: LayersControlInteractionEvent) {
         defaultPrevented = true;
         this.defaultPrevented = true;
       },
@@ -418,37 +555,37 @@ var LayerChooser = L.Control.Layers.extend({
 
   // adds listeners to the overlays list to make inputs toggleable.
   _initLayout: function () {
-    L.Control.Layers.prototype._initLayout.call(this);
+    (L.Control.Layers.prototype as unknown as LayersPrototype)._initLayout.call(this);
     $(this._overlaysList).on(
       'click taphold',
       'label',
-      function (e) {
+      function (this: LayerChooser, e: JQuery.TriggeredEvent) {
         if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.type === 'taphold')) {
           return;
         }
         // e.preventDefault(); // seems no effect
-        var labelEl = e.target.closest('label');
-        this._onLongClick(this.layerInfo(labelEl), e);
+        const labelEl = (e.target as Element).closest('label')!;
+        this._onLongClick(this.layerInfo(labelEl)!, e);
       }.bind(this)
     );
   },
 
-  _filterOverlays: function (data) {
+  _filterOverlays: function (data: LayerInfo) {
     return data.overlay && ['DEBUG Data Tiles', 'Resistance', 'Enlightened'].indexOf(data.name) === -1;
   },
 
   // Hides all the control's overlays except given one,
   // or restores all, if it was the only one displayed (or none was displayed).
-  _toggleOverlay: function (data) {
+  _toggleOverlay: function (data: LayerInfo | undefined) {
     if (!data || !data.overlay) {
       log.warn('Overlay not found: ', data);
       return;
     }
-    var map = this._map;
+    const map = this._map;
 
-    var isChecked = map.hasLayer(data.layer);
-    var checked = 0;
-    var overlays = this._layers.filter(this._filterOverlays);
+    const isChecked = map.hasLayer(data.layer);
+    let checked = 0;
+    const overlays = this._layers.filter(this._filterOverlays);
     overlays.forEach(function (el) {
       if (map.hasLayer(el.layer)) {
         checked++;
@@ -475,7 +612,7 @@ var LayerChooser = L.Control.Layers.extend({
     }
   },
 
-  _stripHtmlTags: function (str) {
+  _stripHtmlTags: function (str: string) {
     return str.replace(/(<([^>]+)>)/gi, ''); // https://css-tricks.com/snippets/javascript/strip-html-tags-in-javascript/
   },
 
@@ -493,9 +630,9 @@ var LayerChooser = L.Control.Layers.extend({
    * @returns {{overlayLayers: Array, baseLayers: Array}} An object containing arrays of base and overlay layers.
    */
   getLayers: function () {
-    var baseLayers = [];
-    var overlayLayers = [];
-    this._layers.forEach(function (data, idx) {
+    const baseLayers: LayerListEntry[] = [];
+    const overlayLayers: LayerListEntry[] = [];
+    this._layers.forEach(function (this: LayerChooser, data, idx) {
       (data.overlay ? overlayLayers : baseLayers).push({
         layerId: idx,
         name: this._stripHtmlTags(data.label || data.name), // IITCm does not support html in layers labels
@@ -508,7 +645,7 @@ var LayerChooser = L.Control.Layers.extend({
       overlayLayers: overlayLayers,
     };
   },
-});
+} as Methods) as unknown as LayerChooserConstructor;
 
 window.LayerChooser = LayerChooser;
 
@@ -529,8 +666,8 @@ LayerChooser.addInitHook(function () {
 });
 
 // !!deprecated: use `layerChooser.addOverlay` directly
-window.addLayerGroup = function (name, layerGroup, defaultDisplay) {
-  var options = { default: defaultDisplay };
+window.addLayerGroup = function (name: string, layerGroup: L.Layer, defaultDisplay?: boolean) {
+  let options: AddLayerOptions | undefined = { default: defaultDisplay };
   if (arguments.length < 3) {
     options = undefined;
   }
@@ -540,6 +677,6 @@ window.addLayerGroup = function (name, layerGroup, defaultDisplay) {
 // !!deprecated: use `layerChooser.removeLayer` directly
 // our method differs from inherited (https://leafletjs.com/reference.html#control-layers-removelayer),
 // as (by default) layer is removed from the map as well, see description for more details.
-window.removeLayerGroup = function (layerGroup) {
+window.removeLayerGroup = function (layerGroup: L.Layer) {
   window.layerChooser.removeLayer(layerGroup);
 };
