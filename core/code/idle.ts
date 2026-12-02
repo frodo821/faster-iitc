@@ -1,9 +1,24 @@
-/* global log -- eslint */
-
 /**
  * @file Contains functions and logic to handle the idle state of the user.
  * @module idle
  */
+
+declare global {
+  interface Window {
+    idleTime: number;
+    _idleTimeLimit: number;
+    /** Called in order when the user comes back from idle; plugins may read and replace the list. */
+    _onResumeFunctions: (() => void)[];
+    idleReset(): void;
+    idleSet(): void;
+    setupIdle(): void;
+    isIdle(): boolean;
+    addResumeFunction(f: () => void): void;
+  }
+}
+
+// the prefixed forms of document.hidden of older browsers
+type PrefixedDocument = Document & { webkitHidden?: boolean; mozHidden?: boolean; msHidden?: boolean };
 
 /**
  * Total time of user inactivity in seconds.
@@ -14,13 +29,14 @@
 window.idleTime = 0;
 window._idleTimeLimit = window.MAX_IDLE_TIME;
 
-var IDLE_POLL_TIME = 10;
+const IDLE_POLL_TIME = 10;
 
-var idlePoll = function () {
-  var wasIdle = window.isIdle();
+const idlePoll = function () {
+  const wasIdle = window.isIdle();
   window.idleTime += IDLE_POLL_TIME;
 
-  var hidden = document.hidden || document.webkitHidden || document.mozHidden || document.msHidden || false;
+  const doc: PrefixedDocument = document;
+  const hidden = doc.hidden || doc.webkitHidden || doc.mozHidden || doc.msHidden || false;
   if (hidden) {
     window._idleTimeLimit = window.REFRESH; // set a small time limit before entering idle mode
   }
@@ -41,7 +57,7 @@ window.idleReset = function () {
   if (window.isIdle()) {
     log.debug('idleReset: leaving idle mode');
     window.idleTime = 0;
-    $.each(window._onResumeFunctions, function (ind, f) {
+    window._onResumeFunctions.forEach(function (f) {
       f();
     });
   }
@@ -55,7 +71,7 @@ window.idleReset = function () {
  * @function idleSet
  */
 window.idleSet = function () {
-  var wasIdle = window.isIdle();
+  const wasIdle = window.isIdle();
 
   window._idleTimeLimit = 0; // a zero time here will cause idle to start immediately
 
@@ -66,12 +82,12 @@ window.idleSet = function () {
 
 // only reset idle on mouse move where the coordinates are actually different.
 // some browsers send the event when not moving!
-var _lastMouseX = -1,
+let _lastMouseX = -1,
   _lastMouseY = -1;
-var idleMouseMove = function (e) {
-  var dX = _lastMouseX - e.clientX;
-  var dY = _lastMouseY - e.clientY;
-  var deltaSquared = dX * dX + dY * dY;
+const idleMouseMove = function (e: MouseEvent) {
+  const dX = _lastMouseX - e.clientX;
+  const dY = _lastMouseY - e.clientY;
+  const deltaSquared = dX * dX + dY * dY;
   // only treat movements over 3 pixels as enough to reset us
   if (deltaSquared > 3 * 3) {
     _lastMouseX = e.clientX;
@@ -86,8 +102,8 @@ var idleMouseMove = function (e) {
  * @function setupIdle
  */
 window.setupIdle = function () {
-  $('body').on('keypress', window.idleReset);
-  $('body').on('mousemove', idleMouseMove);
+  document.body.addEventListener('keypress', window.idleReset);
+  document.body.addEventListener('mousemove', idleMouseMove);
 
   // a hidden page goes idle within REFRESH seconds, so resume as soon as it is visible again
   document.addEventListener('visibilitychange', function () {
@@ -113,6 +129,6 @@ window._onResumeFunctions = [];
  * @function addResumeFunction
  * @param {Function} f The function to be executed on resume.
  */
-window.addResumeFunction = function (f) {
+window.addResumeFunction = function (f: () => void) {
   window._onResumeFunctions.push(f);
 };
