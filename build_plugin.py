@@ -126,22 +126,19 @@ def load_image(filename):
     )
 
 
-def wrap_iife(filename):
-    return """
-// *** module: {.name} ***
-(function () {{
-var log = ulog('{.stem}');
-{content}
-
-}})();
-""".format(filename, filename, content=readtext(filename))
-
-
 def bundle_code(_, path=None):
-    files = (path / 'code').glob('*.js')
-    # polyfills go first: other files may call what they provide while loading
-    files = sorted(files, key=lambda file: (file.name != 'utils_polyfills.js', file))
-    return '\n'.join(map(wrap_iife, files))
+    """Bundle the modules of <path>/code with esbuild (see tools/build-core.mjs)."""
+    for file in sorted((path / 'code').glob('*')):
+        if file.suffix in {'.js', '.ts'}:
+            log_dependency(file)
+    tool = settings.build_source_dir / 'tools' / 'build-core.mjs'
+    log_dependency(tool)
+    result = subprocess.run(['node', str(tool), str(path)], cwd=settings.build_source_dir, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise UserWarning(f'core bundle failed:\n{result.stderr}')
+    if result.stderr:
+        print(result.stderr, file=sys.stderr)
+    return result.stdout
 
 
 def imgrepl(match, path=None):
