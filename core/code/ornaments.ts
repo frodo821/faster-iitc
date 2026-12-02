@@ -1,5 +1,3 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * @namespace window.ornaments
  * @description Manages the overlay of additional images (ornaments) on portals, such as beacons, frackers,
@@ -24,6 +22,77 @@
  * the user can add an entry to excludedOrnaments, which will compared (startsWith) to all known and
  * future IDs. example: "ap" to exclude all Ornaments for anomalies (ap1, ap2, ap2_v)
  */
+
+/** How plugins (ornament-icons.js) define an ornament: all optional, see `window.ornaments.icon`. */
+export interface OrnamentIcon {
+  name?: string;
+  layer?: string;
+  url?: string;
+  /** [dx, dy] in sizes of the ornament */
+  offset?: [number, number];
+  opacity?: number;
+}
+
+/** The options of an ornament marker: the layer it is in, as well. */
+interface OrnamentMarkerOptions extends L.MarkerOptions {
+  layer: L.LayerGroup;
+}
+
+/** A portal as ornaments read it: a portal marker. */
+interface OrnamentPortal {
+  options: { guid: string; data: { ornaments?: string[] } };
+  getLatLng(): L.LatLng;
+}
+
+// added to Leaflet by core/external/leaflet.canvas-markers.js (see boot.js)
+interface CanvasIconLeaflet {
+  canvasIconLayer(): L.LayerGroup;
+  CanvasIconLayer: { mergeOptions(options: object): void };
+}
+
+/** `window.ornaments` */
+export interface Ornaments {
+  OVERLAY_SIZE: number;
+  OVERLAY_OPACITY: number;
+  icon: Record<string, OrnamentIcon>;
+  excludedOrnaments: string[];
+  knownOrnaments: Record<string, boolean>;
+  KNOWN_KEY: string;
+  _seen: Set<string>;
+  _reloadQueued: boolean;
+  _seenQueued: boolean;
+  /** the ornament markers by portal guid, from setup on */
+  _portals: Record<string, L.Marker[]>;
+  /** makes a layer for ornaments: a canvas icon layer if the map draws on canvas */
+  layerGroup: () => L.LayerGroup;
+  /** the ornament layers by name, from setup on */
+  layers: Record<string, L.LayerGroup>;
+  setup(): void;
+  registerOptions(): void;
+  scheduleReload(): void;
+  knownFrom(hidden: Record<string, boolean>): Record<string, boolean>;
+  readSeen(): string[];
+  scheduleSeenSave(): void;
+  migrate(): void;
+  isExcluded(id: string): boolean;
+  parsePrefixes(text: string): string[];
+  createLayer(layerID: string): void;
+  addPortal(portal: OrnamentPortal): void;
+  removePortal(portal: OrnamentPortal): void;
+  initOrnaments(): void;
+  load(): void;
+  save(): void;
+  reload(): void;
+  /** @deprecated use `IITC.options.open('ornaments')` */
+  ornamentsOpt(): void;
+}
+
+declare global {
+  interface Window {
+    ornaments: Ornaments;
+  }
+}
+
 window.ornaments = {
   /**
    * Default size for ornament.
@@ -103,8 +172,8 @@ window.ornaments = {
     this._portals = {};
     this.layerGroup = () => new L.LayerGroup();
     if (window.map.options.preferCanvas && L.Browser.canvas && !window.DISABLE_CANVASICONLAYER) {
-      this.layerGroup = L.canvasIconLayer;
-      L.CanvasIconLayer.mergeOptions({ padding: L.Canvas.prototype.options.padding });
+      this.layerGroup = (L as unknown as CanvasIconLeaflet).canvasIconLayer;
+      (L as unknown as CanvasIconLeaflet).CanvasIconLayer.mergeOptions({ padding: L.Canvas.prototype.options.padding });
     }
     this.migrate();
     this.load();
@@ -135,7 +204,7 @@ window.ornaments = {
           key: 'excluded',
           title: 'Hide ornaments that start with',
           description: 'Separated by spaces or commas',
-          onChange: (text) => {
+          onChange: (text: string) => {
             const prefixes = window.ornaments.parsePrefixes(text);
             // a list save() stores from the one in use needs no reload
             if (prefixes.join(',') === window.ornaments.excludedOrnaments.join(',')) return;
@@ -162,9 +231,9 @@ window.ornaments = {
               key: 'hidden',
               title: 'Hide',
               // an ornament a prefix hides shows as hidden, and only the prefix can show it again
-              enabled: (item) => !window.ornaments.isExcluded(item.id),
-              value: (item) => (window.ornaments.isExcluded(item.id) ? true : undefined),
-              onChange: (hidden) => {
+              enabled: (item: { id: string }) => !window.ornaments.isExcluded(item.id),
+              value: (item: { id: string }) => (window.ornaments.isExcluded(item.id) ? true : undefined),
+              onChange: (hidden: Record<string, boolean>) => {
                 window.ornaments.knownOrnaments = window.ornaments.knownFrom(hidden);
                 window.ornaments.scheduleReload();
               },
@@ -204,7 +273,7 @@ window.ornaments = {
    * @param {Object<string, boolean>} hidden - Hidden flags by ornament ID, as the `hidden` option holds them
    * @returns {Object<string, boolean>} Whether each known ornament is hidden
    */
-  knownFrom(hidden) {
+  knownFrom(hidden: Record<string, boolean>) {
     const ids = new Set([...this._seen, ...Object.keys(hidden).filter((id) => hidden[id] === true)]);
     return Object.fromEntries([...ids].map((id) => [id, hidden[id] === true]));
   },
@@ -217,7 +286,7 @@ window.ornaments = {
    */
   readSeen() {
     try {
-      const ids = JSON.parse(localStorage.getItem(this.KNOWN_KEY));
+      const ids = JSON.parse(localStorage.getItem(this.KNOWN_KEY)!);
       return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
     } catch (e) {
       log.warn(`ornaments: cannot read "${this.KNOWN_KEY}": ${e}`);
@@ -250,9 +319,9 @@ window.ornaments = {
    */
   migrate() {
     if (localStorage.getItem(this.KNOWN_KEY) !== null) return;
-    const legacy = (key) => {
+    const legacy = (key: string) => {
       try {
-        return JSON.parse(localStorage.getItem(key));
+        return JSON.parse(localStorage.getItem(key)!);
       } catch (e) {
         log.warn(`ornaments: cannot read the legacy "${key}": ${e}`);
         return null;
@@ -265,7 +334,7 @@ window.ornaments = {
     else if (excluded !== null) log.warn('ornaments: the legacy "excludedOrnaments" is not a list and is left out');
 
     const known = legacy('knownOrnaments');
-    let seen = [];
+    let seen: string[] = [];
     if (known !== null && typeof known === 'object' && !Array.isArray(known)) {
       seen = Object.keys(known);
       // any truthy entry hid the ornament in older builds
@@ -283,7 +352,7 @@ window.ornaments = {
    * @param {string} id - Ornament ID
    * @returns {boolean}
    */
-  isExcluded(id) {
+  isExcluded(id: string) {
     return this.excludedOrnaments.some((prefix) => id.startsWith(prefix));
   },
 
@@ -294,7 +363,7 @@ window.ornaments = {
    * @param {string} text - Prefixes as typed by the user
    * @returns {string[]} Non-empty prefixes
    */
-  parsePrefixes(text) {
+  parsePrefixes(text: string) {
     return text.split(/[\s,]+/).filter(Boolean);
   },
 
@@ -305,7 +374,7 @@ window.ornaments = {
    * @memberof window.ornaments
    * @param {string} layerID - The ID for the new layer.
    */
-  createLayer: function (layerID) {
+  createLayer: function (layerID: string) {
     window.ornaments.layers[layerID] = window.ornaments.layerGroup();
     window.layerChooser.addOverlay(window.ornaments.layers[layerID], layerID);
   },
@@ -317,16 +386,16 @@ window.ornaments = {
    * @memberof window.ornaments
    * @param {object} portal - The portal to which ornaments are added.
    */
-  addPortal: function (portal) {
+  addPortal: function (portal: OrnamentPortal) {
     this.removePortal(portal);
-    var ornaments = portal.options.data.ornaments;
+    const ornaments = portal.options.data.ornaments;
     if (ornaments && ornaments.length) {
-      this._portals[portal.options.guid] = ornaments.map(function (ornament) {
-        var layer = this.layers['Ornaments'];
-        var opacity = this.OVERLAY_OPACITY;
-        var size = this.OVERLAY_SIZE * IITC.portal.marker.scale();
-        var anchor = [size / 2, size / 2];
-        var iconUrl = '//commondatastorage.googleapis.com/ingress.com/img/map_icons/marker_images/' + ornament + '.png';
+      this._portals[portal.options.guid] = ornaments.map(function (this: Ornaments, ornament) {
+        let layer = this.layers['Ornaments'];
+        let opacity = this.OVERLAY_OPACITY;
+        const size = this.OVERLAY_SIZE * IITC.portal.marker.scale();
+        let anchor = [size / 2, size / 2];
+        let iconUrl = '//commondatastorage.googleapis.com/ingress.com/img/map_icons/marker_images/' + ornament + '.png';
 
         if (!(ornament in this.knownOrnaments)) this.knownOrnaments[ornament] = false;
         if (!this._seen.has(ornament)) {
@@ -338,14 +407,14 @@ window.ornaments = {
           if (this.icon[ornament].layer) {
             if (this.layers[this.icon[ornament].layer] === undefined) {
               log.debug('Add missing layer: ', this.icon[ornament].layer);
-              window.ornaments.createLayer(window.ornaments.icon[ornament].layer);
+              window.ornaments.createLayer(window.ornaments.icon[ornament].layer!);
             }
-            layer = this.layers[window.ornaments.icon[ornament].layer];
+            layer = this.layers[window.ornaments.icon[ornament].layer!];
           }
           if (window.ornaments.icon[ornament].url) {
             iconUrl = window.ornaments.icon[ornament].url;
             if (this.icon[ornament].offset) {
-              var offset = this.icon[ornament].offset;
+              const offset = this.icon[ornament].offset;
               anchor = [size * offset[0] + anchor[0], size * offset[1] + anchor[1]];
             }
             if (this.icon[ornament].opacity) {
@@ -354,7 +423,7 @@ window.ornaments = {
           }
         }
 
-        var exclude = false;
+        let exclude = false;
         if (this.excludedOrnaments && !(this.excludedOrnaments.length === 1 && this.excludedOrnaments[0] === '')) {
           exclude = this.excludedOrnaments.some(function (pattern) {
             return ornament.startsWith(pattern);
@@ -369,14 +438,14 @@ window.ornaments = {
           icon: new L.Icon({
             iconUrl: iconUrl,
             iconSize: [size, size],
-            iconAnchor: anchor, // https://github.com/IITC-CE/Leaflet.Canvas-Markers/issues/4
+            iconAnchor: anchor as L.PointTuple, // https://github.com/IITC-CE/Leaflet.Canvas-Markers/issues/4
             className: 'no-pointer-events',
           }),
           interactive: false,
           keyboard: false,
           opacity: opacity,
           layer: layer,
-        }).addTo(layer);
+        } as OrnamentMarkerOptions).addTo(layer);
       }, this);
     }
   },
@@ -388,11 +457,11 @@ window.ornaments = {
    * @memberof window.ornaments
    * @param {object} portal - The portal from which ornaments are removed.
    */
-  removePortal: function (portal) {
-    var guid = portal.options.guid;
+  removePortal: function (portal: OrnamentPortal) {
+    const guid = portal.options.guid;
     if (this._portals[guid]) {
       this._portals[guid].forEach(function (marker) {
-        marker.options.layer.removeLayer(marker);
+        (marker.options as OrnamentMarkerOptions).layer.removeLayer(marker);
       });
       delete this._portals[guid];
     }
@@ -450,7 +519,7 @@ window.ornaments = {
    */
   reload: function () {
     // reload: addPortal also calls removePortal
-    for (var guid in window.ornaments._portals) {
+    for (const guid in window.ornaments._portals) {
       window.ornaments.addPortal(window.portals[guid]);
     }
   },
@@ -462,4 +531,5 @@ window.ornaments = {
    * @memberof window.ornaments
    */
   ornamentsOpt: () => IITC.options.open('ornaments'),
-};
+  // _portals, layerGroup and layers come with setup
+} satisfies Partial<Ornaments> & ThisType<Ornaments> as unknown as Ornaments;
