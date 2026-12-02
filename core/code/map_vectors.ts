@@ -270,14 +270,16 @@ export interface VectorLayerClass<Layer, Options> {
 
 /** The renderers of the core entities, when the vector layers are on. */
 interface Vectors {
-  shapes: L.Renderer;
-  portals: L.Renderer;
+  shapes: VectorIndexLayer;
+  portals: VectorIndexLayer;
 }
 
 declare global {
   interface IITCMap {
     VectorIndex: VectorIndexMixin;
     VectorLayer: VectorLayerClass<VectorLayer, VectorLayerOptions>;
+    /** the layers the core draws its entities with, unless the option to use them is off */
+    vectors: Vectors | undefined;
     setupVectors(): Vectors | undefined;
   }
 }

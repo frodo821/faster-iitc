@@ -53,16 +53,10 @@ interface PortalMarker extends L.CircleMarker {
   getDetails(): unknown;
 }
 
-/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. */
+/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. Vector layers stand for renderers. */
 interface GeodesicLeaflet {
   geodesicPolyline(latlngs: L.LatLngExpression[], options: L.PolylineOptions & EntityOptions<LinkData>): LinkLayer;
   geodesicPolygon(latlngs: L.LatLngExpression[], options: L.PolylineOptions & EntityOptions<FieldData>): FieldLayer;
-}
-
-/** The renderer of a vector layer (see IITC.map.setupVectors), as the entities name it. */
-interface VectorRenderers {
-  shapes: L.Renderer;
-  portals: L.Renderer;
 }
 
 // plugins see a plain constructor function, with its methods on the prototype, as before
@@ -107,7 +101,6 @@ interface RendererConstructor {
 declare global {
   interface IITCMap {
     Renderer: RendererConstructor;
-    vectors: VectorRenderers | undefined;
   }
   interface Window {
     // legacy alias of IITC.map.Renderer
@@ -660,7 +653,7 @@ IITC.map.Renderer.prototype.createFieldEntity = function (ent) {
     ...IITC.map.Renderer.FIELD_STYLE,
     stroke: false,
     interactive: false,
-    renderer: IITC.map.vectors?.shapes,
+    renderer: IITC.map.vectors?.shapes as unknown as L.Renderer | undefined,
 
     team: team,
     ent: ent, // LEGACY - TO BE REMOVED AT SOME POINT! use .guid, .timestamp and .data instead
@@ -728,7 +721,7 @@ IITC.map.Renderer.prototype.createLinkEntity = function (ent) {
     color: window.COLORS[team],
     ...IITC.map.Renderer.LINK_STYLE,
     interactive: false,
-    renderer: IITC.map.vectors?.shapes,
+    renderer: IITC.map.vectors?.shapes as unknown as L.Renderer | undefined,
 
     team: team,
     ent: ent, // LEGACY - TO BE REMOVED AT SOME POINT! use .guid, .timestamp and .data instead

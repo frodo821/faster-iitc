@@ -1,5 +1,3 @@
-/* global IITC, L -- eslint */
-
 /**
  * @file A Leaflet renderer that draws portals, links and fields with WebGL 2, in one canvas over the view.
  *
@@ -19,6 +17,106 @@
  * paths of any kind drawn in the order they are added, their screen geometry kept as Leaflet keeps it, and clicks
  * on lines and polygons.
  */
+
+import type { IndexItem, LatLngTree, ProjectedCRS, VectorIndexLayer, VectorIndexOptions, VectorLayerClass, VectorMap } from './map_vectors';
+
+/** A color as red, green, blue and alpha, from 0 to 1. */
+type RGBA = [number, number, number, number];
+
+type Earcut = (coords: ArrayLike<number>, holes?: number[], dimensions?: number) => number[];
+
+declare global {
+  // core/external/earcut.js, when it is loaded: a function, or a module whose default is one
+  var earcut: (Earcut & { default?: Earcut }) | undefined;
+
+  interface IITCMap {
+    GLVectorLayer: GLVectorLayerClass;
+  }
+}
+
+interface GLVectorLayerOptions extends VectorIndexOptions {
+  padding: number;
+  maxRatio: number;
+  hitPaths: boolean;
+  leafletGeometry: boolean;
+  orderByKind: boolean;
+}
+
+type ProgramName = 'fill' | 'line' | 'circle';
+type UniformName = 'u_offset' | 'u_scale' | 'u_size' | 'u_ratio';
+type BatchName = 'fill' | 'outline' | 'line' | 'circle';
+
+interface Program {
+  program: WebGLProgram;
+  uniforms: Record<UniformName, WebGLUniformLocation | null>;
+}
+
+/** A vertex array and its buffer of instances (or vertices); `at(first)` points the attributes at an instance. */
+interface Batch {
+  vao: WebGLVertexArrayObject;
+  buffer: WebGLBuffer;
+  count: number;
+  at(instance: number): void;
+  based: number;
+}
+
+/** A draw call: a run of instances (or vertices) of a batch. */
+interface Command {
+  name: BatchName;
+  first: number;
+  count: number;
+}
+
+/** IITC.map.GLVectorLayer, as its methods see it. */
+interface GLVectorLayer extends VectorIndexLayer {
+  options: GLVectorLayerOptions;
+  _container: HTMLCanvasElement;
+  _gl: WebGL2RenderingContext | undefined;
+  _programs: Record<ProgramName, Program>;
+  _batches: Record<BatchName, Batch>;
+  _commands: Command[];
+  _built: Record<BatchName, Floats>;
+  /** unit position the buffers are relative to */
+  _origin: L.Point | undefined;
+  _ratio: number;
+  _dirty: boolean;
+  _empty: boolean | undefined;
+  _frame: number | undefined;
+  _drawCenter: L.LatLng | undefined;
+  _drawZoom: number | undefined;
+  _zoomAnimated: boolean | undefined;
+  stats: { builds: number; buildMs: number; draws: number; drawMs: number };
+
+  initialize(options?: Partial<GLVectorLayerOptions>): void;
+  onAdd(map: VectorMap): void;
+  onRemove(map: VectorMap): void;
+  getContainer(): HTMLCanvasElement;
+  getEvents(): Record<string, (this: GLVectorLayer, e: L.ZoomAnimEvent) => void>;
+  redraw(): GLVectorLayer;
+  _onZoomEnd(): void;
+  _onMoveEnd(): void;
+  _updatePaths(project: boolean): void;
+  _schedule(): void;
+  _initGL(): void;
+  _build(): void;
+  _view(): { topLeft: L.Point; size: L.Point; scale: number; offset: L.Point };
+  _render(): void;
+  _onAnimZoom(e: L.ZoomAnimEvent): void;
+}
+
+interface GLVectorLayerStatics {
+  isSupported(): boolean;
+  parseColor(str: string): RGBA;
+  forPlugins(options?: { pane?: string; tolerance?: number }): GLVectorLayer;
+  installForPlugins(map: VectorMap): void;
+}
+
+type GLVectorLayerClass = VectorLayerClass<GLVectorLayer, GLVectorLayerOptions> & GLVectorLayerStatics;
+
+type GLVectorLayerProps = Partial<GLVectorLayer> & {
+  includes: unknown;
+  statics: GLVectorLayerStatics & ThisType<GLVectorLayerClass>;
+} & ThisType<GLVectorLayer>;
 
 // floats per instance or vertex of each batch
 const CIRCLE_FLOATS = 14; // x, y, radius, weight, dash, gap, fill rgba, stroke rgba
@@ -204,21 +302,21 @@ void main() {
 
 // --- colors ---
 
-const colorCache = new Map();
-let colorContext;
+const colorCache = new Map<string, RGBA>();
+let colorContext: CanvasRenderingContext2D | null | undefined;
 
-const parseHex = (hex) => {
+const parseHex = (hex: string): RGBA | undefined => {
   if (hex.length === 3 || hex.length === 4) hex = [...hex].map((c) => c + c).join('');
   if (!/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) return undefined;
-  const n = (i) => parseInt(hex.slice(i, i + 2), 16) / 255;
+  const n = (i: number) => parseInt(hex.slice(i, i + 2), 16) / 255;
   return [n(0), n(2), n(4), hex.length === 8 ? n(6) : 1];
 };
 
-const parseRgb = (str) => {
+const parseRgb = (str: string): RGBA | undefined => {
   const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+)(%?))?\s*\)$/i.exec(str);
   if (!m) return undefined;
-  const alpha = m[4] === undefined ? 1 : m[5] ? m[4] / 100 : +m[4];
-  return [m[1] / 255, m[2] / 255, m[3] / 255, alpha];
+  const alpha = m[4] === undefined ? 1 : m[5] ? +m[4] / 100 : +m[4];
+  return [+m[1] / 255, +m[2] / 255, +m[3] / 255, alpha];
 };
 
 /**
@@ -228,14 +326,14 @@ const parseRgb = (str) => {
  * @param {string} str
  * @returns {number[]}
  */
-const parseColor = (str) => {
+const parseColor = (str: string): RGBA => {
   let rgba = colorCache.get(str);
   if (rgba) return rgba;
   const s = String(str || '').trim();
   rgba = s[0] === '#' ? parseHex(s.slice(1)) : parseRgb(s);
   if (!rgba) {
     colorContext ||= document.createElement('canvas').getContext('2d');
-    let normal;
+    let normal: string | CanvasGradient | CanvasPattern | undefined;
     if (colorContext) {
       colorContext.fillStyle = '#000000';
       colorContext.fillStyle = s;
@@ -251,13 +349,13 @@ const parseColor = (str) => {
 
 // --- WebGL helpers ---
 
-const compile = (gl, vs, fs) => {
-  const program = gl.createProgram();
+const compile = (gl: WebGL2RenderingContext, vs: string, fs: string): Program => {
+  const program = gl.createProgram() as WebGLProgram;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vs],
     [gl.FRAGMENT_SHADER, fs],
-  ]) {
-    const shader = gl.createShader(type);
+  ] as Array<[number, string]>) {
+    const shader = gl.createShader(type) as WebGLShader;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`GLVectorLayer shader: ${gl.getShaderInfoLog(shader)}`);
@@ -265,26 +363,26 @@ const compile = (gl, vs, fs) => {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`GLVectorLayer program: ${gl.getProgramInfoLog(program)}`);
-  const uniforms = {};
-  for (const name of ['u_offset', 'u_scale', 'u_size', 'u_ratio']) uniforms[name] = gl.getUniformLocation(program, name);
+  const uniforms = {} as Program['uniforms'];
+  for (const name of ['u_offset', 'u_scale', 'u_size', 'u_ratio'] as UniformName[]) uniforms[name] = gl.getUniformLocation(program, name);
   return { program, uniforms };
 };
 
 // a vertex array of a static corner buffer and an instance (or vertex) buffer, with float attributes of the given
 // sizes; `at(first)` points the attributes at an instance, as WebGL 2 draws instances from the first one
-const createBatch = (gl, corners, sizes, instanced) => {
-  const vao = gl.createVertexArray();
+const createBatch = (gl: WebGL2RenderingContext, corners: number[] | null, sizes: number[], instanced: boolean): Batch => {
+  const vao = gl.createVertexArray() as WebGLVertexArrayObject;
   gl.bindVertexArray(vao);
   let location = 0;
   if (corners) {
-    const cornerBuffer = gl.createBuffer();
+    const cornerBuffer = gl.createBuffer() as WebGLBuffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(corners), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(location);
     gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
     location++;
   }
-  const buffer = gl.createBuffer();
+  const buffer = gl.createBuffer() as WebGLBuffer;
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   const stride = sizes.reduce((a, b) => a + b, 0) * 4;
   let offset = 0;
@@ -297,7 +395,7 @@ const createBatch = (gl, corners, sizes, instanced) => {
   }
   gl.bindVertexArray(null);
   const first = corners ? 1 : 0;
-  const at = (instance) => {
+  const at = (instance: number) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     let off = instance * stride;
     sizes.forEach((size, k) => {
@@ -310,10 +408,10 @@ const createBatch = (gl, corners, sizes, instanced) => {
 
 // --- lines ---
 
-const CAPS = { butt: 0, round: 1, square: 2 };
+const CAPS: Record<string, number> = { butt: 0, round: 1, square: 2 };
 
 // the dash array of a path as four entries: dash, gap, dash, gap, as the canvas repeats an odd one
-const dashOf = (dashArray) => {
+const dashOf = (dashArray: number[] | null | undefined): number[] | undefined => {
   if (!dashArray || !dashArray.length) return undefined;
   const list = dashArray.length % 2 ? [...dashArray, ...dashArray] : dashArray;
   if (list.some((n) => !(n >= 0)) || !list.some((n) => n > 0)) return undefined;
@@ -321,7 +419,7 @@ const dashOf = (dashArray) => {
 };
 
 // the unit bisector normal of a joint between directions a and b, along them
-const bisector = (ax, ay, bx, by) => {
+const bisector = (ax: number, ay: number, bx: number, by: number): [number, number] => {
   let x = ax + bx;
   let y = ay + by;
   const len = Math.hypot(x, y);
@@ -339,32 +437,32 @@ const bisector = (ax, ay, bx, by) => {
 
 // the number of rings of each polygon (an outer ring and its holes) in the latlngs of a polygon layer, in the order
 // the vector index keeps its rings
-const ringGroups = (latlngs, out) => {
+const ringGroups = (latlngs: LatLngTree, out: number[]): number[] => {
   if (!latlngs || !latlngs.length) return out;
-  if (L.LineUtil.isFlat(latlngs)) {
+  if (L.LineUtil.isFlat(latlngs as L.LatLng[])) {
     out.push(1);
-  } else if (L.LineUtil.isFlat(latlngs[0])) {
-    const count = latlngs.filter((ring) => ring && ring.length).length;
+  } else if (L.LineUtil.isFlat(latlngs[0] as L.LatLng[])) {
+    const count = (latlngs as LatLngTree[]).filter((ring) => ring && ring.length).length;
     if (count) out.push(count);
   } else {
-    for (const polygon of latlngs) ringGroups(polygon, out);
+    for (const polygon of latlngs as LatLngTree[]) ringGroups(polygon, out);
   }
   return out;
 };
 
 // the triangles that fill a polygon item, as indices into its rings joined, cached until its rings change.
 // earcut fills each polygon with its holes cut out; without it, rings are filled as fans from their center
-const trianglesOf = (item) => {
+const trianglesOf = (item: IndexItem) => {
   if (item.triangles && item.triangles.rings === item.rings) return item.triangles;
   const earcut = globalThis.earcut && (globalThis.earcut.default || globalThis.earcut);
   const total = item.rings.reduce((n, ring) => n + ring.length, 0);
   const coords = new Float64Array(total);
-  const indices = [];
+  const indices: number[] = [];
   let ring = 0;
   let offset = 0;
   for (const count of ringGroups(item.layer._latlngs, [])) {
     const start = offset;
-    const holes = [];
+    const holes: number[] = [];
     for (let k = 0; k < count && ring < item.rings.length; k++, ring++) {
       if (k) holes.push((offset - start) / 2);
       coords.set(item.rings[ring], offset);
@@ -385,11 +483,13 @@ const trianglesOf = (item) => {
 
 // a growable float array
 class Floats {
+  declare data: Float32Array;
+  declare length: number;
   constructor() {
     this.data = new Float32Array(1024);
     this.length = 0;
   }
-  reserve(n) {
+  reserve(n: number) {
     if (this.length + n <= this.data.length) return;
     let size = this.data.length * 2;
     while (size < this.length + n) size *= 2;
@@ -471,9 +571,10 @@ IITC.map.GLVectorLayer = L.Layer.extend({
      * @param {L.Map} map
      */
     installForPlugins: function (map) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias -- the class, for the factories below
       const GLVectorLayer = this;
       map._createRenderer = (options) => GLVectorLayer.forPlugins(options);
-      L.canvas = (options) => GLVectorLayer.forPlugins(options);
+      (L as unknown as { canvas: typeof L.canvas }).canvas = (options?: L.RendererOptions) => GLVectorLayer.forPlugins(options) as unknown as L.Canvas;
     },
   },
 
@@ -486,8 +587,8 @@ IITC.map.GLVectorLayer = L.Layer.extend({
   },
 
   onAdd: function (map) {
-    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = this.options.paneZIndex;
-    this._crs = map.options.crs;
+    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = String(this.options.paneZIndex);
+    this._crs = map.options.crs as ProjectedCRS;
 
     const canvas = (this._container = document.createElement('canvas'));
     canvas.className = 'leaflet-zoom-animated iitc-gl-vectors';
@@ -502,7 +603,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
       this._dirty = true;
       this._render();
     });
-    this.getPane().appendChild(canvas);
+    this.getPane()!.appendChild(canvas);
 
     this._initGL();
     this._hookEvents(map);
@@ -514,7 +615,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
 
   onRemove: function (map) {
     this._unhookEvents(map);
-    L.Util.cancelAnimFrame(this._frame);
+    L.Util.cancelAnimFrame(this._frame as number);
     this._frame = undefined;
     this._container.remove();
     this._gl = undefined;
@@ -527,7 +628,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
   getEvents: function () {
     // the end of a zoom animation moves the map without a move event, so moveend draws too
     const geometry = this.options.leafletGeometry;
-    const events = {
+    const events: ReturnType<GLVectorLayer['getEvents']> = {
       move: this._render,
       moveend: geometry ? this._onMoveEnd : this._render,
       resize: this._render,
@@ -623,7 +724,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
   _build: function () {
     const start = performance.now();
     const kinds = this._kinds;
-    const origin = this._unit(this._map.getCenter());
+    const origin = this._unit(this._map!.getCenter());
     this._origin = origin;
     const ox = origin.x;
     const oy = origin.y;
@@ -635,7 +736,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     const circle = new Floats();
 
     // the segments of the rings of a line or polygon item, with the joints and the distance along each ring
-    const addSegments = (out, item, closed) => {
+    const addSegments = (out: Floats, item: IndexItem, closed: boolean) => {
       const options = item.layer.options;
       if (!options.stroke || !options.weight || !options.opacity) return;
       const [r, g, b, a] = parseColor(options.color);
@@ -644,8 +745,8 @@ IITC.map.GLVectorLayer = L.Layer.extend({
       const dash = dashOf(options._dashArray);
       for (const coords of item.rings) {
         // the points, without repeated ones
-        const xs = [];
-        const ys = [];
+        const xs: number[] = [];
+        const ys: number[] = [];
         for (let j = 0; j < coords.length; j += 2) {
           const x = coords[j];
           const y = coords[j + 1];
@@ -706,8 +807,8 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     };
 
     // the draw calls, in drawing order: runs of the same batch
-    const commands = [];
-    const run = (name, floats, per, add) => {
+    const commands: Command[] = [];
+    const run = (name: BatchName, floats: Floats, per: number, add: () => void) => {
       const first = floats.length / per;
       add();
       const count = floats.length / per - first;
@@ -774,7 +875,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     }
     // fields, links and portals each in one draw call
     if (this.options.orderByKind) {
-      const whole = (name, floats, per) => ({ name, first: 0, count: floats.length / per });
+      const whole = (name: BatchName, floats: Floats, per: number) => ({ name, first: 0, count: floats.length / per });
       commands.length = 0;
       commands.push(
         whole('fill', fill, FILL_FLOATS),
@@ -785,8 +886,8 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     }
     this._commands = commands.filter((command) => command.count);
 
-    const gl = this._gl;
-    const upload = (batch, floats, per) => {
+    const gl = this._gl!;
+    const upload = (batch: Batch, floats: Floats, per: number) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
       gl.bufferData(gl.ARRAY_BUFFER, floats.view(), gl.DYNAMIC_DRAW);
       batch.count = floats.length / per;
@@ -816,7 +917,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
    *   its size in CSS pixels, the pixels per unit, and the canvas pixel of the origin of the buffers
    */
   _view: function () {
-    const map = this._map;
+    const map = this._map!;
     const size = map.getSize();
     const pad = size.multiplyBy(this.options.padding).round();
     const topLeft = map.containerPointToLayerPoint([0, 0]).subtract(pad);
@@ -871,7 +972,7 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    const use = (name) => {
+    const use = (name: ProgramName) => {
       const { program, uniforms } = this._programs[name];
       gl.useProgram(program);
       gl.uniform2f(uniforms.u_offset, view.offset.x, view.offset.y);
@@ -879,8 +980,8 @@ IITC.map.GLVectorLayer = L.Layer.extend({
       gl.uniform2f(uniforms.u_size, view.size.x, view.size.y);
       if (uniforms.u_ratio) gl.uniform1f(uniforms.u_ratio, this._ratio);
     };
-    const programs = { fill: 'fill', outline: 'line', line: 'line', circle: 'circle' };
-    let current;
+    const programs: Record<BatchName, ProgramName> = { fill: 'fill', outline: 'line', line: 'line', circle: 'circle' };
+    let current: ProgramName | undefined;
     for (const { name, first, count } of this._commands) {
       if (programs[name] !== current) {
         current = programs[name];
@@ -906,12 +1007,12 @@ IITC.map.GLVectorLayer = L.Layer.extend({
 
   // as L.Renderer#_updateTransform: the canvas follows a zoom animation as a scaled image, and is drawn at its end
   _onAnimZoom: function (e) {
-    const map = this._map;
+    const map = this._map!;
     if (!this._drawCenter) return;
-    const scale = map.getZoomScale(e.zoom, this._drawZoom);
+    const scale = map.getZoomScale(e.zoom, this._drawZoom!);
     const viewHalf = map.getSize().multiplyBy(0.5 + this.options.padding);
     const currentCenterPoint = map.project(this._drawCenter, e.zoom);
     const topLeftOffset = viewHalf.multiplyBy(-scale).add(currentCenterPoint).subtract(map._getNewPixelOrigin(e.center, e.zoom));
     L.DomUtil.setTransform(this._container, topLeftOffset, scale);
   },
-});
+} satisfies GLVectorLayerProps) as unknown as GLVectorLayerClass;
