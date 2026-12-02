@@ -1,5 +1,3 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * @file This file provides utilities for handling files in an environment-independent way, including
  * functions to save files and wrappers around the FileReader API to integrate with Leaflet's event system.
@@ -7,6 +5,91 @@
  * @see https://github.com/IITC-CE/ingress-intel-total-conversion/issues/244
  * @module utils_file
  */
+
+/** The name of the FileReader method a file is read with. */
+type ReadAs = 'readAsText' | 'readAsDataURL' | 'readAsArrayBuffer' | 'readAsBinaryString';
+
+/** Options of L.FileReader, or the name of its read method alone. */
+type FileReaderOptions = { readAs?: ReadAs } | ReadAs;
+
+/** Attributes of the hidden file input: accept, multiple, capture. */
+type FileInputOptions = Partial<Pick<HTMLInputElement, 'accept' | 'multiple' | 'capture'>>;
+
+/** The data of the events of L.FileReader; an error of an `init` handler comes without a reader. */
+export interface FileReaderEventData {
+  file: Blob & { name?: string };
+  reader?: FileReader;
+  error?: unknown;
+  originalEvent?: ProgressEvent;
+}
+
+/** `L.FileReader`: a FileReader whose events are Leaflet events. */
+export interface LFileReader extends L.Evented {
+  options: { readAs: ReadAs };
+  file?: Blob;
+  reader?: FileReader;
+  /** handlers to attach to each reader set up, for classes that extend this one */
+  _events?: L.LeafletEventHandlerFnMap;
+  _eventTypes: string[];
+  initialize(file?: Blob | null, options?: FileReaderOptions): void;
+  _setOptions(options?: FileReaderOptions): LFileReader['options'];
+  _setupReader(): FileReader;
+  read(file?: Blob | null, options?: FileReaderOptions): this;
+  /** logs the errors nobody listens to; a class extending this one may leave it out */
+  _onerror?: (e: FileReaderEventData) => void;
+  _fire(type: string, event: ProgressEvent): void;
+}
+
+interface LFileReaderConstructor {
+  new (file?: Blob | null, options?: FileReaderOptions): LFileReader;
+  prototype: LFileReader;
+  _chooseFiles(callback: (files: FileList | null) => void, options?: FileInputOptions): void;
+  loadFile(options?: FileInputOptions): LFileReader;
+}
+
+/** `L.FileListLoader`: reads every file of a list with L.FileReader, and fires `loaded` once all are done. */
+export interface LFileListLoader extends L.Evented {
+  options: { readAs: ReadAs };
+  _toload: number;
+  _readers: LFileReader[];
+  _readerConstructor: LFileReaderConstructor;
+  initialize(fileList?: ArrayLike<Blob> | null, options?: FileReaderOptions): void;
+  load(fileList: ArrayLike<Blob>): this;
+  _loaded(): void;
+}
+
+interface LFileListLoaderConstructor {
+  new (fileList?: ArrayLike<Blob> | null, options?: FileReaderOptions): LFileListLoader;
+  prototype: LFileListLoader;
+  loadFiles(options?: FileInputOptions): LFileListLoader;
+}
+
+// jQuery UI, which window.dialog boxes are made with
+type DialogBox = JQuery & { dialog(method: 'close'): JQuery };
+
+declare module 'leaflet' {
+  // the form of listens of Leaflet 1.9 that @types/leaflet leaves out
+  interface Evented {
+    listens(type: string, propagate?: boolean): boolean;
+  }
+
+  /* eslint-disable no-var -- classes and factories core adds to Leaflet */
+  var FileReader: LFileReaderConstructor;
+  var fileReader: (file?: Blob | null, options?: FileReaderOptions) => LFileReader;
+  var FileListLoader: LFileListLoaderConstructor;
+  var fileListLoader: (fileList?: ArrayLike<Blob> | null, options?: FileReaderOptions) => LFileListLoader;
+  /* eslint-enable no-var */
+}
+
+declare global {
+  interface IITCUtils {
+    exportText(text: string, options?: { title?: string }): void;
+    importText(options?: { title?: string; label?: string }): Promise<string | undefined>;
+    promptText(options?: { title?: string; label?: string; value?: string; validate?: (text: string) => true | string }): Promise<string | undefined>;
+    exportFile(data: string, filename?: string, dataType?: string): void;
+    importFile(options?: { accept?: string; multiple?: boolean }): Promise<{ name: string; text: string }[]>;
+  }
+}
 
 /**
  * Saves data as a file with a specified filename and data type.
@@ -17,16 +100,16 @@
  * @param {string} [filename] - The name of the file to save.
  * @param {string} [dataType] - The MIME type of the file, used to specify the file format.
  */
-function saveAs(data, filename, dataType) {
+function saveAs(data: BlobPart | BlobPart[], filename?: string, dataType?: string) {
   if (!(data instanceof Array)) {
     data = [data];
   }
-  var file = new Blob(data, { type: dataType });
-  var objectURL = URL.createObjectURL(file);
+  const file = new Blob(data, { type: dataType });
+  const objectURL = URL.createObjectURL(file);
 
-  var link = document.createElement('a');
+  const link = document.createElement('a');
   link.href = objectURL;
-  link.download = filename;
+  link.download = filename as string;
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
@@ -53,14 +136,14 @@ L.FileReader = L.Evented.extend({
     readAs: 'readAsText',
   },
 
-  initialize: function (file, options) {
+  initialize: function (this: LFileReader, file?: Blob | null, options?: FileReaderOptions) {
     this._setOptions(options);
     if (file) {
       this.read(file);
     }
   },
 
-  _setOptions: function (options) {
+  _setOptions: function (this: LFileReader, options?: FileReaderOptions) {
     if (typeof options === 'string') {
       options = { readAs: options };
     }
@@ -69,18 +152,18 @@ L.FileReader = L.Evented.extend({
 
   // _events = {}, // this property can be useful when extending class
 
-  _setupReader: function () {
-    var reader = new FileReader();
-    this._eventTypes.forEach(function (type) {
-      reader.addEventListener(type, this._fire.bind(this, type));
+  _setupReader: function (this: LFileReader) {
+    const reader = new FileReader();
+    this._eventTypes.forEach(function (this: LFileReader, type) {
+      reader.addEventListener(type, this._fire.bind(this, type) as EventListener);
     }, this);
     if (this._events) {
       this.on(this._events);
     }
     if (this._onerror) {
-      this.once('loadstart', function () {
+      this.once('loadstart', function (this: LFileReader) {
         if (!this.listens('error', true)) {
-          this.on('error', this._onerror);
+          this.on('error', this._onerror as unknown as L.LeafletEventHandlerFn);
         }
       });
     }
@@ -98,7 +181,7 @@ L.FileReader = L.Evented.extend({
    * @param {Object|string} [options] - Options for file reading. Same as in constructor.
    * @returns {L.FileReader} Returns the `L.FileReader` instance for chaining.
    */
-  read: function (file, options) {
+  read: function (this: LFileReader, file?: Blob | null, options?: FileReaderOptions) {
     if (options) {
       this._setOptions(options);
     }
@@ -118,7 +201,7 @@ L.FileReader = L.Evented.extend({
         // `file`: [`File`](https://w3c.github.io/FileAPI/#dfn-file) object.
         // `error`: `Error` object.
         // Note: if no handlers found for `error:init` then default one will be attached (`console.warn`)
-        var data = { file: file, error: e };
+        const data = { file: file, error: e };
         if (this._onerror && !this.listens('init:error', true)) {
           this._onerror(data);
         } else {
@@ -130,12 +213,12 @@ L.FileReader = L.Evented.extend({
       throw new Error('`file` arg required');
     }
     this.reader = this.reader || this._setupReader();
-    this.reader[this.options.readAs](this.file);
+    this.reader[this.options.readAs](this.file as Blob);
     return this;
   },
 
-  _onerror: function (e) {
-    log.warn('Error loading file: ', e.file.name, '\n', e.error || e.reader.error.message);
+  _onerror: function (e: FileReaderEventData) {
+    log.warn('Error loading file: ', e.file.name, '\n', e.error || e.reader!.error!.message);
   },
 
   // @event [abort, error, load, loadstart, loadend, progress](https://w3c.github.io/FileAPI/#events): Event
@@ -146,13 +229,13 @@ L.FileReader = L.Evented.extend({
   // Note: if no handlers found for `error` then default one will be attached (`console.warn`)
   _eventTypes: ['abort', 'error', 'load', 'loadstart', 'loadend', 'progress'],
 
-  _fire: function (type, event) {
+  _fire: function (this: LFileReader, type: string, event: ProgressEvent) {
     if (!this.listens(type, true)) {
       return;
     }
     this.fire(type, Object.assign({ originalEvent: event }, this), true);
   },
-});
+}) as unknown as LFileReaderConstructor;
 
 /**
  * Factory function to instantiate a `L.FileReader` object.
@@ -168,13 +251,13 @@ L.FileReader = L.Evented.extend({
  * @example
  * var reader = L.fileReader(file, { readAs: 'readAsText' });
  */
-L.fileReader = function (file, options) {
+L.fileReader = function (file?: Blob | null, options?: FileReaderOptions) {
   return new L.FileReader(file, options);
 };
 
-L.FileReader._chooseFiles = function (callback, options) {
+L.FileReader._chooseFiles = function (callback: (files: FileList | null) => void, options?: FileInputOptions) {
   // assert callback
-  var input = document.createElement('input');
+  const input = document.createElement('input');
   input.type = 'file';
   input.style.display = 'none';
   L.extend(input, options); // optional attributes: accept, multiple, capture
@@ -200,10 +283,10 @@ L.FileReader._chooseFiles = function (callback, options) {
  * @param {Object} [options] - Options for the file input element.
  * @returns {L.FileReader} A new instance of `L.FileReader` with the file to be read.
  */
-L.FileReader.loadFile = function (options) {
-  var reader = new this();
+L.FileReader.loadFile = function (this: LFileReaderConstructor, options?: FileInputOptions) {
+  const reader = new this();
   this._chooseFiles(function (fileList) {
-    reader.read(fileList[0]);
+    reader.read((fileList as FileList)[0]);
   }, options);
   return reader;
 };
@@ -233,14 +316,14 @@ L.FileListLoader = L.Evented.extend({
     readAs: 'readAsText',
   },
 
-  initialize: function (fileList, options) {
+  initialize: function (this: LFileListLoader, fileList?: ArrayLike<Blob> | null, options?: FileReaderOptions) {
     L.Util.setOptions(this, options);
-    this.once('loadstart', function () {
+    this.once('loadstart', function (this: LFileListLoader) {
       if (this.listens('loaded')) {
         this.on('loadend', this._loaded);
       }
     });
-    this.once('init', function () {
+    this.once('init', function (this: LFileListLoader) {
       if (this.listens('init')) {
         this.on('init:error', this._loaded);
       }
@@ -255,30 +338,30 @@ L.FileListLoader = L.Evented.extend({
   // @method load(fileList: FileList)
   // Starts loading files listed in `fileList` argument.
   // Note: all 'init*' event handlers expected to be already attached **before** this method call.
-  load: function (fileList) {
+  load: function (this: LFileListLoader, fileList: ArrayLike<Blob>) {
     if (!fileList) {
       throw new Error('`fileList` arg required');
     }
     this._toload = fileList.length;
     this._readers = Array.prototype.map.call(
       fileList,
-      function (file) {
-        return new this._readerConstructor().addEventParent(this).read(file, this.options);
+      function (this: LFileListLoader, file: Blob) {
+        return (new this._readerConstructor().addEventParent(this) as LFileReader).read(file, this.options);
       },
       this
-    );
+    ) as LFileReader[];
     return this;
   },
 
   // @event loaded: Event
   // Fired after all files are processed (either with success or with error).
-  _loaded: function () {
+  _loaded: function (this: LFileListLoader) {
     this._toload--;
     if (this._toload === 0) {
       this.fire('loaded');
     }
   },
-});
+}) as unknown as LFileListLoaderConstructor;
 
 /**
  * A factory function that instantiates a `FileListLoader` object given the `FileList` and options.
@@ -291,7 +374,7 @@ L.FileListLoader = L.Evented.extend({
  * @param {Object} [options] - Options for file reading.
  * @returns {L.FileListLoader} A new FileListLoader instance.
  */
-L.fileListLoader = function (fileList, options) {
+L.fileListLoader = function (fileList?: ArrayLike<Blob> | null, options?: FileReaderOptions) {
   return new L.FileListLoader(fileList, options);
 };
 
@@ -305,9 +388,9 @@ L.fileListLoader = function (fileList, options) {
  * @param {Object} [options] - Options for the file input, like `accept`, `multiple`, `capture`.
  * @returns {L.FileListLoader} A new instance of `L.FileListLoader`.
  */
-L.FileListLoader.loadFiles = function (options) {
-  var loader = new this();
-  L.FileReader._chooseFiles(loader.load.bind(loader), options);
+L.FileListLoader.loadFiles = function (this: LFileListLoaderConstructor, options?: FileInputOptions) {
+  const loader = new this();
+  L.FileReader._chooseFiles(loader.load.bind(loader) as (files: FileList | null) => void, options);
   return loader;
 };
 
@@ -320,7 +403,7 @@ L.FileListLoader.loadFiles = function (options) {
  * @param {Object} [options]
  * @param {string} [options.title='Export'] - Title of the dialog
  */
-const exportText = (text, { title = 'Export' } = {}) => {
+const exportText = (text: string, { title = 'Export' }: { title?: string } = {}) => {
   if (window.isApp && window.app?.shareString) {
     window.app.shareString(text);
     return;
@@ -337,8 +420,8 @@ const exportText = (text, { title = 'Export' } = {}) => {
     // a second export replaces the first
     id: 'iitc-export-text',
     buttons: {
-      Copy: (event) => {
-        const button = event.currentTarget;
+      Copy: (event: Event) => {
+        const button = event.currentTarget as HTMLElement;
         // the selection lets the user copy by hand where the clipboard is not available
         textarea.select();
         if (!navigator.clipboard) {
@@ -369,8 +452,8 @@ const exportText = (text, { title = 'Export' } = {}) => {
  * @returns {Promise<string|undefined>} The text without surrounding white space, or undefined when
  *                                      nothing was entered or the dialog is closed without OK
  */
-const importText = ({ title = 'Import', label = 'Paste the text here' } = {}) =>
-  new Promise((resolve) => {
+const importText = ({ title = 'Import', label = 'Paste the text here' }: { title?: string; label?: string } = {}) =>
+  new Promise<string | undefined>((resolve) => {
     const content = document.createElement('div');
     const text = document.createElement('p');
     text.textContent = label;
@@ -384,9 +467,9 @@ const importText = ({ title = 'Import', label = 'Paste the text here' } = {}) =>
       // a second import closes the first, which then resolves with undefined
       id: 'iitc-import-text',
       buttons: {
-        OK: function () {
+        OK: function (this: HTMLElement) {
           resolve(textarea.value.trim() || undefined);
-          $(this).dialog('close');
+          ($(this) as DialogBox).dialog('close');
         },
       },
       closeCallback: () => resolve(undefined),
@@ -406,8 +489,13 @@ const importText = ({ title = 'Import', label = 'Paste the text here' } = {}) =>
  * @returns {Promise<string|undefined>} The text without surrounding white space, or undefined when
  *                                      nothing was entered or the dialog is closed without OK
  */
-const promptText = ({ title = 'Enter text', label, value = '', validate } = {}) =>
-  new Promise((resolve) => {
+const promptText = ({
+  title = 'Enter text',
+  label,
+  value = '',
+  validate,
+}: { title?: string; label?: string; value?: string; validate?: (text: string) => true | string } = {}) =>
+  new Promise<string | undefined>((resolve) => {
     const content = document.createElement('div');
     const input = document.createElement('input');
     input.type = 'text';
@@ -423,13 +511,13 @@ const promptText = ({ title = 'Enter text', label, value = '', validate } = {}) 
     }
     content.append(input, error);
 
-    const submit = (box) => {
+    const submit = (box: HTMLElement | JQuery) => {
       const text = input.value.trim();
       let check;
       try {
         check = text && validate ? validate(text) : true;
       } catch (e) {
-        check = String(e?.message ?? e);
+        check = String((e as Error)?.message ?? e);
       }
       if (check !== true) {
         error.textContent = check;
@@ -437,7 +525,7 @@ const promptText = ({ title = 'Enter text', label, value = '', validate } = {}) 
         return;
       }
       resolve(text || undefined);
-      $(box).dialog('close');
+      ($(box) as DialogBox).dialog('close');
     };
     const box = window.dialog({
       title,
@@ -445,7 +533,7 @@ const promptText = ({ title = 'Enter text', label, value = '', validate } = {}) 
       // a second prompt closes the first, which then resolves with undefined
       id: 'iitc-prompt-text',
       buttons: {
-        OK: function () {
+        OK: function (this: HTMLElement) {
           submit(this);
         },
       },
@@ -468,7 +556,7 @@ const promptText = ({ title = 'Enter text', label, value = '', validate } = {}) 
  * @param {string} [filename] - Suggested file name
  * @param {string} [dataType] - MIME type of the file
  */
-const exportFile = (data, filename, dataType) => {
+const exportFile = (data: string, filename?: string, dataType?: string) => {
   if (window.app?.saveFile) {
     window.app.saveFile(filename || '', dataType || '*/*', data);
   } else {
@@ -486,12 +574,15 @@ const exportFile = (data, filename, dataType) => {
  * @returns {Promise<Array<{name: string, text: string}>>} The files that could be read; stays pending
  *                                                       when the user closes the file chooser without picking
  */
-const importFile = ({ accept, multiple = false } = {}) =>
-  new Promise((resolve) => {
-    const files = [];
+const importFile = ({ accept, multiple = false }: { accept?: string; multiple?: boolean } = {}) =>
+  new Promise<{ name: string; text: string }[]>((resolve) => {
+    const files: { name: string; text: string }[] = [];
     // an accept of undefined would become the attribute value 'undefined'
     L.FileListLoader.loadFiles(accept === undefined ? { multiple } : { accept, multiple })
-      .on('load', (e) => files.push({ name: e.file.name, text: e.reader.result }))
+      .on('load', (e) => {
+        const { file, reader } = e as unknown as FileReaderEventData;
+        files.push({ name: file.name as string, text: (reader as FileReader).result as string });
+      })
       .on('loaded', () => resolve(files));
   });
 
