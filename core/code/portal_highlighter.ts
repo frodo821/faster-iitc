@@ -1,11 +1,54 @@
-/* global IITC -- eslint */
-
 /**
  * Namespace for portal highlighters: registering, switching and applying portal highlight styles.
  *
  * @memberof IITC.portal
  * @namespace highlighter
  */
+
+import type { PortalMarker } from './portal_marker';
+
+/** What a highlighter gets: the portal marker to style, with `portal.setStyle(...)` or by returning a style. */
+export interface HighlightData {
+  portal: PortalMarker;
+}
+
+/** The old form of a highlighter: only its highlight function. */
+export type HighlightCallback = (data: HighlightData) => L.PathOptions | void;
+
+/** A portal highlighter, as plugins add it. */
+export interface Highlighter {
+  highlight: HighlightCallback;
+  /** called with true when the highlighter is chosen, and with false when another one is */
+  setSelected?(selected: boolean): void;
+}
+
+declare global {
+  interface IITCPortalHighlighter {
+    add(name: string, data: Highlighter | HighlightCallback): void;
+    updateControl(): void;
+    change(name: string): void;
+    highlight(p: PortalMarker): L.PathOptions | void;
+    resetAll(): void;
+  }
+
+  interface IITCPortal {
+    highlighter: IITCPortalHighlighter;
+  }
+
+  interface Window {
+    /** the highlighters by name, null until one is added */
+    _highlighters: Record<string, Highlighter> | null;
+    /** the name of the current highlighter, kept in localStorage.portal_highlighter */
+    _current_highlighter: string | undefined;
+    _no_highlighter: string;
+    // legacy names of the IITC.portal.highlighter functions
+    addPortalHighlighter: IITCPortalHighlighter['add'];
+    updatePortalHighlighterControl: IITCPortalHighlighter['updateControl'];
+    changePortalHighlights: IITCPortalHighlighter['change'];
+    highlightPortal: IITCPortalHighlighter['highlight'];
+    resetHighlightedPortals: IITCPortalHighlighter['resetAll'];
+  }
+}
 
 // an object mapping highlighter names to the object containing callback functions
 window._highlighters = null;
@@ -23,17 +66,17 @@ window._no_highlighter = 'No Highlights';
  * @param {Function} data - The callback function for the highlighter.
  *                          This function receives data about the portal and decides how to highlight it.
  */
-const add = function (name, data) {
+const add = function (name: string, data: Highlighter | HighlightCallback) {
   if (window._highlighters === null) {
     window._highlighters = {};
   }
 
   // old-format highlighters just passed a callback function. this is the same as just a highlight method
-  if (!data.highlight) {
-    data = { highlight: data };
+  if (!(data as Highlighter).highlight) {
+    data = { highlight: data as HighlightCallback };
   }
 
-  window._highlighters[name] = data;
+  window._highlighters[name] = data as Highlighter;
 
   if (window.isApp && window.app.addPortalHighlighter) window.app.addPortalHighlighter(name);
 
@@ -46,7 +89,7 @@ const add = function (name, data) {
 
     // call the setSelected callback
     if (window._highlighters[window._current_highlighter].setSelected) {
-      window._highlighters[window._current_highlighter].setSelected(true);
+      window._highlighters[window._current_highlighter].setSelected!(true);
     }
   }
   IITC.portal.highlighter.updateControl();
@@ -64,7 +107,7 @@ const updateControl = function () {
   }
 
   if (window._highlighters !== null) {
-    let select = document.getElementById('portal_highlight_select');
+    let select = document.getElementById('portal_highlight_select') as HTMLSelectElement | null;
     if (!select) {
       select = document.createElement('select');
       select.id = 'portal_highlight_select';
@@ -73,18 +116,18 @@ const updateControl = function () {
       });
       document.body.append(select);
 
-      const topLeft = document.querySelector('.leaflet-top.leaflet-left');
+      const topLeft = document.querySelector<HTMLElement>('.leaflet-top.leaflet-left');
       if (topLeft) topLeft.style.paddingTop = '20px';
-      const scaleLine = document.querySelector('.leaflet-control-scale-line');
+      const scaleLine = document.querySelector<HTMLElement>('.leaflet-control-scale-line');
       if (scaleLine) scaleLine.style.marginTop = '25px';
     }
     select.innerHTML = '';
 
-    const addOption = (value) => {
+    const addOption = (value: string) => {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = value;
-      select.append(option);
+      select!.append(option);
     };
 
     addOption(window._no_highlighter);
@@ -92,7 +135,7 @@ const updateControl = function () {
       .sort()
       .forEach((name) => addOption(name));
 
-    select.value = window._current_highlighter;
+    select.value = window._current_highlighter!;
   }
 };
 
@@ -102,18 +145,18 @@ const updateControl = function () {
  * @memberof IITC.portal.highlighter
  * @param {string} name - The name of the highlighter to be applied.
  */
-const change = function (name) {
+const change = function (name: string) {
   // first call any previous highlighter select callback
-  if (window._current_highlighter && window._highlighters[window._current_highlighter] && window._highlighters[window._current_highlighter].setSelected) {
-    window._highlighters[window._current_highlighter].setSelected(false);
+  if (window._current_highlighter && window._highlighters![window._current_highlighter] && window._highlighters![window._current_highlighter].setSelected) {
+    window._highlighters![window._current_highlighter].setSelected!(false);
   }
 
   window._current_highlighter = name;
   if (window.isApp && window.app.setActiveHighlighter) window.app.setActiveHighlighter(name);
 
   // now call the setSelected callback for the new highlighter
-  if (window._current_highlighter && window._highlighters[window._current_highlighter] && window._highlighters[window._current_highlighter].setSelected) {
-    window._highlighters[window._current_highlighter].setSelected(true);
+  if (window._current_highlighter && window._highlighters![window._current_highlighter] && window._highlighters![window._current_highlighter].setSelected) {
+    window._highlighters![window._current_highlighter].setSelected!(true);
   }
 
   IITC.portal.highlighter.resetAll();
@@ -127,9 +170,9 @@ const change = function (name) {
  * @memberof IITC.portal.highlighter
  * @param {Object} p - The portal object to be highlighted.
  */
-const highlight = function (p) {
-  if (window._highlighters !== null && window._highlighters[window._current_highlighter] !== undefined) {
-    return window._highlighters[window._current_highlighter].highlight({ portal: p });
+const highlight = function (p: PortalMarker) {
+  if (window._highlighters !== null && window._highlighters[window._current_highlighter!] !== undefined) {
+    return window._highlighters[window._current_highlighter!].highlight({ portal: p });
   }
 };
 
@@ -139,7 +182,7 @@ const highlight = function (p) {
  * @memberof IITC.portal.highlighter
  */
 const resetAll = function () {
-  Object.entries(window.portals).forEach(([guid, portal]) => {
+  Object.entries<PortalMarker>(window.portals).forEach(([guid, portal]) => {
     IITC.portal.marker.setStyle(portal, guid === window.selectedPortal);
   });
 };

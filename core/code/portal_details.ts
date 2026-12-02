@@ -1,5 +1,3 @@
-/* global IITC -- eslint */
-
 /**
  * Namespace providing portal detail retrieval with caching and request de-duplication.
  *
@@ -7,9 +5,77 @@
  * @namespace details
  */
 
-let cache;
-let reloadInterval;
-const requestQueue = {};
+import type { PortalData, PortalDetails } from './portal';
+import type { PortalMarker } from './portal_marker';
+
+/**
+ * A native promise with the jQuery-Deferred-style `.done`, `.fail` and `.always` plugins chain, each giving the
+ * promise back.
+ */
+export interface DetailsPromise<T> extends Promise<T> {
+  done(...callbacks: Array<(value: T) => unknown>): DetailsPromise<T>;
+  fail(...callbacks: Array<(reason?: unknown) => unknown>): DetailsPromise<T>;
+  always(...callbacks: Array<(valueOrReason?: unknown) => unknown>): DetailsPromise<T>;
+}
+
+/** The data of the portalDetailLoaded hook: guid and success, and on success the details as rendered. */
+export interface PortalDetailLoadedData {
+  guid: string;
+  success: boolean;
+  details?: PortalData;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the entity array, straight from the server
+  ent?: any[];
+  portal?: PortalMarker;
+}
+
+/** A getPortalDetails answer. */
+interface DetailsResponse {
+  error?: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the portal array, straight from the server
+  result?: any[];
+}
+
+interface Deferred {
+  resolve(value: PortalData): void;
+  reject(reason?: unknown): void;
+}
+
+/** The part of the commDataAvailable data read here: the messages, `[guid, time, {plext}]`. */
+interface CommData {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- messages straight from the server
+  result?: any[];
+}
+
+type Cache = InstanceType<IITCMap['Cache']>;
+
+declare global {
+  interface IITCPortalDetails {
+    setup(): void;
+    get(guid: string): PortalDetails | undefined;
+    store(guid: string, dict: PortalDetails | PortalData): void;
+    isFresh(guid: string): boolean | undefined;
+    remove(guid: string): void;
+    dropIfOlder(guid: string, timestamp: number): PortalDetails | undefined;
+    invalidate(guid: string): void;
+    clear(): void;
+    request(guid: string, prefetch?: boolean): DetailsPromise<PortalData>;
+    _applyFreshAge(minutes: number): void;
+    _applyCommWatch(enabled: boolean): void;
+  }
+
+  interface IITCPortal {
+    details: IITCPortalDetails;
+  }
+
+  interface Window {
+    /** legacy name of IITC.portal.details */
+    portalDetail: IITCPortalDetails;
+  }
+}
+
+let cache: Cache;
+let reloadInterval: ReturnType<typeof setInterval> | undefined;
+const requestQueue: Record<string, DetailsPromise<PortalData> | undefined> = {};
 
 // seconds an entry stays in the cache past its fresh age, so it can still be shown while it reloads
 const STALE_GRACE = 2 * 60;
@@ -27,7 +93,7 @@ const COMM_INSTANCE = 'core.portalDetails';
  * @private
  * @param {number} minutes - How long fetched details count as fresh.
  */
-const applyFreshAge = function (minutes) {
+const applyFreshAge = function (minutes: number) {
   const seconds = Math.max(1, minutes) * 60;
   cache.REQUEST_CACHE_FRESH_AGE = seconds;
   cache.REQUEST_CACHE_MAX_AGE = seconds + STALE_GRACE;
@@ -40,7 +106,7 @@ const applyFreshAge = function (minutes) {
  * @private
  * @param {boolean} enabled
  */
-const applyCommWatch = function (enabled) {
+const applyCommWatch = function (enabled: boolean) {
   IITC.chat.backgroundChannelData(COMM_INSTANCE, 'all', !!enabled);
 };
 
@@ -66,10 +132,10 @@ const reloadSelectedIfStale = function () {
  * @param {number} timestamp - When the portal was last known to change, in ms.
  * @returns {Object|undefined} The fresh cached details that are still current, if any.
  */
-const dropIfOlder = function (guid, timestamp) {
+const dropIfOlder = function (guid: string, timestamp: number) {
   const details = IITC.portal.details;
   if (!details.isFresh(guid)) return undefined;
-  const cached = details.get(guid);
+  const cached = details.get(guid)!;
   if (timestamp > cached.timestamp) {
     details.remove(guid);
     return undefined;
@@ -85,7 +151,7 @@ const dropIfOlder = function (guid, timestamp) {
  * @memberof IITC.portal.details
  * @param {string} guid - The Global Unique Identifier of the portal.
  */
-const invalidate = function (guid) {
+const invalidate = function (guid: string) {
   IITC.portal.details.remove(guid);
   if (guid === window.selectedPortal) reloadSelectedIfStale();
 };
@@ -109,12 +175,12 @@ const clear = function () {
  * @private
  * @param {Object} data - The data of the commDataAvailable hook.
  */
-const onCommData = function (data) {
+const onCommData = function (data: CommData) {
   if (!data.result || !data.result.length) return;
 
   // positions of the portals with cached details; COMM names portals by position, not by guid
-  let cachedByPosition;
-  const findCached = (latE6, lngE6) => {
+  let cachedByPosition: Map<string, string> | undefined;
+  const findCached = (latE6: number, lngE6: number) => {
     if (!cachedByPosition) {
       cachedByPosition = new Map();
       for (const guid of cache.keys()) {
@@ -126,7 +192,7 @@ const onCommData = function (data) {
   };
 
   // the latest game message for each cached portal
-  const latest = new Map();
+  const latest = new Map<string, number>();
   for (const msg of data.result) {
     const plext = msg[2]?.plext;
     if (!plext || plext.plextType === 'PLAYER_GENERATED') continue;
@@ -135,7 +201,7 @@ const onCommData = function (data) {
     for (const ent of plext.markup) {
       if (ent[0] !== 'PORTAL') continue;
       const guid = findCached(ent[1].latE6, ent[1].lngE6);
-      if (guid && !(latest.get(guid) >= time)) latest.set(guid, time);
+      if (guid && !(latest.get(guid)! >= time)) latest.set(guid, time);
     }
   }
 
@@ -174,7 +240,7 @@ const setup = function () {
  * @param {string} guid - The Global Unique Identifier of the portal.
  * @returns Cached portal details if available.
  */
-const get = function (guid) {
+const get = function (guid: string) {
   return cache.get(guid);
 };
 
@@ -186,7 +252,7 @@ const get = function (guid) {
  * @param {object} dict - The portal detail data.
  * @returns Result of cache storage operation.
  */
-const store = function (guid, dict) {
+const store = function (guid: string, dict: PortalDetails | PortalData) {
   return cache.store(guid, dict);
 };
 
@@ -197,27 +263,27 @@ const store = function (guid, dict) {
  * @param {string} guid - The Global Unique Identifier of the portal.
  * @returns {boolean} True if details are fresh, false otherwise.
  */
-const isFresh = function (guid) {
+const isFresh = function (guid: string) {
   return cache.isFresh(guid);
 };
 
-const remove = function (guid) {
+const remove = function (guid: string) {
   return cache.remove(guid);
 };
 
-const handleResponseSuccess = function (deferred, guid, data, prefetch) {
+const handleResponseSuccess = function (deferred: Deferred, guid: string, data: DetailsResponse | null | undefined, prefetch?: boolean) {
   if (!data || data.error || !data.result) {
     handleResponseFailure(deferred, guid, data);
     return;
   }
 
   // Parse portal details
-  const dict = window.decodeArray.portal(data.result, 'detailed');
+  const dict: PortalDetails = window.decodeArray.portal(data.result, 'detailed');
   cache.store(guid, dict);
 
   // entity format, as used in map data
   const ent = [guid, data.result[13], data.result];
-  const portal = IITC.map.request.renderer.createPortalEntity(ent, 'detailed');
+  const portal: PortalMarker = IITC.map.request.renderer.createPortalEntity(ent, 'detailed');
 
   deferred.resolve(portal.options.data);
   window.runHooks('portalDetailLoaded', { guid: guid, success: true, details: portal.options.data, ent: ent, portal: portal });
@@ -228,7 +294,7 @@ const handleResponseSuccess = function (deferred, guid, data, prefetch) {
   }
 };
 
-const handleResponseFailure = function (deferred, guid, data) {
+const handleResponseFailure = function (deferred: Deferred, guid: string, data?: DetailsResponse | null) {
   if (data && data.error === 'RETRY') {
     // server asked us to try again
     doRequest(deferred, guid);
@@ -238,11 +304,11 @@ const handleResponseFailure = function (deferred, guid, data) {
   }
 };
 
-const doRequest = function (deferred, guid, prefetch) {
+const doRequest = function (deferred: Deferred, guid: string, prefetch?: boolean) {
   window.postAjax(
     'getPortalDetails',
     { guid: guid },
-    function (data) {
+    function (data: DetailsResponse | null) {
       handleResponseSuccess(deferred, guid, data, prefetch);
     },
     function () {
@@ -262,7 +328,7 @@ const doRequest = function (deferred, guid, prefetch) {
  * @param {Promise} promise - Native promise to decorate
  * @returns {Promise} The same promise instance, with `.done`, `.fail` and `.always` attached
  */
-const withJQueryCallbacks = function (promise) {
+const withJQueryCallbacks = function <T>(promise: DetailsPromise<T>) {
   promise.done = function (...callbacks) {
     // keep the empty rejection handler: .done reacts only to fulfilment (as in jQuery)
     // and must not turn a rejected request into an unhandled rejection
@@ -291,15 +357,15 @@ const withJQueryCallbacks = function (promise) {
  * @param {string} guid - The Global Unique Identifier of the portal.
  * @returns {Promise} A promise that resolves with the portal details upon successful retrieval or rejection on failure.
  */
-const request = function (guid, prefetch = false) {
+const request = function (guid: string, prefetch = false) {
   if (!requestQueue[guid]) {
-    let resolve;
-    let reject;
+    let resolve!: Deferred['resolve'];
+    let reject!: Deferred['reject'];
     const promise = withJQueryCallbacks(
-      new Promise((res, rej) => {
+      new Promise<PortalData>((res, rej) => {
         resolve = res;
         reject = rej;
-      })
+      }) as DetailsPromise<PortalData>
     );
     // drop from the queue once settled so later calls trigger a fresh request
     promise.always(function () {
@@ -310,7 +376,7 @@ const request = function (guid, prefetch = false) {
     doRequest({ resolve, reject }, guid, prefetch);
   }
 
-  return requestQueue[guid];
+  return requestQueue[guid]!;
 };
 
 IITC.portal.details = {
@@ -323,7 +389,7 @@ IITC.portal.details = {
   invalidate,
   clear,
   request,
-  _applyFreshAge: (minutes) => cache && applyFreshAge(minutes),
+  _applyFreshAge: (minutes: number) => cache && applyFreshAge(minutes),
   _applyCommWatch: applyCommWatch,
 };
 
