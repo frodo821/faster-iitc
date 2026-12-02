@@ -7,6 +7,7 @@
 
 import type { PortalDetails } from './entity_decode';
 import type { PortalData } from './portal';
+import type { GameEntity } from './map_renderer';
 import type { PortalMarker } from './portal_marker';
 
 /**
@@ -289,7 +290,7 @@ const handleResponseSuccess = function (deferred: Deferred, guid: string, data: 
   cache.store(guid, dict);
 
   // entity format, as used in map data
-  const ent = [guid, data.result[13], data.result];
+  const ent: GameEntity = [guid, data.result[13], data.result];
   const portal: PortalMarker = IITC.map.request.renderer.createPortalEntity(ent, 'detailed');
 
   deferred.resolve(portal.options.data);

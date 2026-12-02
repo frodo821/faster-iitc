@@ -122,6 +122,8 @@ interface RequestConstructor {
 declare global {
   interface IITCMap {
     Request: RequestConstructor;
+    /** the map data requester, made by IITC.map.setup */
+    request: Request;
   }
   interface Window {
     // legacy alias of IITC.map.Request

@@ -1,5 +1,6 @@
 import type { PortalDetailLevel } from './entity_decode';
 import type { PortalData } from './portal';
+import type { PortalMarker } from './portal_marker';
 
 /**
  * A game entity of the map data: guid, timestamp, and the data, whose first item is its type: 'p' portal,
@@ -46,15 +47,6 @@ interface EntityShape<Data> extends L.Polyline {
 }
 type LinkLayer = EntityShape<LinkData>;
 type FieldLayer = EntityShape<FieldData>;
-
-/** What the renderer uses of a portal marker (see IITC.portal.marker). */
-interface PortalMarker extends L.CircleMarker {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal data, decoded by window.decodeArray
-  options: L.CircleMarkerOptions & { data: any };
-  willUpdate(details: unknown): boolean;
-  updateDetails(details: unknown): void;
-  getDetails(): unknown;
-}
 
 /** L.Geodesic, loaded from core/external: not in the typings of Leaflet. Vector layers stand for renderers. */
 interface GeodesicLeaflet {
