@@ -1,4 +1,7 @@
-/* global IITC, L -- eslint */
+import type { SearchQuery, SearchResult } from './search';
+
+/** What a result is selected with: a click or double click, or a key standing for one. */
+type SelectEvent = Event | { type: string };
 
 /**
  * @memberOf IITC.search.Query
@@ -41,7 +44,14 @@
  * @memberof IITC.search
  * @class
  */
-class Query {
+class Query implements SearchQuery {
+  declare term: string;
+  declare confirmed: boolean;
+  declare results: SearchResult[];
+  declare resultsView: InstanceType<IITCSearch['QueryResultsView']>;
+  declare selectedResult?: SearchResult;
+  declare hoverResult?: SearchResult | null;
+
   /**
    * Initializes the search query, setting up UI elements and triggering the 'search' hook.
    *
@@ -49,7 +59,7 @@ class Query {
    * @param {string} term - The search term.
    * @param {boolean} confirmed - Indicates if the search is confirmed (e.g., by pressing Enter).
    */
-  constructor(term, confirmed) {
+  constructor(term: string, confirmed: boolean) {
     this.term = term;
     this.confirmed = confirmed;
     this.results = [];
@@ -89,7 +99,7 @@ class Query {
    * @function addResult
    * @param {IITC.search.Query.SearchResult} result - The search result to add, including title, position, and interactions.
    */
-  addResult(result) {
+  addResult(result: SearchResult) {
     this.results.push(result);
     this.renderResults();
   }
@@ -102,7 +112,8 @@ class Query {
    * @param {Object} data - The portal data for the search result. This includes information such as title, team, level, health, etc.
    * @param {string} guid - GUID if the portal.
    */
-  addPortalResult(data, guid) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal data, as in window.portals or the details
+  addPortalResult(data: any, guid: string) {
     const team = window.teamStringToId(data.team);
     const color = team === window.TEAM_NONE ? '#CCC' : window.COLORS[team];
     const latLng = new L.LatLng(data.latE6 / 1e6, data.lngE6 / 1e6);
@@ -140,7 +151,7 @@ class Query {
    * @param {Object} result - The result being interacted with.
    * @private
    */
-  handleKeyPress(ev, result) {
+  handleKeyPress(ev: KeyboardEvent, result: SearchResult) {
     if (ev.key === ' ' || ev.key === 'Enter') {
       ev.preventDefault();
       const type = ev.key === ' ' ? 'click' : 'dblclick';
@@ -168,7 +179,7 @@ class Query {
    * @param {Event} event - The event associated with the interaction.
    * @private
    */
-  handleResultInteraction(result, event) {
+  handleResultInteraction(result: SearchResult, event: Event) {
     switch (event.type) {
       case 'click':
       case 'dblclick':
@@ -181,7 +192,7 @@ class Query {
         this.onResultHoverEnd();
         break;
       case 'keydown':
-        this.handleKeyPress(event, result);
+        this.handleKeyPress(event as KeyboardEvent, result);
         break;
     }
   }
@@ -195,16 +206,17 @@ class Query {
    * @returns {L.Layer} - The generated layer for the result.
    * @private
    */
-  resultLayer(result) {
+  resultLayer(result: SearchResult) {
     if (!result.layer) {
       result.layer = new L.LayerGroup();
 
       if (result.position) {
         new L.Marker(result.position, {
-          icon: new L.DivIcon.ColoredSvg('red'),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an IITC icon, not typed yet
+          icon: new (L.DivIcon as any).ColoredSvg('red'),
         })
           .bindTooltip(result.title)
-          .addTo(result.layer);
+          .addTo(result.layer as L.LayerGroup);
       }
 
       if (result.bounds) {
@@ -213,7 +225,7 @@ class Query {
           interactive: false,
           color: 'red',
           fill: false,
-        }).addTo(result.layer);
+        } as L.PolylineOptions).addTo(result.layer as L.LayerGroup);
       }
     }
     return result.layer;
@@ -228,7 +240,7 @@ class Query {
    * @param {Event} event - The event associated with the selection.
    * @private
    */
-  onResultSelected(result, event) {
+  onResultSelected(result: SearchResult, event: SelectEvent) {
     this.removeHoverResult();
     this.removeSelectedResult();
     this.selectedResult = result;
@@ -278,7 +290,7 @@ class Query {
    * @param {Object} result - The result being hovered over.
    * @private
    */
-  onResultHoverStart(result) {
+  onResultHoverStart(result: SearchResult) {
     this.removeHoverResult();
     this.hoverResult = result;
 
