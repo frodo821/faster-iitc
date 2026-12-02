@@ -2,7 +2,8 @@
 /**
  * Boots a built IITC userscript in a jsdom page that stands in for the Intel map, and checks what plugins can
  * see of it: the properties of window, the IITC namespaces two levels deep, Leaflet, the map panes and layers,
- * and the hooks registered. The result is compared with test/bundle/surface.json, recorded from the build before
+ * and the hooks registered; of each function, its kind (function, class, async, arrow), arity and the
+ * enumerable keys of its prototype. The result is compared with test/bundle/surface.json, recorded from the build before
  * the TypeScript rewrite, so that the rewrite keeps the surface plugins rely on.
  *
  * Usage:
@@ -68,10 +69,24 @@ script.textContent = readFileSync(file, 'utf8');
 w.document.body.appendChild(script);
 await new Promise((resolve) => setTimeout(resolve, 3000));
 
+// what a plugin can tell of a function without calling it: its kind, arity and the enumerable keys of its prototype
+const signature = (fn) => {
+  const source = Function.prototype.toString.call(fn);
+  const kind = /^class\b/.test(source)
+    ? 'class'
+    : /^async\b/.test(source)
+      ? 'async'
+      : !('prototype' in fn) && !/\[native code\]/.test(source)
+        ? 'arrow'
+        : 'function';
+  const proto = fn.prototype && typeof fn.prototype === 'object' ? Object.keys(fn.prototype).sort() : [];
+  return `function ${kind}/${fn.length}${proto.length ? ` prototype[${proto.join(',')}]` : ''}`;
+};
+
 const keys = (object, depth, prefix, out) => {
   for (const key of Object.keys(object).sort()) {
     const value = object[key];
-    out.push(`${prefix}${key}:${typeof value}`);
+    out.push(`${prefix}${key}:${typeof value === 'function' ? signature(value) : typeof value}`);
     if (depth > 0 && value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof w.Node)) keys(value, depth - 1, `${prefix}${key}.`, out);
   }
   return out;
