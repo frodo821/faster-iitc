@@ -1,4 +1,90 @@
-/* global IITC */
+import type { PortalDetailLoadedData } from './portal_details';
+import type { PortalSelectedData } from './portal_display';
+
+/** The map status, as IITC.statusbar.map.getData gives it to the renderer and to the app. */
+export interface MapStatusData {
+  portalLevels: {
+    hasPortals: boolean;
+    minLinkLength: number;
+    formattedLength: string;
+  };
+  mapStatus: {
+    short: string;
+    long: string | null;
+    progress: number;
+    progressPercent: number | null;
+  };
+  requests: {
+    active: number;
+    failed: number;
+    hasActive: boolean;
+    hasFailed: boolean;
+  };
+}
+
+/** A resonator of the selected portal, at its place in compass order. */
+export interface StatusResonator {
+  direction: string;
+  level: number;
+  energy: number;
+  maxEnergy: number;
+  healthPct: number;
+  levelColor: string;
+}
+
+/** The selected portal, as IITC.statusbar.portal.getData gives it to the renderer and to the app. */
+export interface PortalStatusData {
+  guid: string;
+  team: string;
+  level: number;
+  isNeutral: boolean;
+  title: string;
+  health: number;
+  /** eight slots from north, clockwise; null where no resonator is, and in all while the details load */
+  resonators: (StatusResonator | null)[] | null;
+  levelColor: string | null;
+  isLoading: boolean;
+}
+
+interface StatusbarMap {
+  _timer: ReturnType<typeof setTimeout> | null | undefined;
+  _innerstatusElement: HTMLElement | null;
+  getData(): MapStatusData;
+  render(data: MapStatusData): string;
+  update(): void;
+}
+
+interface StatusbarPortal {
+  _lastSentData: PortalStatusData | null;
+  _mobileinfoElement: HTMLElement | null;
+  _timer: ReturnType<typeof setTimeout> | null | undefined;
+  getData(guid: string | null | undefined): PortalStatusData | null;
+  render(data: PortalStatusData | null): string;
+  update(selectedPortalData?: Pick<PortalSelectedData, 'selectedPortalGuid'>): void;
+}
+
+interface Statusbar {
+  renderTemplate(template: string, replacements: Record<string, unknown>): string;
+  show(): void;
+  hide(): void;
+  hasAppPortalApi(): boolean;
+  hasAppMapApi(): boolean;
+  mapTemplates: Record<string, string>;
+  portalTemplates: Record<string, string>;
+  init(this: Statusbar): void;
+  /** set by init: whether the page shows the selected portal (a smartphone, unless the app shows it) */
+  showHtmlPortalInfo: boolean;
+  /** set by init: whether the page shows the map status (unless the app shows it) */
+  showHtmlMapInfo: boolean;
+  map: StatusbarMap;
+  portal: StatusbarPortal;
+}
+
+declare global {
+  interface IITCNamespace {
+    statusbar: Statusbar;
+  }
+}
 
 /**
  * Status bar module for IITC that displays both map and portal status information.
@@ -18,7 +104,7 @@ const GAME_OCTANTS = ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'];
 // Fast lookup map for direction to index conversion (performance optimization)
 const DIRECTION_TO_INDEX = new Map(COMPASS_DIRECTIONS.map((dir, i) => [dir, i]));
 
-IITC.statusbar = {};
+IITC.statusbar = {} as Statusbar;
 
 /**
  * Renders a template string by replacing placeholders with actual values.
@@ -31,13 +117,14 @@ IITC.statusbar = {};
  * // Returns: "<span>Hello World</span>"
  * IITC.statusbar.renderTemplate("<span>{{ greeting }}</span>", { greeting: "Hello World" });
  */
-IITC.statusbar.renderTemplate = (template, replacements) => {
+IITC.statusbar.renderTemplate = (template: string, replacements: Record<string, unknown>) => {
   let result = template;
   for (const key in replacements) {
     if (Object.hasOwn(replacements, key)) {
       const value = replacements[key];
       const replacement = value !== undefined && value !== null ? value : '';
-      result = result.replace(`{{ ${key} }}`, replacement);
+      // as given: replace() takes the value to a string
+      result = result.replace(`{{ ${key} }}`, replacement as string);
     }
   }
   return result;
@@ -157,7 +244,7 @@ IITC.statusbar.init = function () {
 
   // Create HTML elements only if needed
   if (this.showHtmlPortalInfo) {
-    document.getElementById('updatestatus').insertAdjacentHTML('afterbegin', '<div id="mobileinfo" onclick="show(\'info\')"></div>');
+    document.getElementById('updatestatus')!.insertAdjacentHTML('afterbegin', '<div id="mobileinfo" onclick="show(\'info\')"></div>');
   }
 
   // Hide map status if using API for map
@@ -170,16 +257,16 @@ IITC.statusbar.init = function () {
 
   // The app shows all status information, so the statusbar only hosts plugin elements
   if (!this.showHtmlPortalInfo && !this.showHtmlMapInfo) {
-    document.getElementById('updatestatus').classList.add('ghost');
+    document.getElementById('updatestatus')!.classList.add('ghost');
   }
 
   // Set up portal selection hook - initial update with basic data
-  window.addHook('portalSelected', (data) => {
+  window.addHook('portalSelected', (data: PortalSelectedData) => {
     IITC.statusbar.portal.update(data);
   });
 
   // Add hook for portal detail loaded - update with full details when available
-  window.addHook('portalDetailLoaded', (data) => {
+  window.addHook('portalDetailLoaded', (data: PortalDetailLoadedData) => {
     if (data.success && data.guid === window.selectedPortal) {
       IITC.statusbar.portal.update({ selectedPortalGuid: data.guid });
     }
@@ -245,7 +332,7 @@ IITC.statusbar.map = {
    * @param {Object} data - Map status data from getData()
    * @returns {string} HTML string representing the current map status
    */
-  render(data) {
+  render(data: MapStatusData) {
     const templates = IITC.statusbar.mapTemplates;
     const renderTemplate = IITC.statusbar.renderTemplate;
 
@@ -255,7 +342,7 @@ IITC.statusbar.map = {
       portalLevelsContent = 'portals';
     } else {
       // Space is valuable on mobile
-      let prefix = !IITC.utils.isSmartphone() ? templates.linksPrefix : '';
+      const prefix = !IITC.utils.isSmartphone() ? templates.linksPrefix : '';
 
       let content = 'all links';
       if (data.portalLevels.minLinkLength > 0) {
@@ -377,7 +464,7 @@ IITC.statusbar.portal = {
    * @returns {Object|null} Structured portal data including team, level, health, resonators, and loading state,
    *                        or null if the portal is not found
    */
-  getData(guid) {
+  getData(guid: string | null | undefined) {
     if (!guid) {
       this._lastSentData = null;
       return null;
@@ -417,7 +504,7 @@ IITC.statusbar.portal = {
     const hasCompleteDetails = details && (isNeutral || (details.resonators && details.resonators.length > 0));
 
     // Build structured result data
-    const result = {
+    const result: PortalStatusData = {
       guid,
       team: data.team,
       level: data.level,
@@ -437,14 +524,15 @@ IITC.statusbar.portal = {
       // Process each resonator
       for (let i = 0; i < details.resonators.length; i++) {
         const reso = details.resonators[i];
-        if (!reso || parseInt(reso.energy) <= 0) continue;
+        // the server gives numbers, or strings of them; parseInt takes either
+        if (!reso || parseInt(reso.energy as string) <= 0) continue;
 
-        const level = parseInt(reso.level);
-        const energy = parseInt(reso.energy);
+        const level = parseInt(reso.level as string);
+        const energy = parseInt(reso.energy as string);
         const maxEnergy = window.RESO_NRG[level] || 0;
         const healthPct = maxEnergy > 0 ? (energy / maxEnergy) * 100 : 0;
 
-        let octant, direction, displayOrder;
+        let octant: number;
 
         if (details.resonators.length === 8) {
           // For full deployments (8 resonators), the array index is the octant
@@ -455,10 +543,10 @@ IITC.statusbar.portal = {
         }
 
         // Convert octant to compass direction
-        direction = GAME_OCTANTS[octant];
+        const direction = GAME_OCTANTS[octant];
 
         // Get display position from compass direction
-        displayOrder = DIRECTION_TO_INDEX.get(direction);
+        const displayOrder = DIRECTION_TO_INDEX.get(direction);
 
         // Update resonator at the correct position
         if (displayOrder !== undefined) {
@@ -486,7 +574,7 @@ IITC.statusbar.portal = {
    * @returns {string} HTML string representing the portal status including level badge, health,
    *                   title, and resonator visualization
    */
-  render(data) {
+  render(data: PortalStatusData | null) {
     const templates = IITC.statusbar.portalTemplates;
     const renderTemplate = IITC.statusbar.renderTemplate;
 
@@ -539,7 +627,7 @@ IITC.statusbar.portal = {
    * @fires app.setPortalStatus - When in app mode
    * @fires app.setPortalStatusJson - When in app mode, with the data as JSON (`null` when nothing is selected)
    */
-  update(selectedPortalData) {
+  update(selectedPortalData?: Pick<PortalSelectedData, 'selectedPortalGuid'>) {
     // Early exit if we don't need portal status (not in app and not smartphone)
     if (!IITC.statusbar.showHtmlPortalInfo && !IITC.statusbar.hasAppPortalApi()) {
       return;
