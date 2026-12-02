@@ -1,4 +1,38 @@
-/* global IITC, L -- eslint */
+// plugins see a plain constructor function, with its methods on the prototype, as before
+interface DebugTiles {
+  debugTileLayer: L.LayerGroup;
+  debugTileToRectangle: Record<string, L.Rectangle>;
+  debugTileClearTimes: Record<string, number>;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  reset(): void;
+  create(id: string, bounds: L.LatLngBoundsLiteral): void;
+  setColour(id: string, bordercol: string, fillcol: string): void;
+  setState(id: string, state: string): void;
+  startTimer(waitTime: number): void;
+  runClearPass(): void;
+}
+
+interface DebugTilesConstructor {
+  new (): DebugTiles;
+  prototype: DebugTiles;
+}
+
+/** The look of a debug tile in a state, and the seconds it stays; below 0, until replaced. */
+interface StateStyle {
+  color: string;
+  fill: string;
+  clearDelay: number;
+}
+
+declare global {
+  interface IITCMap {
+    DebugTiles: DebugTilesConstructor;
+  }
+  interface Window {
+    // legacy alias of IITC.map.DebugTiles
+    RenderDebugTiles: DebugTilesConstructor;
+  }
+}
 
 /**
  * Contains functions for rendering debug tiles on the map. These are used for debugging map data tiles.
@@ -6,14 +40,14 @@
  * @memberof IITC.map
  * @class DebugTiles
  */
-IITC.map.DebugTiles = function () {
+IITC.map.DebugTiles = function (this: DebugTiles) {
   this.debugTileLayer = new L.LayerGroup();
   window.layerChooser.addOverlay(this.debugTileLayer, 'DEBUG Data Tiles', { default: false });
 
   this.debugTileToRectangle = {};
   this.debugTileClearTimes = {};
   this.timer = undefined;
-};
+} as unknown as DebugTilesConstructor;
 
 // timings for the debug-tile fade/clear cycle (seconds)
 const CLEAR_CHECK_TIME = 0.1;
@@ -23,7 +57,7 @@ const FADE_TIME = 1.0;
 const TILE_BASE_STYLE = { color: '#666', weight: 1, opacity: 0.4, fillColor: '#666', fillOpacity: 0.1, interactive: false };
 
 // per-state colours and auto-clear delay (seconds); clearDelay < 0 means the tile stays until replaced
-const STATE_STYLES = {
+const STATE_STYLES: Record<string, StateStyle> = {
   ok: { color: '#0f0', fill: '#0f0', clearDelay: 2 },
   error: { color: '#f00', fill: '#f00', clearDelay: 30 },
   'cache-fresh': { color: '#0f0', fill: '#ff0', clearDelay: 2 },
@@ -37,7 +71,7 @@ const STATE_STYLES = {
 };
 
 // fallback style for an unknown state
-const DEFAULT_STATE_STYLE = { color: '#f0f', fill: '#f0f', clearDelay: -1 };
+const DEFAULT_STATE_STYLE: StateStyle = { color: '#f0f', fill: '#f0f', clearDelay: -1 };
 
 /**
  * Resets the debug tiles by clearing all layers, rectangles and clear times.
@@ -59,10 +93,9 @@ IITC.map.DebugTiles.prototype.reset = function () {
  * @param {L.LatLngBounds} bounds - The geographical bounds of the tile.
  */
 IITC.map.DebugTiles.prototype.create = function (id, bounds) {
-  bounds = new L.LatLngBounds(bounds);
-  bounds = bounds.pad(-0.02);
+  const box = new L.LatLngBounds(bounds).pad(-0.02);
 
-  const l = new L.Rectangle(bounds, TILE_BASE_STYLE);
+  const l = new L.Rectangle(box, TILE_BASE_STYLE);
   this.debugTileToRectangle[id] = l;
   this.debugTileLayer.addLayer(l);
   if (window.map.hasLayer(this.debugTileLayer)) {

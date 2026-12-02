@@ -1,4 +1,53 @@
-/* global IITC, log -- eslint */
+/** The parameters of the data tiles of a zoom level (see IITC.map.tiles.getMapZoomParameters). */
+export interface TileParams {
+  /** the lowest level of the portals in the tiles; deprecated */
+  level: number;
+  tilesPerEdge: number;
+  minLinkLength: number;
+  hasPortals: boolean;
+  zoom: number;
+}
+
+/** The tables of the stock site the tile parameters come from, by zoom level. */
+interface StockTileParams {
+  ZOOM_TO_LINK_LENGTH: number[];
+  /** deprecated */
+  ZOOM_TO_LEVEL: number[];
+  TILES_PER_EDGE: number[];
+}
+
+interface Tiles {
+  params: StockTileParams;
+  tileParamsWarningTemplate: string;
+  setupParams(): void;
+  getMapZoomParameters(zoom: number): TileParams;
+  getDataZoomParameters(zoom?: number): TileParams;
+  getDataZoomForMapZoom(zoom: number): number;
+  lngToTile(lng: number, params: Pick<TileParams, 'tilesPerEdge'>): number;
+  latToTile(lat: number, params: Pick<TileParams, 'tilesPerEdge'>): number;
+  tileToLng(x: number, params: Pick<TileParams, 'tilesPerEdge'>): number;
+  tileToLat(y: number, params: Pick<TileParams, 'tilesPerEdge'>): number;
+  pointToTileId(params: Pick<TileParams, 'tilesPerEdge' | 'zoom' | 'level'>, x: number, y: number): string;
+}
+
+declare global {
+  interface IITCMap {
+    tiles: Tiles;
+  }
+  interface Window {
+    // legacy aliases of IITC.map.tiles
+    setupDataTileParams: Tiles['setupParams'];
+    TILE_PARAMS: Tiles['params'];
+    getMapZoomTileParameters: Tiles['getMapZoomParameters'];
+    getDataZoomTileParameters: Tiles['getDataZoomParameters'];
+    getDataZoomForMapZoom: Tiles['getDataZoomForMapZoom'];
+    lngToTile: Tiles['lngToTile'];
+    latToTile: Tiles['latToTile'];
+    tileToLng: Tiles['tileToLng'];
+    tileToLat: Tiles['tileToLat'];
+    pointToTileId: Tiles['pointToTileId'];
+  }
+}
 
 /**
  * Contains functions for calculating map data request parameters and converting between lat/lng and map tiles.
@@ -12,9 +61,9 @@
  * @memberof IITC.map
  * @namespace tiles
  */
-IITC.map.tiles = {};
+IITC.map.tiles = {} as Tiles;
 
-IITC.map.tiles.params = {};
+IITC.map.tiles.params = {} as StockTileParams;
 
 // default values - used to fall back to if we can't detect those used in stock intel
 const DEFAULT_ZOOM_TO_TILES_PER_EDGE = [1, 1, 1, 40, 40, 80, 80, 320, 1000, 2000, 2000, 4000, 8000, 16000, 16000, 32000];
@@ -42,7 +91,7 @@ IITC.map.tiles.tileParamsWarningTemplate =
  * @memberof IITC.map.tiles
  */
 IITC.map.tiles.setupParams = function () {
-  IITC.map.tiles.params = {};
+  IITC.map.tiles.params = {} as StockTileParams;
 
   // not in stock to detect - we'll have to assume the above values...
   IITC.map.tiles.params.ZOOM_TO_LINK_LENGTH = DEFAULT_ZOOM_TO_LINK_LENGTH;
@@ -82,7 +131,7 @@ IITC.map.tiles.setupParams = function () {
  * @param {number} zoom - The map zoom level.
  * @returns {Object} An object containing tile parameters for the given zoom level.
  */
-IITC.map.tiles.getMapZoomParameters = function (zoom) {
+IITC.map.tiles.getMapZoomParameters = function (zoom: number) {
   const maxTilesPerEdge = IITC.map.tiles.params.TILES_PER_EDGE[IITC.map.tiles.params.TILES_PER_EDGE.length - 1];
 
   return {
@@ -94,9 +143,10 @@ IITC.map.tiles.getMapZoomParameters = function (zoom) {
   };
 };
 
-IITC.map.tiles.getDataZoomParameters = function (zoom) {
+IITC.map.tiles.getDataZoomParameters = function (zoom?: number) {
+  // an explicit undefined stays undefined, as before
   zoom = arguments.length ? zoom : window.map.getZoom();
-  const dataZoom = IITC.map.tiles.getDataZoomForMapZoom(zoom);
+  const dataZoom = IITC.map.tiles.getDataZoomForMapZoom(zoom as number);
   return IITC.map.tiles.getMapZoomParameters(dataZoom);
 };
 
@@ -108,7 +158,7 @@ IITC.map.tiles.getDataZoomParameters = function (zoom) {
  * @param {number} zoom - The current map zoom level.
  * @returns {number} The adjusted zoom level for data requests.
  */
-IITC.map.tiles.getDataZoomForMapZoom = function (zoom) {
+IITC.map.tiles.getDataZoomForMapZoom = function (zoom: number) {
   // we can fetch data at a zoom level different to the map zoom.
 
   // NOTE: the specifics of this are tightly coupled with the above ZOOM_TO_LEVEL and TILES_PER_EDGE arrays
@@ -131,7 +181,7 @@ IITC.map.tiles.getDataZoomForMapZoom = function (zoom) {
     if (
       newTileParams.tilesPerEdge !== origTileParams.tilesPerEdge ||
       newTileParams.hasPortals !== origTileParams.hasPortals ||
-      newTileParams.level * newTileParams.hasPortals !== origTileParams.level * origTileParams.hasPortals // multiply by 'hasPortals' bool - so comparison does not matter when no portals available
+      newTileParams.level * +newTileParams.hasPortals !== origTileParams.level * +origTileParams.hasPortals // multiply by 'hasPortals' bool - so comparison does not matter when no portals available
     ) {
       // switching to zoom-1 would result in a different detail level - so we abort changing things
       break;
@@ -145,24 +195,24 @@ IITC.map.tiles.getDataZoomForMapZoom = function (zoom) {
   return zoom;
 };
 
-IITC.map.tiles.lngToTile = function (lng, params) {
+IITC.map.tiles.lngToTile = function (lng: number, params: Pick<TileParams, 'tilesPerEdge'>) {
   return Math.floor(((lng + 180) / 360) * params.tilesPerEdge);
 };
 
-IITC.map.tiles.latToTile = function (lat, params) {
+IITC.map.tiles.latToTile = function (lat: number, params: Pick<TileParams, 'tilesPerEdge'>) {
   return Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * params.tilesPerEdge);
 };
 
-IITC.map.tiles.tileToLng = function (x, params) {
+IITC.map.tiles.tileToLng = function (x: number, params: Pick<TileParams, 'tilesPerEdge'>) {
   return (x / params.tilesPerEdge) * 360 - 180;
 };
 
-IITC.map.tiles.tileToLat = function (y, params) {
+IITC.map.tiles.tileToLat = function (y: number, params: Pick<TileParams, 'tilesPerEdge'>) {
   const n = Math.PI - (2 * Math.PI * y) / params.tilesPerEdge;
   return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 };
 
-IITC.map.tiles.pointToTileId = function (params, x, y) {
+IITC.map.tiles.pointToTileId = function (params: Pick<TileParams, 'tilesPerEdge' | 'zoom' | 'level'>, x: number, y: number) {
   // wrap x around the world, whichever copy it came from
   x = ((x % params.tilesPerEdge) + params.tilesPerEdge) % params.tilesPerEdge;
 
