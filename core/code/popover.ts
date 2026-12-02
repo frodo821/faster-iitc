@@ -1,5 +1,3 @@
-/* global IITC */
-
 /**
  * Popovers with the details of interface elements, in place of the tooltips of the browser
  *
@@ -46,19 +44,72 @@ const MARGIN = 4;
  * @property {boolean} [disabled] - No popover for the element and for the elements inside it
  */
 
+/** Content of a popover: given, or made each time it opens, with the element as `this` and argument. */
+export type PopoverContent = string | ((this: Element, element: Element) => string | undefined);
+
+/** Options of a popover bound to an element; see IITC.popover.Options above. */
+export interface PopoverOptions {
+  text?: PopoverContent;
+  html?: PopoverContent;
+  className?: string;
+  disabled?: boolean;
+}
+
+/** Options of the jQuery UI tooltip that plugins still give `$.fn.tooltip`; the others are ignored. */
+export interface TooltipOptions {
+  content?: string | ((this: Element, callback: (html: string) => void) => string | undefined);
+  tooltipClass?: string;
+  disabled?: boolean;
+}
+
+declare global {
+  interface IITCPopover {
+    setup(): void;
+    bind(element: Element, options: PopoverOptions): void;
+    unbind(element: Element): void;
+    close(element?: Element): void;
+  }
+
+  interface IITCNamespace {
+    popover: IITCPopover;
+  }
+
+  interface Window {
+    /** @deprecated use IITC.popover.setup */
+    setupTooltips: IITCPopover['setup'];
+  }
+
+  interface JQuery {
+    /** @deprecated use IITC.popover */
+    tooltip(arg?: TooltipOptions | string): this;
+  }
+}
+
+/** The armed element and what was taken from it. */
+interface Armed {
+  trigger: Element;
+  kind: 'hover' | 'touch' | 'focus';
+  shown: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  text: string | null;
+  html: string | null;
+  observer: MutationObserver | null;
+  ancestors: Map<Element, string | null>;
+}
+
 // element -> options given to IITC.popover.bind
-const bindings = new WeakMap();
+const bindings = new WeakMap<Element, PopoverOptions>();
 
 let installed = false;
-let popoverElement = null;
+let popoverElement: HTMLElement | null = null;
 let closedAt = -Infinity;
 
 // The armed element: `kind` is what keeps it ('hover', 'touch' or 'focus'), `text` and `ancestors` are the titles
 // taken away, `html` is content handed later by a jQuery tooltip content function
-let state = null;
+let state: Armed | null = null;
 
-const isDisabled = (element) => {
-  for (let node = element; node; node = node.parentElement) {
+const isDisabled = (element: Element) => {
+  for (let node: Element | null = element; node; node = node.parentElement) {
     if (bindings.get(node)?.disabled) return true;
   }
   return false;
@@ -66,8 +117,8 @@ const isDisabled = (element) => {
 
 // Finds the element a popover belongs to, going up from the element under the pointer; the nearest element with
 // a title decides, as in the browser, and an empty title means no popover
-const findTrigger = (target) => {
-  for (let node = target; node; node = node.parentElement) {
+const findTrigger = (target: Element | null) => {
+  for (let node: Element | null = target; node; node = node.parentElement) {
     if (state && node === state.trigger) return node;
     const options = bindings.get(node);
     if (!options?.html && !options?.text && !options?.disabled && !node.hasAttribute('data-popover')) {
@@ -80,17 +131,17 @@ const findTrigger = (target) => {
   return null;
 };
 
-const read = (value, trigger) => (typeof value === 'function' ? value.call(trigger, trigger) : value);
+const read = (value: PopoverContent | undefined, trigger: Element) => (typeof value === 'function' ? value.call(trigger, trigger) : value);
 
 // Tabs make a table, any other title is HTML, which plugins rely on
-const titleToHtml = (text) => (text.includes('\t') ? IITC.utils.textToTable(text) : text.replace(/\n/g, '<br>'));
+const titleToHtml = (text: string) => (text.includes('\t') ? IITC.utils.textToTable(text) : text.replace(/\n/g, '<br>'));
 
-const restoreTitle = (element, text) => {
+const restoreTitle = (element: Element, text: string | null) => {
   if (text !== null && !element.hasAttribute('title')) element.setAttribute('title', text);
 };
 
 // Adds the popover to the elements that describe the trigger, or takes it away, keeping the others
-const setDescribedBy = (trigger, on) => {
+const setDescribedBy = (trigger: Element, on: boolean) => {
   const ids = (trigger.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== POPOVER_ID);
   if (on) ids.push(POPOVER_ID);
   if (ids.length) trigger.setAttribute('aria-describedby', ids.join(' '));
@@ -98,7 +149,7 @@ const setDescribedBy = (trigger, on) => {
 };
 
 // Takes up a title written while the element is armed, as a plugin does after a request
-const takeTitle = (armed) => {
+const takeTitle = (armed: Armed) => {
   const { trigger } = armed;
   if (!trigger.hasAttribute('title')) return;
   armed.text = trigger.getAttribute('title');
@@ -107,14 +158,14 @@ const takeTitle = (armed) => {
 };
 
 // Starts the state for an element and takes its title away; returns null when there is nothing to show
-const create = (trigger) => {
+const create = (trigger: Element) => {
   const options = bindings.get(trigger);
   const text = trigger.getAttribute('title');
   // an element bound without content, or one whose title is blank
   if (!text && !options?.html && !options?.text && !trigger.getAttribute('data-popover')) return null;
 
   trigger.removeAttribute('title');
-  const next = { trigger, kind: 'hover', shown: false, timer: null, text, html: null, observer: null, ancestors: new Map() };
+  const next: Armed = { trigger, kind: 'hover', shown: false, timer: null, text, html: null, observer: null, ancestors: new Map() };
   next.observer = new MutationObserver(() => {
     if (state !== next) return;
     // an element taken off the page, as a marker cleared from the map, leaves no pointerout behind
@@ -136,7 +187,7 @@ const create = (trigger) => {
 };
 
 // Made again when something removed it from the page, as plugins clearing `.ui-tooltip` do
-const getElement = () => {
+const getElement = (): HTMLElement => {
   if (popoverElement?.isConnected) return popoverElement;
 
   popoverElement = document.createElement('div');
@@ -144,14 +195,14 @@ const getElement = () => {
   popoverElement.setAttribute('role', 'tooltip');
   popoverElement.hidden = true;
   // the top layer keeps it above dialogs; `manual`, as closing is done here
-  if (popoverElement.showPopover) popoverElement.setAttribute('popover', 'manual');
+  if ((popoverElement as Partial<HTMLElement>).showPopover) popoverElement.setAttribute('popover', 'manual');
   document.body.append(popoverElement);
   return popoverElement;
 };
 
 // Under the element, or above it when there is no room, and inside the window
-const place = (trigger) => {
-  const element = popoverElement;
+const place = (trigger: Element) => {
+  const element = popoverElement!;
   // measured at 0,0 to get its natural width
   element.style.left = '0px';
   element.style.top = '0px';
@@ -166,7 +217,7 @@ const place = (trigger) => {
   element.style.top = `${Math.max(MARGIN, top)}px`;
 };
 
-const render = (armed) => {
+const render = (armed: Armed) => {
   const { trigger } = armed;
   const options = bindings.get(trigger);
 
@@ -197,7 +248,8 @@ const render = (armed) => {
 // Closes the popover; the element stays armed, so the browser shows no title of its own while the pointer is there
 const hide = () => {
   if (!state) return;
-  clearTimeout(state.timer);
+  // clearTimeout takes null as well
+  clearTimeout(state.timer!);
   state.timer = null;
   if (!state.shown) return;
 
@@ -205,8 +257,8 @@ const hide = () => {
   setDescribedBy(state.trigger, false);
   closedAt = Date.now();
   // a removed popover is closed already
-  if (popoverElement.isConnected) popoverElement.hidePopover?.();
-  popoverElement.hidden = true;
+  if (popoverElement!.isConnected) popoverElement!.hidePopover?.();
+  popoverElement!.hidden = true;
 };
 
 // Closes the popover and gives the titles back
@@ -220,8 +272,8 @@ const dispose = () => {
   armed.ancestors.forEach((text, element) => restoreTitle(element, text));
 };
 
-const schedule = (armed, delay) => {
-  clearTimeout(armed.timer);
+const schedule = (armed: Armed, delay: number) => {
+  clearTimeout(armed.timer!);
   armed.timer = setTimeout(() => {
     armed.timer = null;
     if (state !== armed) return;
@@ -233,18 +285,18 @@ const schedule = (armed, delay) => {
 const hoverDelay = () => (Date.now() - closedAt < CHAIN ? 0 : DELAY);
 
 // Opens the popover of an element after the delay, as the pointer resting on it does
-const showSoon = (element) => {
+const showSoon = (element: Element) => {
   if (state?.trigger === element) {
     takeTitle(state);
   } else {
     dispose();
     if (!create(element)) return;
   }
-  if (!state.shown && !state.timer) schedule(state, hoverDelay());
+  if (!state!.shown && !state!.timer) schedule(state!, hoverDelay());
 };
 
 // Shows content that a jQuery tooltip content function hands to its callback
-const answer = (element, html) => {
+const answer = (element: Element, html: string) => {
   const armed = state;
   if (armed?.trigger !== element) return;
   armed.html = html;
@@ -252,8 +304,8 @@ const answer = (element, html) => {
   queueMicrotask(() => state === armed && render(armed));
 };
 
-const onPointerOver = (event) => {
-  const trigger = findTrigger(event.target);
+const onPointerOver = (event: PointerEvent) => {
+  const trigger = findTrigger(event.target as Element | null);
   if (state && state.trigger === trigger) return;
   // a finger lifts right after the tap, and focus has its own end: neither is a pointer that left the element
   if (!trigger && (state?.kind === 'touch' || state?.kind === 'focus')) return;
@@ -267,15 +319,15 @@ const onPointerOver = (event) => {
   schedule(armed, hoverDelay());
 };
 
-const onPointerOut = (event) => {
-  if (state?.kind !== 'hover' || state.trigger.contains(event.relatedTarget)) return;
+const onPointerOut = (event: PointerEvent) => {
+  if (state?.kind !== 'hover' || state.trigger.contains(event.relatedTarget as Node | null)) return;
   dispose();
 };
 
-const onPointerDown = (event) => {
-  if (!state || popoverElement?.contains(event.target)) return;
+const onPointerDown = (event: PointerEvent) => {
+  if (!state || popoverElement?.contains(event.target as Node | null)) return;
 
-  if (state.trigger.contains(event.target)) {
+  if (state.trigger.contains(event.target as Node | null)) {
     // the press of a mouse quiets the popover; the tap of a finger that opens it comes with this press
     if (state.kind !== 'touch') hide();
     return;
@@ -283,18 +335,18 @@ const onPointerDown = (event) => {
   dispose();
 };
 
-const onKeyDown = (event) => {
+const onKeyDown = (event: KeyboardEvent) => {
   if (event.key === 'Escape') hide();
 };
 
-const onFocusIn = (event) => {
+const onFocusIn = (event: FocusEvent) => {
   try {
-    if (!event.target.matches(':focus-visible')) return;
+    if (!(event.target as Element).matches(':focus-visible')) return;
   } catch {
     // Chrome 85 has no :focus-visible
   }
 
-  const trigger = findTrigger(event.target);
+  const trigger = findTrigger(event.target as Element | null);
   if (!trigger || state?.trigger === trigger) return;
   dispose();
   const armed = create(trigger);
@@ -303,13 +355,13 @@ const onFocusIn = (event) => {
   schedule(armed, DELAY);
 };
 
-const onFocusOut = (event) => {
-  if (state?.kind === 'focus' && !state.trigger.contains(event.relatedTarget)) dispose();
+const onFocusOut = (event: FocusEvent) => {
+  if (state?.kind === 'focus' && !state.trigger.contains(event.relatedTarget as Node | null)) dispose();
 };
 
 // Only a scroll of what holds the element closes it, not a chat that scrolls
-const onScroll = (event) => {
-  if (state && event.target.contains?.(state.trigger)) hide();
+const onScroll = (event: Event) => {
+  if (state && (event.target as Partial<Node>).contains?.(state.trigger)) hide();
 };
 
 /**
@@ -330,7 +382,7 @@ const setup = () => {
   document.addEventListener('focusin', onFocusIn, options);
   document.addEventListener('focusout', onFocusOut, options);
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-  document.defaultView.addEventListener('resize', hide);
+  document.defaultView!.addEventListener('resize', hide);
 };
 
 /**
@@ -341,7 +393,7 @@ const setup = () => {
  * @param {Element} element - Element the popover belongs to
  * @param {IITC.popover.Options} options - Content and the rest; merged into what was bound before
  */
-const bind = (element, options) => {
+const bind = (element: Element, options: PopoverOptions) => {
   bindings.set(element, { ...bindings.get(element), ...options });
 };
 
@@ -351,7 +403,7 @@ const bind = (element, options) => {
  * @memberof IITC.popover
  * @param {Element} element - Element given to `bind`
  */
-const unbind = (element) => {
+const unbind = (element: Element) => {
   close(element);
   bindings.delete(element);
 };
@@ -362,7 +414,7 @@ const unbind = (element) => {
  * @memberof IITC.popover
  * @param {Element} [element] - Close only if the popover belongs to this element
  */
-const close = (element) => {
+const close = (element?: Element) => {
   if (!state || (element && state.trigger !== element)) return;
   hide();
 };
@@ -381,7 +433,7 @@ IITC.registerLegacyAliases(IITC.popover, { setupTooltips: 'setup' });
  * @param {Object|string} [arg] - Options, or the name of a method
  * @returns {jQuery} The same jQuery collection
  */
-$.fn.tooltip = function (arg) {
+$.fn.tooltip = function (this: JQuery, arg?: TooltipOptions | string) {
   return this.each((index, element) => {
     if (typeof arg === 'string') {
       // after the delay, as plugins call it from their own mouseenter
@@ -393,7 +445,7 @@ $.fn.tooltip = function (arg) {
       return;
     }
     const { content, tooltipClass, disabled } = arg ?? {};
-    const options = {};
+    const options: PopoverOptions = {};
     if (typeof content === 'function') options.html = (target) => content.call(target, (html) => answer(target, html));
     else if (content !== undefined) options.html = content;
     if (tooltipClass !== undefined) options.className = tooltipClass;
