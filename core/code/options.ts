@@ -1,5 +1,3 @@
-/* global IITC, log -- eslint */
-
 /**
  * Options API
  *
@@ -117,11 +115,162 @@
  *   the button shows it in its tooltip
  */
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- option values, defaults and the items of a repeat come from plugins */
+
+/** An item of a `repeat`, as its `over` lists it. */
+export interface RepeatItem {
+  id: string;
+  title?: string;
+  [key: string]: any;
+}
+
+/** A display property: a value, or a function of the repeated item giving it. */
+export type Dynamic<T> = T | ((item?: RepeatItem) => T);
+
+/** A choice of a `select`: a value, or a value with a label. */
+export type SelectChoice = any;
+
+export interface OptionsListItem {
+  title: string;
+  sub?: string;
+  badge?: string;
+  tooltip?: string;
+  state?: 'muted' | 'error';
+  items?: OptionsListItem[];
+  collapsed?: boolean;
+}
+
+/** A block of an options page; see the table above for the properties each type reads. */
+export interface OptionBlock {
+  type: string;
+  title?: Dynamic<string>;
+  button?: Dynamic<string>;
+  icon?: Dynamic<string>;
+  description?: Dynamic<string>;
+  visible?: Dynamic<boolean>;
+  enabled?: Dynamic<boolean>;
+  key?: string;
+  default?: any;
+  value?: any;
+  min?: number;
+  max?: number;
+  step?: number;
+  choices?: SelectChoice[] | (() => SelectChoice[]);
+  alpha?: boolean;
+  validate?: (value: any) => unknown;
+  onChange?: (value: any, oldValue: any, source: string) => void;
+  sync?: boolean;
+  action?: (item?: RepeatItem) => unknown;
+  selected?: Dynamic<boolean>;
+  data?: (item?: RepeatItem) => string;
+  filename?: string;
+  dataType?: string;
+  onData?: (text: string, filename: string | undefined, item?: RepeatItem) => unknown;
+  accept?: string;
+  onFiles?: (files: { name: string; text: string }[], item?: RepeatItem) => unknown;
+  text?: Dynamic<string>;
+  url?: Dynamic<string>;
+  level?: Dynamic<'info' | 'warning' | 'error'>;
+  items?: Dynamic<OptionsListItem[]>;
+  over?: () => RepeatItem[];
+  blocks?: OptionBlock[];
+}
+
+export interface OptionsPage {
+  title?: string;
+  namespace?: string;
+  blocks: OptionBlock[];
+  shortcut?: boolean | Record<string, any> | (() => boolean | Record<string, any>);
+  accesskey?: string;
+}
+
+/** A page as registered: its namespace worked out. */
+export interface RegisteredPage extends OptionsPage {
+  namespace: string;
+}
+
+export interface OptionsSection {
+  title?: string;
+  namespace?: string;
+  blocks: OptionBlock[];
+}
+
+/** A section as added to a page: its title and namespace worked out. */
+export interface RegisteredSection extends OptionsSection {
+  title: string;
+  namespace: string;
+}
+
+/** A field block found on a page, before it is told who declared it. */
+interface CollectedOption extends OptionBlock {
+  fullKey: string;
+  /** Whether the option holds a map of item id to value, being inside a `repeat`. */
+  map: boolean;
+  repeat?: OptionBlock;
+}
+
+/** A declared option: its block, with its full key and who declared it. */
+export interface OptionDefinition extends CollectedOption {
+  pageId: string;
+  extensionId: string | undefined;
+}
+
+/** `optionChanged` hook data. */
+export interface OptionChangedEvent {
+  key: string;
+  value: any;
+  oldValue: any;
+  source: string;
+}
+
+/** `optionsPageRegistered` hook data. */
+export interface OptionsPageRegisteredEvent {
+  pageId: string;
+  extensionId?: string;
+  keys: string[];
+}
+
+export interface OptionsSourceOpts {
+  source?: string;
+}
+
+export interface ImportResult {
+  applied: string[];
+  rejected: string[];
+  skipped: string[];
+}
+
+declare global {
+  /** `IITC.options`: the declarative options pages of IITC and plugins. */
+  interface IITCOptions {
+    register(pageId: string, page: OptionsPage): boolean;
+    extend(pageId: string, extensionId: string, section: OptionsSection): boolean;
+    get(key: string, fallback?: any): any;
+    set(key: string, value: any, opts?: OptionsSourceOpts | null): boolean;
+    reset(key: string, opts?: OptionsSourceOpts | null): boolean;
+    exportValues(opts?: { sync?: boolean } | null): Record<string, any>;
+    importValues(values: Record<string, any>, opts?: OptionsSourceOpts | null): ImportResult;
+    check(key: string, value: any): true | string;
+    _syncs(key: string): boolean;
+    _storedState(key: string): 'missing' | 'valid' | 'invalid';
+    _pages: Record<string, RegisteredPage>;
+    _definitions: Record<string, OptionDefinition>;
+    _extensions: Record<string, Record<string, RegisteredSection>>;
+    _sections(pageId: string): (RegisteredSection & { id: string })[];
+    _entryDefault(key: string, item?: RepeatItem): any;
+    _entries(key: string): any;
+    _choices(key: string): { value: any; label: any }[];
+  }
+  interface IITCNamespace {
+    options: IITCOptions;
+  }
+}
+
 const FIELD_TYPES = ['boolean', 'number', 'string', 'select', 'color'];
 
 const BLOCK_TYPES = [...FIELD_TYPES, 'action', 'choice', 'export', 'import', 'heading', 'text', 'link', 'list', 'notice', 'repeat'];
 
-const TYPE_DEFAULTS = {
+const TYPE_DEFAULTS: Record<string, unknown> = {
   boolean: false,
   number: 0,
   string: '',
@@ -131,27 +280,27 @@ const TYPE_DEFAULTS = {
 const STORAGE_PREFIX = 'iitc-option:';
 
 // lookups take keys from plugins and imported files, so names like `constructor` must not hit Object.prototype
-const pages = Object.create(null);
-const definitions = Object.create(null);
+const pages: Record<string, RegisteredPage> = Object.create(null);
+const definitions: Record<string, OptionDefinition> = Object.create(null);
 // sections plugins add to the pages of others, by page id and extension id; kept apart from the pages,
 // so a page registered again keeps them
-const extensions = Object.create(null);
+const extensions: Record<string, Record<string, RegisteredSection>> = Object.create(null);
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isPlainObject = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // the choices of a `select` as `{value, label}`
-const choicesOf = (def) => {
+const choicesOf = (def: OptionBlock): { value: any; label: any }[] => {
   const choices = typeof def.choices === 'function' ? def.choices() : def.choices;
-  return (choices ?? []).map((choice) => (isPlainObject(choice) ? choice : { value: choice, label: choice }));
+  return (choices ?? []).map((choice: SelectChoice) => (isPlainObject(choice) ? (choice as { value: any; label: any }) : { value: choice, label: choice }));
 };
 
-const choiceValues = (def) => choicesOf(def).map((choice) => choice.value);
+const choiceValues = (def: OptionBlock) => choicesOf(def).map((choice) => choice.value);
 
 // the default of one value: of the option, or of the entry of a `repeat` map for an item, which a
 // function of the item may give
-const entryDefault = (def, item) => {
+const entryDefault = (def: CollectedOption, item?: RepeatItem): any => {
   if (typeof def.default === 'function') {
     try {
       return def.default(item);
@@ -168,13 +317,13 @@ const entryDefault = (def, item) => {
   }
 };
 
-const defaultOf = (def) => (def.map ? {} : entryDefault(def));
+const defaultOf = (def: CollectedOption) => (def.map ? {} : entryDefault(def));
 
 // a map of a `repeat` with the default entry of each item of `over` that has none stored
-const withItemDefaults = (def, map) => {
-  let items;
+const withItemDefaults = (def: CollectedOption, map: Record<string, any>) => {
+  let items: RepeatItem[];
   try {
-    items = def.repeat.over?.() ?? [];
+    items = def.repeat?.over?.() ?? [];
   } catch (e) {
     log.warn(`options: items of the repeat of "${def.fullKey}" failed: ${e}`);
     return map;
@@ -188,11 +337,11 @@ const withItemDefaults = (def, map) => {
 
 // a map of a `repeat` without the entries equal to the default of their item; with a default function,
 // entries of ids `over` does not list stay, as do all entries while `over` fails
-const withoutItemDefaults = (def, map) => {
-  let items;
+const withoutItemDefaults = (def: CollectedOption, map: Record<string, any>) => {
+  let items: Map<string, RepeatItem> | undefined;
   if (typeof def.default === 'function') {
     try {
-      items = new Map((def.repeat.over?.() ?? []).map((item) => [item.id, item]));
+      items = new Map((def.repeat?.over?.() ?? []).map((item) => [item.id, item]));
     } catch (e) {
       log.warn(`options: items of the repeat of "${def.fullKey}" failed: ${e}`);
       return map;
@@ -209,7 +358,7 @@ const withoutItemDefaults = (def, map) => {
  * @private
  * @returns {true|string} True, or the reason the value is not allowed
  */
-const validateValue = (def, value) => {
+const validateValue = (def: CollectedOption, value: any): true | string => {
   switch (def.type) {
     case 'boolean':
       if (typeof value !== 'boolean') return 'not a boolean';
@@ -248,7 +397,7 @@ const validateValue = (def, value) => {
 };
 
 // like validateValue; a throwing validate counts as an invalid value
-const validateEntry = (def, value) => {
+const validateEntry = (def: CollectedOption, value: unknown) => {
   try {
     return validateValue(def, value);
   } catch (e) {
@@ -257,7 +406,7 @@ const validateEntry = (def, value) => {
 };
 
 // like validateEntry, entry by entry for `repeat` maps
-const validate = (def, value) => {
+const validate = (def: CollectedOption, value: unknown) => {
   if (!def.map) return validateEntry(def, value);
   if (!isPlainObject(value)) return 'not a map';
   for (const [id, entry] of Object.entries(value)) {
@@ -269,7 +418,7 @@ const validate = (def, value) => {
 
 // parsed stored value, read anew on every call so callers may change it; undefined when missing or
 // unreadable; no defaults or validation
-const readStored = (key, quiet = false) => {
+const readStored = (key: string, quiet = false): any => {
   const storageKey = STORAGE_PREFIX + key;
   const stored = localStorage.getItem(storageKey);
   if (stored === null) return undefined;
@@ -283,7 +432,7 @@ const readStored = (key, quiet = false) => {
 };
 
 // the string a value is kept as in localStorage; throws when it cannot be serialized
-const encodeStored = (value) => {
+const encodeStored = (value: unknown) => {
   const stored = JSON.stringify(value);
   if (stored === undefined) throw new TypeError('the value cannot be serialized');
   return stored;
@@ -291,7 +440,7 @@ const encodeStored = (value) => {
 
 // the default of a declared option in its stored form, undefined when it cannot be stored (a select
 // whose choices are not loaded yet)
-const storedDefault = (key) => {
+const storedDefault = (key: string) => {
   try {
     return encodeStored(defaultOf(definitions[key]));
   } catch {
@@ -300,7 +449,7 @@ const storedDefault = (key) => {
 };
 
 // stores an encoded value; false when localStorage refuses it
-const writeStored = (storageKey, stored) => {
+const writeStored = (storageKey: string, stored: string) => {
   try {
     localStorage.setItem(storageKey, stored);
   } catch (e) {
@@ -311,7 +460,7 @@ const writeStored = (storageKey, stored) => {
 };
 
 // runs the optionChanged hook, then the block's onChange
-const notifyChange = (key, value, oldValue, source) => {
+const notifyChange = (key: string, value: unknown, oldValue: unknown, source: string) => {
   window.runHooks('optionChanged', { key, value, oldValue, source });
   const onChange = definitions[key]?.onChange;
   if (!onChange) return;
@@ -334,8 +483,8 @@ const notifyChange = (key, value, oldValue, source) => {
  * @param {IITC.options.OptionBlock} [repeat] - The `repeat` block the blocks are repeated in, so their options hold maps
  * @returns {Array<Object>} Option definitions
  */
-const collectDefinitions = (namespace, blocks, repeat = undefined) => {
-  const result = [];
+const collectDefinitions = (namespace: string, blocks: OptionBlock[] | undefined, repeat: OptionBlock | undefined = undefined): CollectedOption[] => {
+  const result: CollectedOption[] = [];
   for (const block of blocks ?? []) {
     if (!BLOCK_TYPES.includes(block?.type)) {
       log.warn(`options: unknown block type "${block?.type}" in "${namespace}"`);
@@ -365,7 +514,7 @@ const collectDefinitions = (namespace, blocks, repeat = undefined) => {
 };
 
 // who declared an option, for warnings
-const declarer = (def) => (def.extensionId === undefined ? `page "${def.pageId}"` : `extension "${def.extensionId}" of page "${def.pageId}"`);
+const declarer = (def: OptionDefinition) => (def.extensionId === undefined ? `page "${def.pageId}"` : `extension "${def.extensionId}" of page "${def.pageId}"`);
 
 /**
  * Declares the options of a page or of an extension of it in place of the ones that declaration made
@@ -380,11 +529,11 @@ const declarer = (def) => (def.extensionId === undefined ? `page "${def.pageId}"
  * @param {Array<IITC.options.OptionBlock>} blocks - Blocks holding the options
  * @returns {string[]} The keys declared
  */
-const declare = (pageId, extensionId, namespace, blocks) => {
+const declare = (pageId: string, extensionId: string | undefined, namespace: string, blocks: OptionBlock[]) => {
   for (const key of Object.keys(definitions)) {
     if (definitions[key].pageId === pageId && definitions[key].extensionId === extensionId) delete definitions[key];
   }
-  const keys = [];
+  const keys: string[] = [];
   for (const def of collectDefinitions(namespace, blocks)) {
     const existing = definitions[def.fullKey];
     if (existing) {
@@ -450,7 +599,7 @@ const declare = (pageId, extensionId, namespace, blocks) => {
  * // a map of item id to value, with the default of every item that has nothing stored
  * IITC.options.get('my-plugin.color'); // { ENL: '#03dc03', RES: '#0088ff' }
  */
-const register = (pageId, page) => {
+const register = (pageId: string, page: OptionsPage) => {
   if (typeof pageId !== 'string' || !pageId) {
     log.warn('options: page id is missing');
     return false;
@@ -516,7 +665,7 @@ const register = (pageId, page) => {
  * });
  * const tileUrl = () => `https://tiles.example.com/{z}/{x}/{y}.png?key=${IITC.options.get('api-keys.example-maps').trim() || SHARED_KEY}`;
  */
-const extend = (pageId, extensionId, section) => {
+const extend = (pageId: string, extensionId: string, section: OptionsSection) => {
   if (typeof pageId !== 'string' || !pageId) {
     log.warn('options: page id is missing');
     return false;
@@ -540,7 +689,7 @@ const extend = (pageId, extensionId, section) => {
 };
 
 // the sections extensions add to a page, by title and then by extension id
-const sectionsOf = (pageId) =>
+const sectionsOf = (pageId: string) =>
   Object.entries(extensions[pageId] ?? {})
     .map(([id, section]) => ({ ...section, id }))
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
@@ -556,7 +705,7 @@ const sectionsOf = (pageId) =>
  * @param {boolean} [quiet=false] - Skips the invalid-value warning
  * @returns {*} The stored value if it is valid, otherwise the default; of a stored map, the valid entries
  */
-const resolve = (key, stored, quiet = false) => {
+const resolve = (key: string, stored: any, quiet = false) => {
   const def = definitions[key];
   if (stored === undefined) return defaultOf(def);
 
@@ -579,7 +728,7 @@ const resolve = (key, stored, quiet = false) => {
 };
 
 // the value `get` returns: of a `repeat` map also the default entries of the items that have none stored
-const effective = (key, stored, quiet = false) => {
+const effective = (key: string, stored: unknown, quiet = false) => {
   const def = definitions[key];
   const value = resolve(key, stored, quiet);
   return def.map ? withItemDefaults(def, value) : value;
@@ -598,7 +747,7 @@ const effective = (key, stored, quiet = false) => {
  * @example
  * const mode = IITC.options.get('link-show-direction.mode');
  */
-const get = (key, fallback) => {
+const get = (key: string, fallback?: any): any => {
   const stored = readStored(key);
   if (!definitions[key]) return stored === undefined ? fallback : stored;
   return effective(key, stored);
@@ -612,7 +761,7 @@ const get = (key, fallback) => {
  * @param {string} key - Option key, `<namespace>.<key>`
  * @returns {boolean} True for a declared option that syncs
  */
-const syncs = (key) => definitions[key] !== undefined && definitions[key].sync !== false;
+const syncs = (key: string) => definitions[key] !== undefined && definitions[key].sync !== false;
 
 /**
  * Tells what localStorage holds for a key, without logging: nothing, a value that reads and passes
@@ -623,7 +772,7 @@ const syncs = (key) => definitions[key] !== undefined && definitions[key].sync !
  * @param {string} key - Option key, `<namespace>.<key>`
  * @returns {'missing'|'valid'|'invalid'} The state of the stored value
  */
-const storedState = (key) => {
+const storedState = (key: string): 'missing' | 'valid' | 'invalid' => {
   if (localStorage.getItem(STORAGE_PREFIX + key) === null) return 'missing';
   const stored = readStored(key, true);
   if (stored === undefined) return 'invalid';
@@ -639,10 +788,10 @@ const storedState = (key) => {
  * @param {*} value - Value to check
  * @returns {true|string} True, or the reason the value is not allowed
  */
-const check = (key, value) => (definitions[key] ? validate(definitions[key], value) : true);
+const check = (key: string, value: unknown) => (definitions[key] ? validate(definitions[key], value) : true);
 
 // values from another device apply only to declared options that do not belong to this device
-const refusesRemote = (key, source) => {
+const refusesRemote = (key: string, source: string) => {
   if (source !== 'remote') return false;
   if (syncs(key)) return false;
   log.warn(`options: "${key}" ${definitions[key] ? 'belongs to this device' : 'is not declared'} and ignores remote values`);
@@ -685,7 +834,7 @@ const refusesRemote = (key, source) => {
  *   localStorage.removeItem('plugin-my-plugin-radius');
  * }
  */
-const set = (key, value, opts) => {
+const set = (key: string, value: any, opts?: OptionsSourceOpts | null): boolean => {
   const source = opts?.source ?? 'local';
   if (refusesRemote(key, source)) return false;
   const def = definitions[key];
@@ -703,7 +852,7 @@ const set = (key, value, opts) => {
   }
 
   const storageKey = STORAGE_PREFIX + key;
-  let encoded;
+  let encoded: string;
   try {
     encoded = encodeStored(def?.map ? withoutItemDefaults(def, value) : value);
   } catch (e) {
@@ -736,7 +885,7 @@ const set = (key, value, opts) => {
  * @example
  * IITC.options.reset('draw-tools.color');
  */
-const reset = (key, opts) => {
+const reset = (key: string, opts?: OptionsSourceOpts | null) => {
   const source = opts?.source ?? 'local';
   if (refusesRemote(key, source)) return false;
   const def = definitions[key];
@@ -762,8 +911,8 @@ const reset = (key, opts) => {
  * @example
  * const backup = JSON.stringify(IITC.options.exportValues());
  */
-const exportValues = (opts) => {
-  const values = {};
+const exportValues = (opts?: { sync?: boolean } | null) => {
+  const values: Record<string, any> = {};
   for (const key of Object.keys(definitions)) {
     if (opts?.sync && !syncs(key)) continue;
     const stored = readStored(key);
@@ -787,8 +936,8 @@ const exportValues = (opts) => {
  * @example
  * const { rejected } = IITC.options.importValues(JSON.parse(backup));
  */
-const importValues = (values, opts) => {
-  const result = { applied: [], rejected: [], skipped: [] };
+const importValues = (values: Record<string, any>, opts?: OptionsSourceOpts | null) => {
+  const result: ImportResult = { applied: [], rejected: [], skipped: [] };
   if (!isPlainObject(values)) {
     log.warn('options: import expects an object of values by key');
     return result;
@@ -821,9 +970,9 @@ IITC.options = {
   // for the page renderer: the default of a value or of the entry of an item, the valid stored entries of a map
   // without the defaults, so a change of one entry stores only that one, and the choices of a select (none when
   // they fail)
-  _entryDefault: (key, item) => (definitions[key] ? entryDefault(definitions[key], item) : undefined),
-  _entries: (key) => (definitions[key] ? resolve(key, readStored(key), true) : readStored(key)),
-  _choices: (key) => {
+  _entryDefault: (key: string, item?: RepeatItem) => (definitions[key] ? entryDefault(definitions[key], item) : undefined),
+  _entries: (key: string) => (definitions[key] ? resolve(key, readStored(key), true) : readStored(key)),
+  _choices: (key: string) => {
     try {
       return definitions[key] ? choicesOf(definitions[key]) : [];
     } catch (e) {
@@ -831,4 +980,4 @@ IITC.options = {
       return [];
     }
   },
-};
+} as IITCOptions;
