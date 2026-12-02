@@ -56,7 +56,8 @@ declare global {
     app: AppBridge;
     /** @deprecated the former name of window.app */
     android: AppBridge;
-    useAppPanes(): boolean;
+    /** true where the app shows panes: then it has addPane */
+    useAppPanes(): this is AppPanesWindow;
     /** @deprecated use window.useAppPanes */
     useAndroidPanes(): boolean;
     /** @deprecated read files with L.FileListLoader; in the app only */
@@ -68,6 +69,9 @@ declare global {
 
 // the `load` event of L.FileListLoader, for each file read
 type FileLoadEvent = L.LeafletEvent & { file: File; reader: FileReader };
+
+// the window where the app shows panes, with addPane
+type AppPanesWindow = { app: AppBridge & Required<Pick<AppBridge, 'addPane'>> };
 
 // the bridge the app puts on the page, under its present and its former name
 declare const app: AppBridge | undefined;
@@ -87,7 +91,7 @@ window.isApp = isApp;
  * @function useAppPanes
  * @returns {boolean} Returns true if app panes should be used, false otherwise.
  */
-window.useAppPanes = function () {
+window.useAppPanes = function (): this is AppPanesWindow {
   // isSmartphone is important to disable panes in desktop mode
   // as it always was: whatever of these is falsy first, else what isSmartphone says
   return (isApp && window.app.addPane && IITC.utils.isSmartphone()) as boolean;

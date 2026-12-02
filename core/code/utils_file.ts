@@ -6,6 +6,8 @@
  * @module utils_file
  */
 
+import type { DialogBox } from './dialog';
+
 /** The name of the FileReader method a file is read with. */
 type ReadAs = 'readAsText' | 'readAsDataURL' | 'readAsArrayBuffer' | 'readAsBinaryString';
 
@@ -63,9 +65,6 @@ interface LFileListLoaderConstructor {
   prototype: LFileListLoader;
   loadFiles(options?: FileInputOptions): LFileListLoader;
 }
-
-// jQuery UI, which window.dialog boxes are made with
-type DialogBox = JQuery & { dialog(method: 'close'): JQuery };
 
 declare module 'leaflet' {
   // the form of listens of Leaflet 1.9 that @types/leaflet leaves out

@@ -204,9 +204,10 @@ function setupLargeImagePreview() {
  *
  * @function setPermaLink
  */
-function setPermaLink(this: HTMLAnchorElement) {
-  // as it always was: no position (the map view goes in), and `true` for options, which takes no option
-  this.href = IITC.portal.display.makePermalink(null as unknown as undefined, true as unknown as PermalinkOptions);
+function setPermaLink(this: GlobalEventHandlers) {
+  // the toolbox button, a link; as it always was: no position (the map view goes in), and `true` for options,
+  // which takes no option
+  (this as HTMLAnchorElement).href = IITC.portal.display.makePermalink(null as unknown as undefined, true as unknown as PermalinkOptions);
 }
 
 /**

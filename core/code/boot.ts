@@ -4,19 +4,40 @@
  * @module boot
  */
 
-/** What a plugin wrapper gives of its plugin, for About IITC; `error` is added when its setup fails. */
-interface PluginInfo {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the GM_info of the userscript manager
-  script?: { name?: string; [key: string]: any };
+import type { DialogBox } from './dialog';
+
+/** An entry of a changelog, as builds and plugins write it. */
+export interface ChangelogEntry {
+  version: unknown;
+  changes?: unknown[];
+}
+
+/** What a userscript manager tells of a script (GM_info.script); a plugin wrapper passes it on. */
+export interface UserscriptInfo {
+  name?: unknown;
+  version?: string;
+  description?: string;
+}
+
+/**
+ * Information on IITC (window.script_info) or a plugin (the `info` of its setup), as the build inserts it and the
+ * wrapper passes it on; boot collects that of the plugins in window.bootPlugins.info, for About IITC.
+ */
+export interface ScriptInfo {
+  buildName?: string;
+  dateTimeVersion?: string;
   pluginId?: string;
+  /** missing where the userscript manager gives no GM_info */
+  script?: UserscriptInfo;
+  changelog?: ChangelogEntry[];
+  /** what stopped the setup of a plugin, added by boot */
   error?: unknown;
-  [key: string]: unknown;
 }
 
 /** The setup function of a plugin, as its wrapper pushes it to window.bootPlugins. */
 interface PluginSetup {
   (): void;
-  info?: PluginInfo;
+  info?: ScriptInfo;
   /** a name of PRIORITIES, or a number; `normal` if none */
   priority?: string | number;
 }
@@ -40,10 +61,9 @@ interface SpiderfierConstructor {
 declare global {
   interface Window {
     /** the plugins to start, which boot empties; it then keeps the info of those started in `info` */
-    bootPlugins: PluginSetup[] & { info?: PluginInfo[] };
-    /** what the userscript manager tells of IITC itself */
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the GM_info of the userscript manager
-    script_info: { script?: { [key: string]: any } };
+    bootPlugins: PluginSetup[] & { info?: ScriptInfo[] };
+    /** what the build and the userscript manager tell of IITC itself */
+    script_info: ScriptInfo;
     /** true once IITC and the plugins have started, just before the iitcLoaded hook */
     iitcLoaded: boolean;
     L_NO_TOUCH: boolean;
@@ -89,9 +109,6 @@ interface DivIconPrototype {
 }
 type MapInternals = L.Map & { _container: HTMLElement };
 type MarkerInternals = L.Marker & { _map?: L.Map };
-
-// jQuery UI, which window.dialog boxes are made with
-type DialogBox = JQuery & { dialog(method: 'close'): JQuery };
 
 // filled in by the build; a constant, as esbuild would join it to a string it is added to
 const BUILD_DATE = '@build_date@';
@@ -333,7 +350,7 @@ function prepPluginsToLoad() {
     window.bootPlugins = [];
   }
 
-  const pluginsInfo: PluginInfo[] = []; // for About IITC
+  const pluginsInfo: ScriptInfo[] = []; // for About IITC
   window.bootPlugins.info = pluginsInfo;
 
   // loader function returned

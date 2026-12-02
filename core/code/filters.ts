@@ -81,15 +81,20 @@ interface FilterLayerOptions {
   filter: FilterDesc | FilterDesc[];
 }
 
-/** An IITC.filters.FilterLayer. */
-export interface FilterLayer extends Omit<L.Layer, 'options' | 'onAdd' | 'onRemove'> {
-  options: FilterLayerOptions;
+/** An IITC.filters.FilterLayer: a Leaflet layer that turns its filter off while it is on the map. */
+export interface FilterLayer extends L.Layer {
+  options: L.LayerOptions & FilterLayerOptions;
   initialize(options: Partial<FilterLayerOptions>): void;
-  onAdd(): void;
-  onRemove(): void;
 }
 
-type FilterLayerClass = (new (options: Partial<FilterLayerOptions>) => FilterLayer) & typeof L.Layer;
+// the methods of the class; onAdd and onRemove, unlike those of Leaflet layers, return nothing
+type FilterLayerMethods = Partial<Omit<FilterLayer, 'onAdd' | 'onRemove'>> & {
+  onAdd(this: FilterLayer): void;
+  onRemove(this: FilterLayer): void;
+} & ThisType<FilterLayer>;
+
+// a layer keeps the options it is made with: one made with a name has a name
+type FilterLayerClass = (new <O extends Partial<FilterLayerOptions>>(options: O) => FilterLayer & { options: O }) & typeof L.Layer;
 
 /** `IITC.filters`. */
 export interface IITCFilters {
@@ -386,4 +391,4 @@ IITC.filters.FilterLayer = L.Layer.extend({
     IITC.filters.set(this.options.name!, this.options.filter);
     IITC.filters.filterEntities();
   },
-} satisfies Partial<FilterLayer> & ThisType<FilterLayer>) as FilterLayerClass;
+} satisfies FilterLayerMethods) as FilterLayerClass;

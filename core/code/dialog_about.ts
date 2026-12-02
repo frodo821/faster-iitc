@@ -5,35 +5,8 @@
  * @module dialog_about
  */
 
+import type { ChangelogEntry, ScriptInfo } from './boot';
 import type { OptionsListItem } from './options';
-
-/** An entry of a changelog, as builds and plugins write it. */
-export interface ChangelogEntry {
-  version: unknown;
-  changes?: unknown[];
-}
-
-/**
- * What a userscript manager tells of a script (GM_info.script); a plugin wrapper passes it on.
- */
-export interface UserscriptInfo {
-  name?: unknown;
-  version?: string;
-  description?: string;
-}
-
-/**
- * Information on IITC or a plugin, as the build inserts it and boot collects it
- */
-export interface ScriptInfo {
-  buildName?: string;
-  dateTimeVersion?: string;
-  pluginId?: string;
-  script?: UserscriptInfo;
-  changelog?: ChangelogEntry[];
-  /** What stopped the setup of a plugin. */
-  error?: unknown;
-}
 
 /** Plugin information as the page lists it. */
 export interface PluginInfo {
@@ -74,7 +47,7 @@ const getIITCVersion = () => {
 };
 
 // the build timestamp ending the IITC version ('.20240101.000000'), shared by the standard plugins
-const getIITCVersionAddition = () => (window.script_info as ScriptInfo).script?.version!.match(/^\d+\.\d+\.\d+(\..+)$/)?.[1];
+const getIITCVersionAddition = () => window.script_info.script?.version!.match(/^\d+\.\d+\.\d+(\..+)$/)?.[1];
 
 /**
  * Turns the information a plugin was loaded with into what the page shows
@@ -134,10 +107,10 @@ const changelogItems = (changelog: ChangelogEntry[] | undefined): OptionsListIte
  * @returns {Array<Object>} Entries of a `list` block
  */
 const pluginItems = (): OptionsListItem[] => {
-  const pluginsInfo: ScriptInfo[] = window.bootPlugins.info;
+  const pluginsInfo: ScriptInfo[] = window.bootPlugins.info!;
   // plugins that have not run their setup yet are listed as they are
   while (window.bootPlugins[0]) {
-    pluginsInfo.push(window.bootPlugins.shift().info || {});
+    pluginsInfo.push(window.bootPlugins.shift()!.info || {});
   }
 
   return pluginsInfo

@@ -6,13 +6,14 @@
  *       through sync
  */
 
+import type { DialogBox } from './dialog';
 import type { OptionBlock, OptionChangedEvent, OptionsPageRegisteredEvent } from './options';
 
 /** The options window while it is open, and what it keeps between openings. */
 interface OptionsWindowView {
   root: HTMLElement | null;
   /** What `window.dialog` returned: the jQuery UI dialog. */
-  dialog: (JQuery & { dialog?(method: string): unknown }) | null;
+  dialog: DialogBox | null;
   pageId: string | undefined;
   query: string;
   pane: HTMLElement | null;
