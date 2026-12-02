@@ -1,5 +1,3 @@
-/* global IITC, L */
-
 /**
  * ### Filters API
  *
@@ -60,7 +58,64 @@
  * @namespace filters
  */
 
-IITC.filters = {};
+/** A predicate on an entity, for filters too complex for data and options. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+export type FilterPredicate = (ent: any) => boolean;
+
+/** What a filter applies to, and what it matches. */
+export interface FilterDesc {
+  portal?: boolean;
+  link?: boolean;
+  field?: boolean;
+  /** an expression the data of the entity must match */
+  data?: unknown;
+  /** an expression the options of the entity must match */
+  options?: unknown;
+  pred?: FilterPredicate;
+}
+
+export type EntityType = 'portal' | 'link' | 'field';
+
+interface FilterLayerOptions {
+  name: string | null;
+  filter: FilterDesc | FilterDesc[];
+}
+
+/** An IITC.filters.FilterLayer. */
+export interface FilterLayer extends Omit<L.Layer, 'options' | 'onAdd' | 'onRemove'> {
+  options: FilterLayerOptions;
+  initialize(options: Partial<FilterLayerOptions>): void;
+  onAdd(): void;
+  onRemove(): void;
+}
+
+type FilterLayerClass = (new (options: Partial<FilterLayerOptions>) => FilterLayer) & typeof L.Layer;
+
+/** `IITC.filters`. */
+export interface IITCFilters {
+  _filters: Record<string, FilterDesc | FilterDesc[]>;
+  set(name: string, filterDesc: FilterDesc | FilterDesc[]): void;
+  has(name: string): boolean;
+  remove(name: string): boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+  testFilter(type: EntityType, entity: any, filter: FilterDesc): boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+  filterPortal(portal: any): boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+  filterLink(link: any): boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+  filterField(field: any): boolean;
+  filterEntities(): void;
+  FilterLayer: FilterLayerClass;
+}
+
+declare global {
+  interface IITCNamespace {
+    filters: IITCFilters;
+  }
+}
+
+IITC.filters = {} as IITCFilters;
 /**
  * @type {Object.<string, IITC.filters.FilterDesc>}
  */
@@ -91,7 +146,7 @@ IITC.filters._filters = {};
  * @param {string} name                              filter name
  * @param {IITC.filters.FilterDesc | IITC.filters.FilterDesc[]} filterDesc     filter description (OR)
  */
-IITC.filters.set = function (name, filterDesc) {
+IITC.filters.set = function (name: string, filterDesc: FilterDesc | FilterDesc[]) {
   IITC.filters._filters[name] = filterDesc;
 };
 
@@ -101,7 +156,7 @@ IITC.filters.set = function (name, filterDesc) {
  * @param {string} name - The name of the filter to check.
  * @returns {boolean} True if the filter exists, false otherwise.
  */
-IITC.filters.has = function (name) {
+IITC.filters.has = function (name: string) {
   return name in IITC.filters._filters;
 };
 
@@ -111,11 +166,11 @@ IITC.filters.has = function (name) {
  * @param {string} name - The name of the filter to be removed.
  * @returns {boolean} True if the filter was successfully deleted, false otherwise.
  */
-IITC.filters.remove = function (name) {
+IITC.filters.remove = function (name: string) {
   return delete IITC.filters._filters[name];
 };
 
-function compareValue(constraint, value) {
+function compareValue(constraint: unknown, value: unknown): boolean {
   if (constraint instanceof Array) return false;
   // array must be handled by "some" or "every"
   if (value instanceof Array) return false;
@@ -123,7 +178,7 @@ function compareValue(constraint, value) {
     if (!(value instanceof Object)) return false;
     // implicit AND on object properties
     for (const prop in constraint) {
-      if (!genericCompare(constraint[prop], value[prop])) {
+      if (!genericCompare((constraint as Record<string, unknown>)[prop], (value as Record<string, unknown>)[prop])) {
         return false;
       }
     }
@@ -132,7 +187,7 @@ function compareValue(constraint, value) {
   return constraint === value;
 }
 
-function compareNumber(constraint, value) {
+function compareNumber(constraint: unknown[], value: unknown) {
   if (typeof value !== 'number') return false;
   if (typeof constraint[1] !== 'number') return false;
   const v = constraint[1];
@@ -151,7 +206,7 @@ function compareNumber(constraint, value) {
   return false;
 }
 
-function genericCompare(constraint, object) {
+function genericCompare(constraint: unknown, object: unknown): boolean {
   if (constraint instanceof Array) {
     if (constraint.length !== 2) return false;
     const [op, args] = constraint;
@@ -218,7 +273,8 @@ function genericCompare(constraint, object) {
  * @param {IITC.filters.FilterDesc} filter Filter
  * @returns {boolean} `true` if the the `entity` of type `type` matches the `filter`
  */
-IITC.filters.testFilter = function (type, entity, filter) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+IITC.filters.testFilter = function (type: EntityType, entity: any, filter: FilterDesc) {
   // type must match
   if (!filter[type]) return false;
   // use predicate if available
@@ -233,11 +289,12 @@ IITC.filters.testFilter = function (type, entity, filter) {
   return true;
 };
 
-function arrayFilter(type, entity, filters) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+function arrayFilter(type: EntityType, entity: any, filters: FilterDesc | (FilterDesc | FilterDesc[])[]) {
   if (!Array.isArray(filters)) filters = [filters];
-  filters = filters.flat();
-  for (let i = 0; i < filters.length; i++) {
-    if (IITC.filters.testFilter(type, entity, filters[i])) {
+  const list = filters.flat();
+  for (let i = 0; i < list.length; i++) {
+    if (IITC.filters.testFilter(type, entity, list[i])) {
       return true;
     }
   }
@@ -250,7 +307,8 @@ function arrayFilter(type, entity, filters) {
  * @param {object} portal Portal to test
  * @returns {boolean} `true` if the the portal matches one of the filters
  */
-IITC.filters.filterPortal = function (portal) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+IITC.filters.filterPortal = function (portal: any) {
   return arrayFilter('portal', portal, Object.values(IITC.filters._filters));
 };
 
@@ -260,7 +318,8 @@ IITC.filters.filterPortal = function (portal) {
  * @param {object} link Link to test
  * @returns {boolean} `true` if the the link matches one of the filters
  */
-IITC.filters.filterLink = function (link) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+IITC.filters.filterLink = function (link: any) {
   return arrayFilter('link', link, Object.values(IITC.filters._filters));
 };
 
@@ -270,7 +329,8 @@ IITC.filters.filterLink = function (link) {
  * @param {object} field Field to test
  * @returns {boolean} `true` if the the field matches one of the filters
  */
-IITC.filters.filterField = function (field) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- entities of every kind, plugins' own included
+IITC.filters.filterField = function (field: any) {
   return arrayFilter('field', field, Object.values(IITC.filters._filters));
 };
 
@@ -314,16 +374,16 @@ IITC.filters.FilterLayer = L.Layer.extend({
 
   initialize: function (options) {
     L.setOptions(this, options);
-    IITC.filters.set(this.options.name, this.options.filter);
+    IITC.filters.set(this.options.name!, this.options.filter);
   },
 
   onAdd: function () {
-    IITC.filters.remove(this.options.name);
+    IITC.filters.remove(this.options.name!);
     IITC.filters.filterEntities();
   },
 
   onRemove: function () {
-    IITC.filters.set(this.options.name, this.options.filter);
+    IITC.filters.set(this.options.name!, this.options.filter);
     IITC.filters.filterEntities();
   },
-});
+} satisfies Partial<FilterLayer> & ThisType<FilterLayer>) as FilterLayerClass;
