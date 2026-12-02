@@ -454,27 +454,17 @@ IITC.map.Renderer.prototype.createPortalEntity = function (ent, details) {
     marker = window.portals[data.guid];
     marker.updateDetails(data);
 
-    if (IITC.portal.details.isFresh(guid)) {
-      const oldDetails = IITC.portal.details.get(guid);
-      if (data.timestamp > oldDetails.timestamp) {
-        // data is more recent than the cached details so we remove them from the cache
-        IITC.portal.details.remove(guid);
-      }
-    }
+    // cached details older than this data are out of date
+    IITC.portal.details.dropIfOlder(guid, data.timestamp);
 
     window.runHooks('portalAdded', { portal: marker, previousData: previousData });
   } else {
     marker = IITC.portal.marker.create(latlng, data);
 
     // in case of incomplete data while having fresh details in cache, update the portal with those details
-    if (IITC.portal.details.isFresh(guid)) {
-      const oldDetails = IITC.portal.details.get(guid);
-      if (data.timestamp > oldDetails.timestamp) {
-        // data is more recent than the cached details so we remove them from the cache
-        IITC.portal.details.remove(guid);
-      } else if (marker.willUpdate(oldDetails)) {
-        marker.updateDetails(oldDetails);
-      }
+    const cachedDetails = IITC.portal.details.dropIfOlder(guid, data.timestamp);
+    if (cachedDetails && marker.willUpdate(cachedDetails)) {
+      marker.updateDetails(cachedDetails);
     }
 
     window.runHooks('portalAdded', { portal: marker });

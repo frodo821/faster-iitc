@@ -79,6 +79,17 @@ IITC.map.Cache.prototype.get = function (qk) {
 };
 
 /**
+ * Lists the keys of the entries in the cache, fresh or not.
+ *
+ * @function
+ * @memberof IITC.map.Cache
+ * @returns {string[]} The keys.
+ */
+IITC.map.Cache.prototype.keys = function () {
+  return Object.keys(this._cache);
+};
+
+/**
  * Retrieves the timestamp for the given key from the cache.
  *
  * @function

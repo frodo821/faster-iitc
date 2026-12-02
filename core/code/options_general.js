@@ -50,6 +50,34 @@ IITC.options.register('iitc', {
       onChange: () => IITC.portal.highlighter.resetAll(),
     },
     {
+      type: 'number',
+      key: 'portalDetailsFreshAge',
+      title: 'Keep portal details for, minutes',
+      description: 'Details of a portal are loaded again after this time, or sooner when the map data or COMM shows the portal has changed',
+      min: 1,
+      max: 120,
+      step: 1,
+      default: 15,
+      onChange: (value) => IITC.portal.details._applyFreshAge(value),
+    },
+    {
+      type: 'boolean',
+      key: 'portalDetailsCommWatch',
+      title: 'Watch COMM for portal changes',
+      description: 'Loads the all-channel COMM in the background, even with the chat closed, to notice changed portals sooner',
+      default: true,
+      onChange: (value) => IITC.portal.details._applyCommWatch(value),
+    },
+    {
+      type: 'action',
+      title: 'Cached portal details',
+      button: 'Clear',
+      action: () => {
+        IITC.portal.details.clear();
+        return 'Cleared';
+      },
+    },
+    {
       type: 'boolean',
       key: 'syncOptions',
       title: 'Sync IITC options',

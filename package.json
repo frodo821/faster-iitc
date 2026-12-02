@@ -29,7 +29,8 @@
     "build:mobile": "./build.py mobile",
     "fileserver": "./web_server_local.py local",
     "docs": "jsdoc -c jsdoc-conf.json -R README.md -d ./docs",
-    "test": "mocha -r test/_mocks.js --exit \"test/**/*.spec.js\""
+    "test": "mocha -r test/_mocks.js --exit \"test/**/*.spec.js\"",
+    "test:boundary": "mocha -r test/_mocks.js --exit \"test/boundary/*.spec.js\""
   },
   "browserslist": [
     "defaults",

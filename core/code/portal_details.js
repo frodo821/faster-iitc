@@ -8,17 +8,163 @@
  */
 
 let cache;
+let reloadInterval;
 const requestQueue = {};
 
+// seconds an entry stays in the cache past its fresh age, so it can still be shown while it reloads
+const STALE_GRACE = 2 * 60;
+
+// interval, in seconds, between the cache expiry runs, which also reload the selected portal once it is stale
+const EXPIRE_INTERVAL = 20;
+
+// background COMM interest is registered under this name (see IITC.chat.backgroundChannelData)
+const COMM_INSTANCE = 'core.portalDetails';
+
 /**
- * Sets up the portal detail handler, initializing the cache.
+ * Applies the fresh age chosen in the options. Entries already cached keep the expiry they were stored with.
+ *
+ * @memberof IITC.portal.details
+ * @private
+ * @param {number} minutes - How long fetched details count as fresh.
+ */
+const applyFreshAge = function (minutes) {
+  const seconds = Math.max(1, minutes) * 60;
+  cache.REQUEST_CACHE_FRESH_AGE = seconds;
+  cache.REQUEST_CACHE_MAX_AGE = seconds + STALE_GRACE;
+};
+
+/**
+ * Turns the background COMM polling that keeps the cache in step on or off.
+ *
+ * @memberof IITC.portal.details
+ * @private
+ * @param {boolean} enabled
+ */
+const applyCommWatch = function (enabled) {
+  IITC.chat.backgroundChannelData(COMM_INSTANCE, 'all', !!enabled);
+};
+
+/**
+ * Reloads the details of the selected portal when they are missing or stale, so the sidebar and the status bar
+ * follow the cache: cached details are used until they expire or something changes the portal, then reloaded.
+ *
+ * @memberof IITC.portal.details
+ * @private
+ */
+const reloadSelectedIfStale = function () {
+  const guid = window.selectedPortal;
+  if (!guid || !window.portals[guid] || requestQueue[guid]) return;
+  if (!IITC.portal.details.isFresh(guid)) IITC.portal.details.request(guid);
+};
+
+/**
+ * Compares the fresh cached details of a portal with a newer sign of it, such as map data or a COMM message:
+ * details older than `timestamp` are dropped. Stale details are left to expire.
+ *
+ * @memberof IITC.portal.details
+ * @param {string} guid - The Global Unique Identifier of the portal.
+ * @param {number} timestamp - When the portal was last known to change, in ms.
+ * @returns {Object|undefined} The fresh cached details that are still current, if any.
+ */
+const dropIfOlder = function (guid, timestamp) {
+  const details = IITC.portal.details;
+  if (!details.isFresh(guid)) return undefined;
+  const cached = details.get(guid);
+  if (timestamp > cached.timestamp) {
+    details.remove(guid);
+    return undefined;
+  }
+  return cached;
+};
+
+/**
+ * Drops the cached details of a portal because they are known to be out of date, and reloads them
+ * if the portal is selected. Plugins see the same as when newer map data drops them: `get` returns
+ * nothing until the reload fires `portalDetailLoaded`.
+ *
+ * @memberof IITC.portal.details
+ * @param {string} guid - The Global Unique Identifier of the portal.
+ */
+const invalidate = function (guid) {
+  IITC.portal.details.remove(guid);
+  if (guid === window.selectedPortal) reloadSelectedIfStale();
+};
+
+/**
+ * Empties the portal details cache, and reloads the details of the selected portal.
+ *
+ * @memberof IITC.portal.details
+ */
+const clear = function () {
+  for (const guid of cache.keys()) cache.remove(guid);
+  reloadSelectedIfStale();
+};
+
+/**
+ * Drops cached details that COMM shows to be out of date: a game message (not chat) that names a portal
+ * at a time after the cached details were last changed. COMM cannot tell what changed (damage, recharge and
+ * mods are not even reported), so the details are reloaded rather than patched.
+ *
+ * @memberof IITC.portal.details
+ * @private
+ * @param {Object} data - The data of the commDataAvailable hook.
+ */
+const onCommData = function (data) {
+  if (!data.result || !data.result.length) return;
+
+  // positions of the portals with cached details; COMM names portals by position, not by guid
+  let cachedByPosition;
+  const findCached = (latE6, lngE6) => {
+    if (!cachedByPosition) {
+      cachedByPosition = new Map();
+      for (const guid of cache.keys()) {
+        const portalData = window.portals[guid]?.options.data;
+        if (portalData) cachedByPosition.set(`${portalData.latE6},${portalData.lngE6}`, guid);
+      }
+    }
+    return cachedByPosition.get(`${latE6},${lngE6}`);
+  };
+
+  // the latest game message for each cached portal
+  const latest = new Map();
+  for (const msg of data.result) {
+    const plext = msg[2]?.plext;
+    if (!plext || plext.plextType === 'PLAYER_GENERATED') continue;
+    const time = msg[1];
+
+    for (const ent of plext.markup) {
+      if (ent[0] !== 'PORTAL') continue;
+      const guid = findCached(ent[1].latE6, ent[1].lngE6);
+      if (guid && !(latest.get(guid) >= time)) latest.set(guid, time);
+    }
+  }
+
+  latest.forEach((time, guid) => {
+    const wasFresh = IITC.portal.details.isFresh(guid);
+    if (wasFresh && !dropIfOlder(guid, time) && guid === window.selectedPortal) reloadSelectedIfStale();
+  });
+};
+
+/**
+ * Sets up the portal detail handler: the cache with the fresh age from the options, its expiry run,
+ * and the COMM watch that drops details as soon as COMM reports a change.
  *
  * @memberof IITC.portal.details
  */
 const setup = function () {
   cache = new IITC.map.Cache();
+  applyFreshAge(IITC.options.get('iitc.portalDetailsFreshAge'));
 
-  cache.startExpireInterval(20);
+  cache.startExpireInterval(EXPIRE_INTERVAL);
+  if (reloadInterval) clearInterval(reloadInterval);
+  // like the map refresh, the periodic reload waits while the user is idle
+  reloadInterval = setInterval(() => {
+    if (!window.isIdle?.()) reloadSelectedIfStale();
+  }, EXPIRE_INTERVAL * 1000);
+
+  window.removeHook('commDataAvailable', onCommData);
+  window.addHook('commDataAvailable', onCommData);
+  applyCommWatch(IITC.options.get('iitc.portalDetailsCommWatch'));
 };
 
 /**
@@ -173,7 +319,12 @@ IITC.portal.details = {
   store,
   isFresh,
   remove,
+  dropIfOlder,
+  invalidate,
+  clear,
   request,
+  _applyFreshAge: (minutes) => cache && applyFreshAge(minutes),
+  _applyCommWatch: applyCommWatch,
 };
 
 IITC.registerLegacyAliases(IITC.portal, { portalDetail: 'details' });

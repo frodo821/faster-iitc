@@ -31,17 +31,50 @@ class MockDataCache {
     delete this.data[guid];
     return true;
   }
+  keys() {
+    return Object.keys(this.data);
+  }
 }
 
+// option values and COMM hooks the module reads at setup
+const optionValues = { 'iitc.portalDetailsFreshAge': 15, 'iitc.portalDetailsCommWatch': true };
+let hooks;
+let backgroundChannels;
+
 // portal_details builds its cache from IITC.map.Cache, so scope the mock to these suites and restore it afterwards
+// other suites share these globals, so each test swaps in stubs and puts the originals back
 let originalCache;
+let originalGlobals;
 function setupWithMockCache() {
+  hooks = {};
+  backgroundChannels = {};
+  originalGlobals = {
+    options: IITC.options,
+    chat: IITC.chat,
+    addHook: window.addHook,
+    removeHook: window.removeHook,
+    portals: window.portals,
+    selectedPortal: window.selectedPortal,
+  };
+  IITC.options = { get: (key) => optionValues[key] };
+  IITC.chat = { backgroundChannelData: (instance, channel, flag) => (backgroundChannels[`${instance}:${channel}`] = flag) };
+  window.addHook = (event, callback) => (hooks[event] = callback);
+  window.removeHook = (event) => delete hooks[event];
+  window.portals = {};
+  window.selectedPortal = null;
+
   originalCache = IITC.map.Cache;
   IITC.map.Cache = MockDataCache;
   IITC.portal.details.setup();
 }
 function restoreCache() {
   IITC.map.Cache = originalCache;
+  IITC.options = originalGlobals.options;
+  IITC.chat = originalGlobals.chat;
+  window.addHook = originalGlobals.addHook;
+  window.removeHook = originalGlobals.removeHook;
+  window.portals = originalGlobals.portals;
+  window.selectedPortal = originalGlobals.selectedPortal;
 }
 
 before(async () => {
@@ -162,5 +195,112 @@ describe('IITC.portal.details.request', () => {
     await IITC.portal.details.request('REFETCH');
 
     expect(postAjax.calledTwice).to.be.true;
+  });
+});
+
+describe('IITC.portal.details cache policy', () => {
+  beforeEach(setupWithMockCache);
+  afterEach(restoreCache);
+
+  // a game message naming a portal at a position, sent at a time
+  const commMessage = (time, latE6, lngE6, plextType = 'SYSTEM_BROADCAST') => [
+    `msg-${time}`,
+    time,
+    {
+      plext: {
+        plextType,
+        markup: [
+          ['PLAYER', { plain: 'agent', team: 'RESISTANCE' }],
+          ['TEXT', { plain: ' destroyed a Resonator on ' }],
+          ['PORTAL', { name: 'P', latE6, lngE6 }],
+        ],
+      },
+    },
+  ];
+
+  beforeEach(() => {
+    window.portals = { P: { options: { data: { latE6: 1000, lngE6: 2000 } } } };
+    window.postAjax = sinon.stub();
+  });
+
+  it('keeps details fresh for the age set in the options', () => {
+    expect(lastCache.REQUEST_CACHE_FRESH_AGE).to.equal(15 * 60);
+    expect(lastCache.REQUEST_CACHE_MAX_AGE).to.be.greaterThan(15 * 60);
+
+    IITC.portal.details._applyFreshAge(5);
+    expect(lastCache.REQUEST_CACHE_FRESH_AGE).to.equal(5 * 60);
+  });
+
+  it('watches the all-channel COMM in the background, as the option says', () => {
+    expect(backgroundChannels['core.portalDetails:all']).to.be.true;
+    expect(hooks.commDataAvailable).to.be.a('function');
+
+    IITC.portal.details._applyCommWatch(false);
+    expect(backgroundChannels['core.portalDetails:all']).to.be.false;
+  });
+
+  it('drops details that a newer game message in COMM reports a change for', () => {
+    IITC.portal.details.store('P', { timestamp: 100 });
+
+    hooks.commDataAvailable({ channel: 'all', result: [commMessage(200, 1000, 2000)] });
+
+    expect(IITC.portal.details.get('P')).to.be.undefined;
+  });
+
+  it('keeps details when COMM is older than them, is chat, or names another portal', () => {
+    IITC.portal.details.store('P', { timestamp: 100 });
+
+    hooks.commDataAvailable({
+      channel: 'all',
+      result: [commMessage(50, 1000, 2000), commMessage(200, 1000, 2000, 'PLAYER_GENERATED'), commMessage(200, 1, 2)],
+    });
+
+    expect(IITC.portal.details.get('P')).to.deep.equal({ timestamp: 100 });
+  });
+
+  it('reloads the selected portal once COMM drops its details', () => {
+    window.selectedPortal = 'P';
+    IITC.portal.details.store('P', { timestamp: 100 });
+
+    hooks.commDataAvailable({ channel: 'all', result: [commMessage(200, 1000, 2000)] });
+
+    expect(window.postAjax.calledOnceWith('getPortalDetails', { guid: 'P' })).to.be.true;
+  });
+
+  it('dropIfOlder keeps fresh details that are current and hands them back', () => {
+    IITC.portal.details.store('P', { timestamp: 100 });
+    expect(IITC.portal.details.dropIfOlder('P', 100)).to.deep.equal({ timestamp: 100 });
+    expect(IITC.portal.details.get('P')).to.deep.equal({ timestamp: 100 });
+  });
+
+  it('dropIfOlder drops fresh details older than the timestamp', () => {
+    IITC.portal.details.store('P', { timestamp: 100 });
+    expect(IITC.portal.details.dropIfOlder('P', 200)).to.be.undefined;
+    expect(IITC.portal.details.get('P')).to.be.undefined;
+  });
+
+  it('dropIfOlder leaves a portal without fresh details alone', () => {
+    expect(IITC.portal.details.dropIfOlder('P', 200)).to.be.undefined;
+  });
+
+  it('does not reload a portal that is not selected', () => {
+    IITC.portal.details.store('P', { timestamp: 100 });
+
+    IITC.portal.details.invalidate('P');
+
+    expect(IITC.portal.details.get('P')).to.be.undefined;
+    expect(window.postAjax.called).to.be.false;
+  });
+
+  it('clear empties the cache and reloads the selected portal', () => {
+    window.portals.Q = { options: { data: { latE6: 1, lngE6: 2 } } };
+    window.selectedPortal = 'Q';
+    IITC.portal.details.store('P', { timestamp: 100 });
+    IITC.portal.details.store('Q', { timestamp: 100 });
+
+    IITC.portal.details.clear();
+
+    expect(lastCache.keys()).to.be.empty;
+    expect(window.postAjax.calledOnceWith('getPortalDetails', { guid: 'Q' })).to.be.true;
   });
 });

@@ -46,6 +46,14 @@ describe('IITC.map.Cache', () => {
     expect(cache.getTime('qk')).to.be.a('number').that.is.greaterThan(0);
   });
 
+  it('keys lists the stored keys', () => {
+    expect(cache.keys()).to.be.empty;
+    cache.store('a', 1);
+    cache.store('b', 2);
+    cache.remove('a');
+    expect(cache.keys()).to.deep.equal(['b']);
+  });
+
   it('remove deletes an entry', () => {
     cache.store('qk', { a: 1 });
     cache.remove('qk');
