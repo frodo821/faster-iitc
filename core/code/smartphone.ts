@@ -1,4 +1,25 @@
-/* global IITC, log -- eslint */
+/** `window.smartphone`: a function that does nothing, kept as the home of the pane buttons. */
+interface LegacySmartphone {
+  (): void;
+  /** the button of the map pane, once on a smartphone */
+  mapButton?: JQuery<HTMLAnchorElement>;
+  /** the button of the info pane, once on a smartphone */
+  sideButton?: JQuery<HTMLAnchorElement>;
+}
+
+interface IITCSmartphone {
+  _runBeforeBoot(): void;
+  _runAfterBoot(): void;
+}
+
+declare global {
+  interface Window {
+    smartphone: LegacySmartphone;
+  }
+  interface IITCNamespace {
+    smartphone: IITCSmartphone;
+  }
+}
 
 /**
  * Namespace for the smartphone layout of IITC.
@@ -33,8 +54,8 @@ window.smartphone = function () {};
  * @param {string} pane - The pane it opens, used as both label and channel id.
  * @returns {jQuery} The button.
  */
-function createPaneButton(pane) {
-  return $('<a>')
+function createPaneButton(pane: string): JQuery<HTMLAnchorElement> {
+  return $<HTMLAnchorElement>('<a>')
     .attr('data-channel', pane)
     .text(pane)
     .on('click', () => window.show(pane));
@@ -56,9 +77,11 @@ const _runBeforeBoot = function () {
 
   document.body.classList.add('smartphone');
 
-  window.smartphone.mapButton = createPaneButton('map');
-  window.smartphone.sideButton = createPaneButton('info');
-  $('#chatcontrols').append(window.smartphone.mapButton, window.smartphone.sideButton);
+  const mapButton = createPaneButton('map');
+  const sideButton = createPaneButton('info');
+  window.smartphone.mapButton = mapButton;
+  window.smartphone.sideButton = sideButton;
+  document.getElementById('chatcontrols')?.append(mapButton[0], sideButton[0]);
 
   if (!window.useAppPanes()) {
     document.body.classList.add('show-controls');
