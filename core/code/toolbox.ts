@@ -1,5 +1,3 @@
-/* global IITC */
-
 /**
  * Toolbox API
  *
@@ -18,11 +16,49 @@
  * @property {Function|null} [mouseover] - Optional. The mouseover event for the button.
  * @property {string|null} [icon] - Optional. Material Symbols ligature name for the button, or a Font Awesome class such as "fa-book".
  */
+export interface ButtonArgs {
+  id?: string;
+  label?: string;
+  action?: ((this: GlobalEventHandlers, event: MouseEvent) => unknown) | null;
+  class?: string | null;
+  title?: string | null;
+  accessKey?: string | null;
+  /** Former names of accessKey. */
+  access_key?: string | null;
+  accesskey?: string | null;
+  mouseover?: ((this: GlobalEventHandlers, event: MouseEvent) => unknown) | null;
+  icon?: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- plugins keep their own data with a button, which a sort method may read
+  [key: string]: any;
+}
+
+/** Compares two buttons by their arguments, as Array.prototype.sort does. */
+export type ButtonSortMethod = (a: ButtonArgs, b: ButtonArgs) => number;
+
+declare global {
+  interface IITCToolbox {
+    /** The arguments of each button, by id. */
+    buttons: Record<string, ButtonArgs>;
+    _defaultSortMethod: ButtonSortMethod;
+    sortMethod: ButtonSortMethod;
+    addButton(buttonArgs: ButtonArgs): string | null;
+    updateButton(buttonId: string, newButtonArgs: ButtonArgs): boolean;
+    removeButton(buttonId: string): boolean;
+    _renderButton(buttonId: string): void;
+    _applySort(): void;
+    setSortMethod(sortMethod: ButtonSortMethod): void;
+    _syncWithLegacyToolbox(): void;
+  }
+
+  interface IITCNamespace {
+    toolbox: IITCToolbox;
+  }
+}
 
 IITC.toolbox = {
   buttons: {},
-  _defaultSortMethod: (a, b) => a.label.localeCompare(b.label),
-  sortMethod: (...args) => IITC.toolbox._defaultSortMethod(...args),
+  _defaultSortMethod: (a, b) => a.label!.localeCompare(b.label!),
+  sortMethod: (...args: [ButtonArgs, ButtonArgs]) => IITC.toolbox._defaultSortMethod(...args),
 
   /**
    * Adds a button to the toolbox.
@@ -53,7 +89,7 @@ IITC.toolbox = {
       return null;
     }
 
-    let id = buttonArgs.id || `toolbox-btn-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+    const id = buttonArgs.id || `toolbox-btn-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
     this.buttons[id] = buttonArgs;
 
     this._renderButton(id);
@@ -118,10 +154,11 @@ IITC.toolbox = {
     const buttonData = this.buttons[buttonId];
     if (!buttonData) return; // The button with the given ID was not found
 
-    let buttonElement = document.getElementById(buttonId) || document.createElement('a');
+    const buttonElement = document.getElementById(buttonId) || document.createElement('a');
     buttonElement.id = buttonId;
-    buttonElement.textContent = buttonData.label;
-    buttonElement.onclick = buttonData.action;
+    buttonElement.textContent = buttonData.label!;
+    // undefined, when an update takes the action away
+    buttonElement.onclick = buttonData.action as HTMLElement['onclick'];
 
     if (typeof buttonData.title === 'string') buttonElement.dataset.popover = buttonData.title;
     if (typeof buttonData.class === 'string') buttonElement.className = buttonData.class;
@@ -135,7 +172,7 @@ IITC.toolbox = {
       buttonElement.innerHTML = iconHTML + buttonElement.innerHTML;
     }
 
-    const toolbox_component = document.querySelector('#toolbox_component');
+    const toolbox_component = document.querySelector('#toolbox_component')!;
     if (!document.getElementById(buttonId)) {
       toolbox_component.appendChild(buttonElement);
     }
@@ -147,7 +184,7 @@ IITC.toolbox = {
    * @private
    */
   _applySort() {
-    const toolbox_component = document.querySelector('#toolbox_component');
+    const toolbox_component = document.querySelector('#toolbox_component')!;
     const buttonElements = Array.from(toolbox_component.children);
 
     try {
@@ -181,13 +218,13 @@ IITC.toolbox = {
    */
   _syncWithLegacyToolbox() {
     // Select the old toolbox element
-    const oldToolbox = document.querySelector('#toolbox');
+    const oldToolbox = document.querySelector('#toolbox')!;
 
-    // Function to process an individual button
-    const processButton = (node) => {
+    // Function to process an individual button; called with any node added, only links go past the check
+    const processButton = (node: HTMLAnchorElement & { mouseover?: ButtonArgs['mouseover'] }) => {
       // Check if the node is an 'A' tag (anchor/link, which represents a button)
       if (node.tagName === 'A') {
-        let iconClass = null;
+        let iconClass: string | null = null;
         // Find an icon element within the button, if it exists
         const iconElement = node.querySelector('i.fa');
         if (iconElement) {
@@ -197,9 +234,9 @@ IITC.toolbox = {
         }
 
         // Prepare the button arguments for either updating or adding the button
-        const buttonArgs = {
+        const buttonArgs: ButtonArgs = {
           id: node.id,
-          label: node.textContent.trim(),
+          label: node.textContent!.trim(),
           action: () => node.click(),
           class: node.className,
           title: node.title,
@@ -226,9 +263,9 @@ IITC.toolbox = {
       // Iterate through mutations
       mutations.forEach((mutation) => {
         // Process each added node and attribute changes
-        mutation.addedNodes.forEach(processButton);
+        mutation.addedNodes.forEach(processButton as (node: Node) => void);
         if (mutation.type === 'attributes') {
-          processButton(mutation.target);
+          processButton(mutation.target as HTMLAnchorElement);
         }
       });
     });
