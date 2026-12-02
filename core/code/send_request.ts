@@ -3,6 +3,22 @@
  * @module send_request
  */
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the answer of the Intel server
+type AjaxSuccess = (data: any, textStatus: string, jqXHR: JQuery.jqXHR) => void;
+/** Called with null and no status when the request is not sent, as requests are blocked. */
+type AjaxError = (jqXHR: JQuery.jqXHR | null, textStatus: string | undefined, errorThrown: unknown) => void;
+
+declare global {
+  interface Window {
+    postAjax(action: string, data: object, successCallback: AjaxSuccess, errorCallback?: AjaxError): JQuery.jqXHR | undefined;
+    outOfDateUserPrompt(): void;
+    userLoggedOutPrompt(): void;
+    /** Set while a prompt to reload is open: requests are not sent. */
+    blockOutOfDateRequests?: boolean;
+    latestFailedRequestTime?: number;
+  }
+}
+
 /**
  * Sends an AJAX POST request to the Ingress API.
  *
@@ -14,7 +30,7 @@
  * @param {Function} errorCallback - Function to call on error. Additionally, it is logged if the request failed.
  * @returns {jqXHR} The jQuery wrapped XMLHttpRequest object.
  */
-window.postAjax = function (action, data, successCallback, errorCallback) {
+window.postAjax = function (action: string, data: object, successCallback: AjaxSuccess, errorCallback?: AjaxError) {
   // state management functions... perhaps should be outside of this func?
 
   // var remove = function(data, textStatus, jqXHR) { window.requests.remove(jqXHR); };
@@ -26,7 +42,7 @@ window.postAjax = function (action, data, successCallback, errorCallback) {
     window.latestFailedRequestTime = undefined;
   }
 
-  var onError = function (jqXHR, textStatus, errorThrown) {
+  const onError = function (jqXHR: JQuery.jqXHR, textStatus: string, errorThrown: string | Error) {
     if (textStatus === 'parsererror' && errorThrown instanceof SyntaxError) {
       window.userLoggedOutPrompt();
     }
@@ -41,7 +57,8 @@ window.postAjax = function (action, data, successCallback, errorCallback) {
     }
   };
 
-  var onSuccess = function (data, textStatus, jqXHR) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the answer of the Intel server
+  const onSuccess = function (data: any, textStatus: string, jqXHR: JQuery.jqXHR) {
     window.requests.remove(jqXHR);
 
     // the Niantic server can return a HTTP success, but the JSON response contains an error. handle that sensibly
@@ -74,10 +91,14 @@ window.postAjax = function (action, data, successCallback, errorCallback) {
     return;
   }
 
-  var versionStr = window.niantic_params.CURRENT_VERSION;
-  var post_data = JSON.stringify($.extend({}, data, { v: versionStr }));
+  const versionStr = window.niantic_params.CURRENT_VERSION;
+  // a copy of the data with the version, of its enumerable keys in order, as jQuery.extend made it
+  const post: Record<string, unknown> = {};
+  for (const key in data) post[key] = (data as Record<string, unknown>)[key];
+  post.v = versionStr;
+  const post_data = JSON.stringify(post);
 
-  var result = $.ajax({
+  const result = $.ajax({
     url: '/r/' + action,
     type: 'POST',
     data: post_data,

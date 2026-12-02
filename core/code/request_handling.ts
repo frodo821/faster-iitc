@@ -1,10 +1,37 @@
-/* global IITC -- eslint */
-
 /**
  * @file This file contains functions and variables related to request handling in IITC.
  * Note: only meant for portal/links/fields request, everything else does not count towards “loading”
  * @module request_handling
  */
+
+/** `window.requests`: a function with nothing to do, kept for the members on it. */
+interface Requests {
+  (): void;
+  /** time of the last automatic refresh, in milliseconds */
+  _lastRefreshTime: number;
+  _onRefreshFunctions: (() => void)[];
+  add(ajax: JQuery.jqXHR): void;
+  remove(ajax: JQuery.jqXHR): void;
+  abort(): void;
+  _callOnRefreshFunctions(): void;
+  addRefreshFunction(f: () => void): void;
+}
+
+declare global {
+  interface Window {
+    /** The map data requests under way, as postAjax gives them. */
+    activeRequests: JQuery.jqXHR[];
+    failedRequestCount: number;
+    statusTotalMapTiles: number;
+    statusCachedMapTiles: number;
+    statusSuccessMapTiles: number;
+    statusStaleMapTiles: number;
+    statusErrorMapTiles: number;
+    requests: Requests;
+    refreshTimeout: ReturnType<typeof setTimeout> | undefined;
+    startRefreshTimeout(override?: number): void;
+  }
+}
 
 window.activeRequests = [];
 window.failedRequestCount = 0;
@@ -18,7 +45,7 @@ window.statusErrorMapTiles = 0;
  * Manages and tracks active requests within the application.
  * @namespace window.requests
  */
-window.requests = function () {};
+window.requests = function () {} as Requests;
 
 // time of last refresh
 window.requests._lastRefreshTime = 0;
@@ -29,7 +56,7 @@ window.requests._lastRefreshTime = 0;
  * @function window.requests.add
  * @param {jqXHR} ajax - The jQuery wrapped XMLHttpRequest object.
  */
-window.requests.add = function (ajax) {
+window.requests.add = function (ajax: JQuery.jqXHR) {
   window.activeRequests.push(ajax);
   IITC.statusbar.map.update();
 };
@@ -40,7 +67,7 @@ window.requests.add = function (ajax) {
  * @function window.requests.remove
  * @param {jqXHR} ajax - The jQuery wrapped XMLHttpRequest object.
  */
-window.requests.remove = function (ajax) {
+window.requests.remove = function (ajax: JQuery.jqXHR) {
   window.activeRequests.splice(window.activeRequests.indexOf(ajax), 1);
   IITC.statusbar.map.update();
 };
@@ -51,7 +78,8 @@ window.requests.remove = function (ajax) {
  * @function window.requests.abort
  */
 window.requests.abort = function () {
-  $.each(window.activeRequests, function (ind, actReq) {
+  // an aborted request removes itself from the list, through its error callback
+  window.activeRequests.forEach(function (actReq) {
     if (actReq) actReq.abort();
   });
 
@@ -69,14 +97,14 @@ window.requests.abort = function () {
  * @function startRefreshTimeout
  * @param {number} [override] - Optional override time in milliseconds for the next refresh.
  */
-window.startRefreshTimeout = function (override) {
+window.startRefreshTimeout = function (override?: number) {
   // may be required to remove 'paused during interaction' message in
   // status bar
   IITC.statusbar.map.update();
   if (window.refreshTimeout) clearTimeout(window.refreshTimeout);
   if (override === -1) return; // don't set a new timeout
 
-  var t = 0;
+  let t = 0;
   if (override) {
     t = override;
     // ensure override can't cause too fast a refresh if repeatedly used (e.g. lots of scrolling/zooming)
@@ -88,7 +116,7 @@ window.startRefreshTimeout = function (override) {
   } else {
     t = window.REFRESH * 1000;
 
-    var adj = window.ZOOM_LEVEL_ADJ * (18 - window.map.getZoom());
+    const adj = window.ZOOM_LEVEL_ADJ * (18 - window.map.getZoom());
     if (adj > 0) t += adj * 1000;
   }
 
@@ -114,7 +142,7 @@ window.requests._callOnRefreshFunctions = function () {
 
   window.requests._lastRefreshTime = new Date().getTime();
 
-  $.each(window.requests._onRefreshFunctions, function (ind, f) {
+  window.requests._onRefreshFunctions.forEach(function (f) {
     f();
   });
 };
@@ -125,6 +153,6 @@ window.requests._callOnRefreshFunctions = function () {
  * @function window.requests.addRefreshFunction
  * @param {Function} f - The function to add to the refresh process.
  */
-window.requests.addRefreshFunction = function (f) {
+window.requests.addRefreshFunction = function (f: () => void) {
   window.requests._onRefreshFunctions.push(f);
 };
