@@ -1,10 +1,100 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * @file These functions set up specific areas after the boot function created a basic framework.
  *       All of these functions should only ever be run once.
  * @module boot
  */
+
+/** What a plugin wrapper gives of its plugin, for About IITC; `error` is added when its setup fails. */
+interface PluginInfo {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the GM_info of the userscript manager
+  script?: { name?: string; [key: string]: any };
+  pluginId?: string;
+  error?: unknown;
+  [key: string]: unknown;
+}
+
+/** The setup function of a plugin, as its wrapper pushes it to window.bootPlugins. */
+interface PluginSetup {
+  (): void;
+  info?: PluginInfo;
+  /** a name of PRIORITIES, or a number; `normal` if none */
+  priority?: string | number;
+}
+
+/** The OverlappingMarkerSpiderfier library (core/external/oms.min.js). */
+interface Spiderfier {
+  addListener(event: 'click', listener: (marker: L.Marker) => void): void;
+  addListener(event: 'spiderfy' | 'unspiderfy', listener: (markers: L.Marker[]) => void): void;
+  addMarker(marker: L.Marker): void;
+  removeMarker(marker: L.Marker): void;
+  unspiderfy(): void;
+}
+
+interface SpiderfierConstructor {
+  new (
+    map: L.Map,
+    options?: { keepSpiderfied?: boolean; legWeight?: number; legColors?: { usual: string; highlighted: string }; [key: string]: unknown }
+  ): Spiderfier;
+}
+
+declare global {
+  interface Window {
+    /** the plugins to start, which boot empties; it then keeps the info of those started in `info` */
+    bootPlugins: PluginSetup[] & { info?: PluginInfo[] };
+    /** what the userscript manager tells of IITC itself */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the GM_info of the userscript manager
+    script_info: { script?: { [key: string]: any } };
+    /** true once IITC and the plugins have started, just before the iitcLoaded hook */
+    iitcLoaded: boolean;
+    L_NO_TOUCH: boolean;
+    OverlappingMarkerSpiderfier: SpiderfierConstructor;
+    oms: Spiderfier;
+    setupOMS(): void;
+    registerMarkerForOMS(marker: L.Marker): void;
+  }
+}
+
+/** `L.DivIcon.ColoredSvg`: the marker pin of core, in a color of its own. */
+interface ColoredSvgOptions extends L.DivIconOptions {
+  svgTemplate?: string;
+  color?: string;
+}
+
+interface ColoredSvg extends L.DivIcon {
+  options: ColoredSvgOptions;
+}
+
+interface ColoredSvgConstructor {
+  new (color?: string, options?: ColoredSvgOptions): ColoredSvg;
+  prototype: ColoredSvg;
+}
+
+declare module 'leaflet' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- the static members of Leaflet classes
+  namespace DivIcon {
+    // eslint-disable-next-line no-var -- a class core adds to Leaflet
+    var ColoredSvg: ColoredSvgConstructor;
+  }
+}
+
+// the factories of the divIcons, which boot replaces, and L.CanvasIconLayer, which it loads
+interface BootLeaflet {
+  divIcon: ((options?: L.DivIconOptions) => L.DivIcon) & { coloredSvg?: (color?: string, options?: ColoredSvgOptions) => ColoredSvg };
+  CanvasIconLayer: unknown;
+}
+
+// the parts of Leaflet that @types/leaflet leaves out, which the setup reaches
+interface DivIconPrototype {
+  initialize(this: ColoredSvg, options?: L.DivIconOptions): void;
+}
+type MapInternals = L.Map & { _container: HTMLElement };
+type MarkerInternals = L.Marker & { _map?: L.Map };
+
+// jQuery UI, which window.dialog boxes are made with
+type DialogBox = JQuery & { dialog(method: 'close'): JQuery };
+
+// filled in by the build; a constant, as esbuild would join it to a string it is added to
+const BUILD_DATE = '@build_date@';
 
 /**
  * Marks the body on browsers that refuse the bundled icon font, so its stylesheet can fall back to the accessible labels
@@ -14,20 +104,20 @@
 function setupIconFont() {
   if (!document.fonts) return;
 
-  var markUnavailable = function () {
+  const markUnavailable = function () {
     document.body.classList.add('icons-unavailable');
   };
 
   // A browser told to ignore page fonts still reports the face as loaded, so
   // the font is measured rather than asked about: its ligature collapses the
   // five characters of an icon name into a single glyph, which no fallback does
-  var isDrawn = function () {
-    var width = function (family) {
-      var probe = document.createElement('span');
+  const isDrawn = function () {
+    const width = function (family: string) {
+      const probe = document.createElement('span');
       probe.textContent = 'close';
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-size:100px;font-family:' + family;
       document.body.appendChild(probe);
-      var measured = probe.offsetWidth;
+      const measured = probe.offsetWidth;
       probe.remove();
       return measured;
     };
@@ -54,7 +144,8 @@ function setupIngressMarkers() {
   });
   L.Icon.Default.imagePath = ' '; // in order to suppress _detectIconPath (it fails with data-urls)
 
-  $(
+  document.body.insertAdjacentHTML(
+    'beforeend',
     [
       '<svg>',
       // search.js, distance-to-portal.user.js, draw-tools.user.js
@@ -66,7 +157,7 @@ function setupIngressMarkers() {
       '</symbol>',
       '</svg>',
     ].join('\\n')
-  ).appendTo('body');
+  );
 
   L.DivIcon.ColoredSvg = L.DivIcon.extend({
     options: {
@@ -81,23 +172,23 @@ function setupIngressMarkers() {
       // L.DivIcon does not use the option `color`, but we store it here to
       // be able to simply retrieve the color for serializing markers
     },
-    initialize: function (color, options) {
-      L.DivIcon.prototype.initialize.call(this, options);
+    initialize: function (this: ColoredSvg, color?: string, options?: ColoredSvgOptions) {
+      (L.DivIcon.prototype as unknown as DivIconPrototype).initialize.call(this, options);
       if (color) {
         this.options.color = color;
       }
-      this.options.html = L.Util.template(this.options.svgTemplate, { color: this.options.color });
+      this.options.html = L.Util.template(this.options.svgTemplate!, { color: this.options.color });
     },
-  });
+  }) as unknown as ColoredSvgConstructor;
 
   // Leaflet v2 backwards compability
   /** @deprecated use: d = new L.DivIcon() */
-  L.divIcon = function (options) {
+  (L as unknown as BootLeaflet).divIcon = function (options?: L.DivIconOptions) {
     return new L.DivIcon(options);
   };
 
   /** @deprecated use: d = new L.DivIcon.ColoredSvg() */
-  L.divIcon.coloredSvg = function (color, options) {
+  (L as unknown as BootLeaflet).divIcon.coloredSvg = function (color?: string, options?: ColoredSvgOptions) {
     return new L.DivIcon.ColoredSvg(color, options);
   };
 }
@@ -114,12 +205,12 @@ function checkingIntelURL() {
       html: '<p>You are running IITC on a non-standard Intel domain. Correct behavior is not guaranteed. It is recommended to use the IITC at <a href="https://intel.ingress.com">intel.ingress.com</a></p>',
       dialogClass: 'ui-dialog-non-standard-intel',
       buttons: {
-        "Don't remind me": function () {
-          $(this).dialog('close');
+        "Don't remind me": function (this: HTMLElement) {
+          ($(this) as DialogBox).dialog('close');
           IITC.options.set('iitc.intelUrlWarning', false);
         },
-        Dismiss: function () {
-          $(this).dialog('close');
+        Dismiss: function (this: HTMLElement) {
+          ($(this) as DialogBox).dialog('close');
         },
       },
     });
@@ -150,7 +241,7 @@ window.setupOMS = function () {
   window.oms.addListener('spiderfy', function () {
     window.map.closePopup();
   });
-  window.map._container.addEventListener(
+  (window.map as MapInternals)._container.addEventListener(
     'keypress',
     function (ev) {
       if (ev.keyCode === 27) {
@@ -167,14 +258,14 @@ window.setupOMS = function () {
  * @function registerMarkerForOMS
  * @param {L.Marker} marker - The Leaflet marker to be managed by OMS.
  */
-window.registerMarkerForOMS = function (marker) {
+window.registerMarkerForOMS = function (marker: L.Marker) {
   marker.on('add', function () {
     window.oms.addMarker(marker);
   });
   marker.on('remove', function () {
     window.oms.removeMarker(marker);
   });
-  if (marker._map) {
+  if ((marker as MarkerInternals)._map) {
     // marker has already been added
     window.oms.addMarker(marker);
   }
@@ -188,7 +279,7 @@ window.registerMarkerForOMS = function (marker) {
  * @returns {Function} A loader function that loads plugins up to a specified priority.
  */
 function prepPluginsToLoad() {
-  var priorities = {
+  const priorities: Record<string, number> = {
     lowest: 100,
     low: 75,
     normal: 50,
@@ -197,9 +288,9 @@ function prepPluginsToLoad() {
     boot: -100,
   };
 
-  function getPriority(data) {
-    var v = (data && data.priority) || 'normal';
-    var prio = v in priorities ? priorities[v] : v;
+  function getPriority(data: PluginSetup | undefined) {
+    const v = (data && data.priority) || 'normal';
+    let prio = v in priorities ? priorities[v] : v;
     if (typeof prio !== 'number') {
       log.warn('wrong plugin priority specified: ', v);
       prio = priorities.normal;
@@ -213,12 +304,12 @@ function prepPluginsToLoad() {
 
   // executes setup function of plugin
   // and collects info for About IITC
-  function safeSetup(setup) {
+  function safeSetup(this: unknown, setup: PluginSetup | undefined) {
     if (!setup) {
       log.warn('plugin must provide setup function');
       return;
     }
-    var info = setup.info;
+    let info = setup.info;
     if (typeof info !== 'object') {
       log.warn('plugin does not have proper wrapper:', setup);
       info = {};
@@ -226,7 +317,7 @@ function prepPluginsToLoad() {
     try {
       setup.call(this);
     } catch (err) {
-      var name = (info.script && info.script.name) || info.pluginId;
+      const name = (info.script && info.script.name) || info.pluginId;
       log.error('error starting plugin: ' + name, '\n' + err, '\nsetup: ', setup);
       info.error = err;
     }
@@ -242,12 +333,12 @@ function prepPluginsToLoad() {
     window.bootPlugins = [];
   }
 
-  var pluginsInfo = []; // for About IITC
+  const pluginsInfo: PluginInfo[] = []; // for About IITC
   window.bootPlugins.info = pluginsInfo;
 
   // loader function returned
   // if called with parameter then load plugins with priorities up to specified
-  return function (prio) {
+  return function (prio?: string) {
     while (window.bootPlugins[0]) {
       if (prio && getPriority(window.bootPlugins[0]) > priorities[prio]) {
         break;
@@ -261,11 +352,9 @@ function prepPluginsToLoad() {
  * update Z-Index of plugins buttons in leaflet container
  */
 function updateControlBarZIndex() {
-  $('.leaflet-control-container .leaflet-top.leaflet-left')
-    .children()
-    .each((index, element) => {
-      element.style.zIndex = (10100 - index).toString();
-    });
+  document.querySelectorAll<HTMLElement>('.leaflet-control-container .leaflet-top.leaflet-left > *').forEach((element, index) => {
+    element.style.zIndex = (10100 - index).toString();
+  });
 }
 
 /**
@@ -274,7 +363,7 @@ function updateControlBarZIndex() {
  * @function boot
  */
 function boot() {
-  log.log('loading done, booting. Built: ' + '@build_date@');
+  log.log('loading done, booting. Built: ' + BUILD_DATE);
   if (window.deviceID) {
     log.log('Your device ID: ' + window.deviceID);
   }
@@ -282,7 +371,7 @@ function boot() {
   IITC.smartphone._runBeforeBoot();
   window.runOnAppBeforeBoot();
 
-  var loadPlugins = prepPluginsToLoad();
+  const loadPlugins = prepPluginsToLoad();
   loadPlugins('boot');
 
   window.setupDialogs();
@@ -334,11 +423,12 @@ try {
   '@include_raw:external/oms.min.js@';
   // eslint-disable-next-line
   '@include_raw:external/earcut.min.js@';
-  L.CanvasIconLayer = (function (module) {
+  // the libraries fill in module.exports, a function that takes Leaflet
+  (L as unknown as BootLeaflet).CanvasIconLayer = (function (module: { exports?: (leaflet: typeof L) => unknown }) {
     '@include_raw:external/rbush.min.js@';
     '@include_raw:external/leaflet.canvas-markers.js@';
     return module;
-  })({}).exports(L);
+  })({}).exports!(L);
 
   // eslint-disable-next-line
   '@include_raw:external/jquery-4.0.0.min.js@';
