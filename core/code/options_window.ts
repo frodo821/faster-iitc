@@ -1,5 +1,3 @@
-/* global IITC, L, log -- eslint */
-
 /**
  * @file The options window: the list of options pages next to the page chosen, and a search over
  *       the titles and texts of all pages. A narrow window shows the list or the page, with a way back.
@@ -8,11 +6,35 @@
  *       through sync
  */
 
+import type { OptionBlock, OptionChangedEvent, OptionsPageRegisteredEvent } from './options';
+
+/** The options window while it is open, and what it keeps between openings. */
+interface OptionsWindowView {
+  root: HTMLElement | null;
+  /** What `window.dialog` returned: the jQuery UI dialog. */
+  dialog: (JQuery & { dialog?(method: string): unknown }) | null;
+  pageId: string | undefined;
+  query: string;
+  pane: HTMLElement | null;
+  paneAdded: boolean;
+  mapButton: L.Control | null;
+}
+
+declare global {
+  interface IITCOptions {
+    open(pageId?: string): boolean;
+    refresh(pageId?: string): void;
+    _pageIds(): string[];
+    _setupWindow(): void;
+    _view: OptionsWindowView;
+  }
+}
+
 // pages of IITC itself come first, the rest follow by title
 const FIRST_PAGES = ['iitc', 'about'];
 
 // texts of a block searched for a query; titles computed when drawn are left out
-const SEARCHED = ['title', 'description', 'text'];
+const SEARCHED = ['title', 'description', 'text'] as const;
 
 // longest text the search shows under a page
 const FOUND_LENGTH = 80;
@@ -24,7 +46,7 @@ const PANE_ID = 'options';
 const LINK_ID = 'options-toolbox-link';
 
 // the window's element and its dialog while it is open; the page and the query stay between openings
-const view = {
+const view: OptionsWindowView = {
   root: null,
   dialog: null,
   pageId: undefined,
@@ -34,7 +56,14 @@ const view = {
   mapButton: null,
 };
 
-const el = (...args) => IITC.utils.createElement(...args);
+// a child createElement appends; null, undefined and false are left out
+type Child = Node | string | null | undefined | false;
+
+const el = <K extends string>(
+  tag: K,
+  props?: Record<string, unknown>,
+  ...children: Child[]
+): K extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[K] : HTMLElement => IITC.utils.createElement(tag, props, ...children);
 
 /**
  * Ids of the registered pages in the order the window lists them
@@ -45,14 +74,14 @@ const el = (...args) => IITC.utils.createElement(...args);
  */
 const pageIds = () => {
   const pages = IITC.options._pages;
-  const rank = (id) => (FIRST_PAGES.includes(id) ? FIRST_PAGES.indexOf(id) : FIRST_PAGES.length);
+  const rank = (id: string) => (FIRST_PAGES.includes(id) ? FIRST_PAGES.indexOf(id) : FIRST_PAGES.length);
   return Object.keys(pages).sort((a, b) => rank(a) - rank(b) || String(pages[a].title ?? a).localeCompare(String(pages[b].title ?? b)));
 };
 
-const titleOf = (pageId) => String(IITC.options._pages[pageId]?.title ?? pageId);
+const titleOf = (pageId: string) => String(IITC.options._pages[pageId]?.title ?? pageId);
 
 // a block the page does not show; inside a repeat, `visible` as a function of the item counts as shown
-const hidden = (block, inRepeat) => {
+const hidden = (block: OptionBlock | undefined, inRepeat: boolean) => {
   if (typeof block?.visible !== 'function') return block?.visible === false;
   if (inRepeat) return false;
   try {
@@ -64,10 +93,10 @@ const hidden = (block, inRepeat) => {
 };
 
 // texts of the blocks shown, the ones inside a repeat too
-const blockTexts = (blocks, inRepeat = false) =>
+const blockTexts = (blocks: OptionBlock[] | undefined, inRepeat = false): string[] =>
   (blocks ?? []).flatMap((block) => {
     if (hidden(block, inRepeat)) return [];
-    const own = SEARCHED.filter((name) => typeof block?.[name] === 'string').map((name) => block[name]);
+    const own = SEARCHED.filter((name) => typeof block?.[name] === 'string').map((name) => block[name] as string);
     return block?.type === 'repeat' ? [...own, ...blockTexts(block.blocks, true)] : own;
   });
 
@@ -80,7 +109,7 @@ const blockTexts = (blocks, inRepeat = false) =>
  * @returns {string[]|null} Texts of the page's blocks that match, empty when only the page title does;
  *                          null when nothing on the page matches
  */
-const search = (pageId, query) => {
+const search = (pageId: string, query: string): string[] | null => {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
   // the sections of extensions are searched with their titles
@@ -90,21 +119,22 @@ const search = (pageId, query) => {
   return titleOf(pageId).toLowerCase().includes(needle) ? [] : null;
 };
 
-const shorten = (text) => (text.length > FOUND_LENGTH ? `${text.slice(0, FOUND_LENGTH - 1)}…` : text);
+const shorten = (text: string) => (text.length > FOUND_LENGTH ? `${text.slice(0, FOUND_LENGTH - 1)}…` : text);
 
 const isOpen = () => view.root !== null && view.root.isConnected;
 
-const part = (className) => view.root.querySelector(`.${className}`);
+const part = (className: string) => view.root!.querySelector<HTMLElement>(`.${className}`)!;
 
 const content = () => part('iitc-options-content');
 
-const navLink = (pageId) => [...view.root.querySelectorAll('.iitc-options-page-link')].find((link) => link.dataset.page === pageId);
+const navLink = (pageId: string | undefined) =>
+  [...view.root!.querySelectorAll<HTMLElement>('.iitc-options-page-link')].find((link) => link.dataset.page === pageId);
 
-const isHidden = (element) => element.ownerDocument.defaultView.getComputedStyle(element).display === 'none';
+const isHidden = (element: HTMLElement) => element.ownerDocument.defaultView!.getComputedStyle(element).display === 'none';
 
 // the tooltip of a page in the list, telling its access key; none on a touch screen, where a tap that opens
 // the page would show it
-const accessKeyHint = (pageId) => {
+const accessKeyHint = (pageId: string) => {
   const accesskey = IITC.options._pages[pageId]?.accesskey;
   if (!accesskey || window.matchMedia?.('(hover: none)').matches) return undefined;
   return `Access key [${accesskey}]`;
@@ -113,10 +143,10 @@ const accessKeyHint = (pageId) => {
 // draws the list again; the focus stays on the page it was on
 const drawNav = () => {
   const list = part('iitc-options-pages');
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.page : undefined;
+  const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.page : undefined;
   const entries = pageIds()
-    .map((pageId) => [pageId, search(pageId, view.query)])
-    .filter(([, found]) => found !== null)
+    .map((pageId) => [pageId, search(pageId, view.query)] as const)
+    .filter((entry): entry is readonly [string, string[]] => entry[1] !== null)
     .map(([pageId, found]) =>
       el(
         'li',
@@ -149,11 +179,11 @@ const drawPage = () => {
 };
 
 // shows a page; in a narrow window it takes the place of the list, and the focus moves to the way back
-const choose = (pageId) => {
+const choose = (pageId: string) => {
   const another = pageId !== view.pageId;
   view.pageId = pageId;
-  view.root.dataset.view = 'page';
-  view.root.querySelectorAll('.iitc-options-page-link').forEach((link) => {
+  view.root!.dataset.view = 'page';
+  view.root!.querySelectorAll<HTMLElement>('.iitc-options-page-link').forEach((link) => {
     if (link.dataset.page === pageId) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
@@ -168,7 +198,7 @@ const choose = (pageId) => {
 };
 
 // the window, showing the page in a narrow window too when `showPage` is set
-const build = (showPage) => {
+const build = (showPage: boolean) => {
   const searchInput = el('input', {
     type: 'search',
     className: 'iitc-options-search',
@@ -201,7 +231,7 @@ const build = (showPage) => {
       className: 'iitc-options-back',
       'aria-label': 'Back to the list of pages',
       onclick: () => {
-        view.root.dataset.view = 'list';
+        view.root!.dataset.view = 'list';
         (navLink(view.pageId) ?? searchInput).focus();
       },
     },
@@ -225,9 +255,9 @@ const build = (showPage) => {
 };
 
 // a page to show: the one chosen last while it is still registered, or the first
-const currentPage = () => (IITC.options._pages[view.pageId] ? view.pageId : pageIds()[0]);
+const currentPage = () => (IITC.options._pages[view.pageId as string] ? view.pageId : pageIds()[0]);
 
-const openDialog = (showPage) => {
+const openDialog = (showPage: boolean) => {
   view.dialog = window.dialog({
     id: 'iitc-options',
     title: 'Options',
@@ -245,7 +275,7 @@ const openDialog = (showPage) => {
 };
 
 // no close button: the app leaves the pane by showing another
-const openPane = (showPage) => {
+const openPane = (showPage: boolean) => {
   view.pane = el('div', { id: 'iitc-options-pane', className: 'iitc-options-pane' }, build(showPage));
   document.body.append(view.pane);
 };
@@ -256,7 +286,7 @@ const closePane = () => {
   view.root = null;
 };
 
-const display = (pageId) => {
+const display = (pageId: string | undefined) => {
   const showPage = pageId !== undefined;
 
   if (isOpen()) {
@@ -276,7 +306,7 @@ const display = (pageId) => {
 };
 
 // the page open() asked for before it switched to the pane
-let paneRequest;
+let paneRequest: { pageId: string | undefined } | undefined;
 
 const entry = () => {
   if (!window.useAppPanes()) return 'button';
@@ -301,7 +331,7 @@ const entry = () => {
  * // the page opened from the plugin's own code, such as a link in its dialog
  * IITC.options.open('my-plugin');
  */
-const open = (pageId) => {
+const open = (pageId?: string) => {
   if (pageId !== undefined && !IITC.options._pages[pageId]) {
     log.warn(`options: no page "${pageId}" to open`);
     return false;
@@ -325,7 +355,7 @@ const open = (pageId) => {
  * @memberof IITC.options
  * @param {string} [pageId] - Redraws only if this page is shown; all shortcuts are updated without it
  */
-const refresh = (pageId) => {
+const refresh = (pageId?: string) => {
   (pageId === undefined ? Object.keys(IITC.options._pages) : [pageId]).forEach(updateShortcut);
   if (!isOpen() || (pageId !== undefined && pageId !== view.pageId)) return;
   IITC.options._redrawLater(content());
@@ -334,11 +364,11 @@ const refresh = (pageId) => {
 // a change made on the page redraws it already; this follows changes made elsewhere, such as by sync, of the
 // options the page and the sections extensions add to it declare. Options of other pages are left to
 // refresh, so an open select is not closed by unrelated changes
-const onOptionChanged = ({ key }) => {
-  if (isOpen() && IITC.options._pages[view.pageId] && IITC.options._definitions[key]?.pageId === view.pageId) IITC.options._redrawLater(content());
+const onOptionChanged = ({ key }: OptionChangedEvent) => {
+  if (isOpen() && IITC.options._pages[view.pageId!] && IITC.options._definitions[key]?.pageId === view.pageId) IITC.options._redrawLater(content());
 };
 
-const onPageRegistered = ({ pageId }) => {
+const onPageRegistered = ({ pageId }: OptionsPageRegisteredEvent) => {
   if (!isOpen()) return;
   drawNav();
   if (pageId !== view.pageId) return;
@@ -346,13 +376,13 @@ const onPageRegistered = ({ pageId }) => {
   IITC.options._redrawLater(content());
 };
 
-const shortcutId = (pageId) => `options-shortcut-${pageId}`;
+const shortcutId = (pageId: string) => `options-shortcut-${pageId}`;
 
 // the shortcut arguments each button was drawn with, so a refresh that changes nothing leaves the toolbox alone
-const drawnShortcuts = new Map();
+const drawnShortcuts = new Map<string, string>();
 
 // the arguments of a page's toolbox button, or undefined when the page has none
-const shortcutOf = (pageId) => {
+const shortcutOf = (pageId: string): Record<string, unknown> | undefined => {
   const page = IITC.options._pages[pageId];
   if (!page?.shortcut || IITC.options.get('iitc.toolboxShortcuts') === false) return undefined;
   let args = page.shortcut;
@@ -379,7 +409,7 @@ const accessKeyLinks = () => {
 };
 
 // keeps the access key of a page working while the page has no toolbox button
-const updateAccessKey = (pageId, hasButton) => {
+const updateAccessKey = (pageId: string, hasButton: boolean) => {
   const accesskey = IITC.options._pages[pageId]?.accesskey;
   const link = document.getElementById(`options-access-key-${pageId}`);
   if (hasButton || !accesskey) {
@@ -395,7 +425,7 @@ const updateAccessKey = (pageId, hasButton) => {
 
 // adds, updates or removes the toolbox button of a page, as its declaration and iitc.toolboxShortcuts say;
 // the access key of the page moves to a hidden link when there is no button
-const updateShortcut = (pageId) => {
+const updateShortcut = (pageId: string) => {
   const args = IITC.toolbox ? shortcutOf(pageId) : undefined;
   updateAccessKey(pageId, Boolean(args));
   if (!IITC.toolbox) return;
@@ -414,7 +444,7 @@ const updateShortcut = (pageId) => {
   IITC.toolbox.addButton({ ...args, id, action: () => open(pageId) });
 };
 
-const setMapButton = (wanted) => {
+const setMapButton = (wanted: boolean) => {
   if (!wanted) {
     view.mapButton?.remove();
     view.mapButton = null;
@@ -437,7 +467,7 @@ const setMapButton = (wanted) => {
                 href: '#',
                 role: 'button',
                 'data-popover': accessKeyHint(pageId),
-                onclick: (event) => {
+                onclick: (event: Event) => {
                   event.preventDefault();
                   open(pageId);
                 },
@@ -457,7 +487,7 @@ const setMapButton = (wanted) => {
             role: 'button',
             title: 'IITC and plugin options',
             'aria-label': 'Options',
-            onclick: (event) => {
+            onclick: (event: Event) => {
               event.preventDefault();
               open();
             },
@@ -501,12 +531,12 @@ const updateEntry = () => {
 Object.assign(IITC.options, { open, refresh, _pageIds: pageIds, _setupWindow: updateEntry, _view: view });
 
 // handlers return nothing: a false would stop the remaining hook handlers
-window.addHook('optionChanged', (event) => {
+window.addHook('optionChanged', (event: OptionChangedEvent) => {
   onOptionChanged(event);
   if (event.key === 'iitc.toolboxShortcuts') Object.keys(IITC.options._pages).forEach(updateShortcut);
   if (event.key === 'iitc.optionsPane') updateEntry();
 });
-window.addHook('paneChanged', (pane) => {
+window.addHook('paneChanged', (pane: string) => {
   if (pane === PANE_ID) {
     const request = paneRequest;
     paneRequest = undefined;
@@ -517,7 +547,7 @@ window.addHook('paneChanged', (pane) => {
     closePane();
   }
 });
-window.addHook('optionsPageRegistered', (event) => {
+window.addHook('optionsPageRegistered', (event: OptionsPageRegisteredEvent) => {
   onPageRegistered(event);
   updateShortcut(event.pageId);
 });
