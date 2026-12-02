@@ -1,4 +1,119 @@
-/* global IITC, L, log -- eslint */
+/**
+ * A game entity of the map data: guid, timestamp, and the data, whose first item is its type: 'p' portal,
+ * 'e' link, 'r' field.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data as the Intel server sends it
+export type GameEntity = [guid: string, timestamp: number, data: any[]];
+
+/** The data of a link layer, `link.options.data`: the true longitudes of its portals. */
+export interface LinkData {
+  timestamp: number;
+  team: string;
+  oGuid: string;
+  oLatE6: number;
+  oLngE6: number;
+  dGuid: string;
+  dLatE6: number;
+  dLngE6: number;
+}
+
+interface PointE6 {
+  latE6: number;
+  lngE6: number;
+}
+
+/** The data of a field layer, `field.options.data`: the true longitudes of its corners. */
+export interface FieldData {
+  timestamp: number;
+  team: string;
+  points: Array<PointE6 & { guid: string }>;
+}
+
+interface EntityOptions<Data> {
+  team: number;
+  ent: GameEntity;
+  guid: string;
+  timestamp: number;
+  data: Data;
+}
+
+/** A link or field, as the renderer creates them (L.GeodesicPolyline, L.GeodesicPolygon). */
+interface EntityShape<Data> extends L.Polyline {
+  options: L.PolylineOptions & EntityOptions<Data>;
+}
+type LinkLayer = EntityShape<LinkData>;
+type FieldLayer = EntityShape<FieldData>;
+
+/** What the renderer uses of a portal marker (see IITC.portal.marker). */
+interface PortalMarker extends L.CircleMarker {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- portal data, decoded by window.decodeArray
+  options: L.CircleMarkerOptions & { data: any };
+  willUpdate(details: unknown): boolean;
+  updateDetails(details: unknown): void;
+  getDetails(): unknown;
+}
+
+/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. */
+interface GeodesicLeaflet {
+  geodesicPolyline(latlngs: L.LatLngExpression[], options: L.PolylineOptions & EntityOptions<LinkData>): LinkLayer;
+  geodesicPolygon(latlngs: L.LatLngExpression[], options: L.PolylineOptions & EntityOptions<FieldData>): FieldLayer;
+}
+
+/** The renderer of a vector layer (see IITC.map.setupVectors), as the entities name it. */
+interface VectorRenderers {
+  shapes: L.Renderer;
+  portals: L.Renderer;
+}
+
+// plugins see a plain constructor function, with its methods on the prototype, as before
+export interface Renderer {
+  portalMarkerScale: number | undefined;
+  worldAnchorLng: number;
+  deletedGuid: Record<string, true>;
+  seenPortalsGuid: Record<string, true>;
+  seenLinksGuid: Record<string, true>;
+  seenFieldsGuid: Record<string, true>;
+  startRenderPass(bounds: L.LatLngBounds): void;
+  clearPortalsOutsideBounds(bounds: L.LatLngBounds): void;
+  clearLinksOutsideBounds(bounds: L.LatLngBounds): void;
+  clearFieldsOutsideBounds(bounds: L.LatLngBounds): void;
+  processTileData(tiledata: { deletedGameEntityGuids?: string[]; gameEntities?: GameEntity[] }): void;
+  processDeletedGameEntityGuids(deleted: string[]): void;
+  processGameEntities(entities: GameEntity[], details?: string): void;
+  endRenderPass(): void;
+  bringPortalsToFront(): void;
+  deleteEntity(guid: string): void;
+  deletePortalEntity(guid: string): void;
+  deleteLinkEntity(guid: string): void;
+  deleteFieldEntity(guid: string): void;
+  createPlaceholderPortalEntity(guid: string, latE6: number, lngE6: number, team: string, timestamp?: number): void;
+  createPortalEntity(ent: GameEntity, details?: string): PortalMarker;
+  createFieldEntity(ent: GameEntity): void;
+  createLinkEntity(ent: GameEntity): void;
+  rescalePortalMarkers(): void;
+  addPortalToMapLayer(portal: PortalMarker): void;
+  removePortalFromMapLayer(portal: PortalMarker): void;
+  placeOnWorldCopy(): void;
+}
+
+interface RendererConstructor {
+  new (): Renderer;
+  prototype: Renderer;
+  WORLD_ANCHOR_MARGIN: number;
+  LINK_STYLE: L.PolylineOptions;
+  FIELD_STYLE: L.PolylineOptions;
+}
+
+declare global {
+  interface IITCMap {
+    Renderer: RendererConstructor;
+    vectors: VectorRenderers | undefined;
+  }
+  interface Window {
+    // legacy alias of IITC.map.Renderer
+    Render: RendererConstructor;
+  }
+}
 
 /**
  * Manages rendering of map data (portals, links, fields) into Leaflet.
@@ -6,7 +121,7 @@
  * @memberof IITC.map
  * @class Renderer
  */
-IITC.map.Renderer = function () {
+IITC.map.Renderer = function (this: Renderer) {
   this.portalMarkerScale = undefined;
 
   // longitude every entity is drawn around: each one goes to its world copy nearest this anchor
@@ -26,7 +141,7 @@ IITC.map.Renderer = function () {
     // which would draw every tile twice
     window.map.on('zoomend', () => this.rescalePortalMarkers());
   }
-};
+} as unknown as RendererConstructor;
 
 /**
  * How far in degrees the map center may move away from the world anchor before every entity is placed again.
@@ -91,7 +206,7 @@ IITC.map.Renderer.prototype.startRenderPass = function (bounds) {
  */
 IITC.map.Renderer.prototype.clearPortalsOutsideBounds = function (bounds) {
   for (const guid in window.portals) {
-    const p = window.portals[guid];
+    const p: PortalMarker = window.portals[guid];
     // clear portals outside visible bounds - unless it's the selected portal, or it's relevant to artifacts
     if (!bounds.contains(p.getLatLng()) && guid !== window.selectedPortal && !window.artifact.isInterestingPortal(guid)) {
       // remove the marker as a layer first
@@ -110,12 +225,13 @@ IITC.map.Renderer.prototype.clearPortalsOutsideBounds = function (bounds) {
  */
 IITC.map.Renderer.prototype.clearLinksOutsideBounds = function (bounds) {
   for (const guid in window.links) {
-    const l = window.links[guid];
+    const l: LinkLayer = window.links[guid];
 
     // NOTE: our geodesic lines can have lots of intermediate points. the bounds calculation hasn't been optimised for this
     // so can be particularly slow. a simple bounds check based on start+end point will be good enough for this check
-    const lls = l.getLatLngs();
-    const linkBounds = new L.LatLngBounds(lls);
+    const lls = l.getLatLngs() as L.LatLng[];
+    // Leaflet takes LatLng objects as well as tuples
+    const linkBounds = new L.LatLngBounds(lls as unknown as L.LatLngBoundsLiteral);
 
     if (!bounds.intersects(linkBounds)) {
       this.deleteLinkEntity(guid);
@@ -132,12 +248,13 @@ IITC.map.Renderer.prototype.clearLinksOutsideBounds = function (bounds) {
  */
 IITC.map.Renderer.prototype.clearFieldsOutsideBounds = function (bounds) {
   for (const guid in window.fields) {
-    const f = window.fields[guid];
+    const f: FieldLayer = window.fields[guid];
 
     // NOTE: our geodesic polys can have lots of intermediate points. the bounds calculation hasn't been optimised for this
     // so can be particularly slow. a simple bounds check based on corner points will be good enough for this check
-    const lls = f.getLatLngs();
-    const fieldBounds = new L.LatLngBounds([lls[0], lls[1]]).extend(lls[2]);
+    // L.Geodesic keeps the corners flat, unlike L.Polygon
+    const lls = f.getLatLngs() as L.LatLng[];
+    const fieldBounds = new L.LatLngBounds([lls[0], lls[1]] as unknown as L.LatLngBoundsLiteral).extend(lls[2]);
 
     if (!bounds.intersects(fieldBounds)) {
       this.deleteFieldEntity(guid);
@@ -269,7 +386,7 @@ IITC.map.Renderer.prototype.bringPortalsToFront = function () {
   }
 
   // artifact portals are always brought to the front, above all others
-  window.artifact.getInterestingPortals().forEach(function (guid) {
+  window.artifact.getInterestingPortals().forEach(function (guid: string) {
     if (window.portals[guid] && window.portals[guid]._map) {
       window.portals[guid].bringToFront();
     }
@@ -360,7 +477,7 @@ IITC.map.Renderer.prototype.createPlaceholderPortalEntity = function (guid, latE
   // zero will mean any other source of portal data will have a higher timestamp
   timestamp = timestamp || 0;
 
-  const ent = [
+  const ent: GameEntity = [
     guid, // ent[0] = guid
     timestamp, // ent[1] = timestamp
     // ent[2] = an array with the entity data
@@ -377,30 +494,30 @@ IITC.map.Renderer.prototype.createPlaceholderPortalEntity = function (guid, latE
 
 // pull a longitude to the world copy nearest the anchor, so an entity crossing the antimeridian
 // spans the short way round instead of ~360 degrees
-const nearestWorldCopy = (lngE6, anchorE6) => lngE6 - Math.round((lngE6 - anchorE6) / (360 * 1e6)) * 360 * 1e6;
+const nearestWorldCopy = (lngE6: number, anchorE6: number) => lngE6 - Math.round((lngE6 - anchorE6) / (360 * 1e6)) * 360 * 1e6;
 
 // lay out a link or field on a single world copy: the points stay continuous across the antimeridian
 // and the whole shape goes to the copy nearest the anchor, independent of the tile that delivered it
-const worldCopyLatLngs = (points, anchorE6) => {
+const worldCopyLatLngs = (points: PointE6[], anchorE6: number) => {
   const lngsE6 = points.map((point) => nearestWorldCopy(point.lngE6, points[0].lngE6));
   const midE6 = (Math.min(...lngsE6) + Math.max(...lngsE6)) / 2;
   const offsetE6 = nearestWorldCopy(midE6, anchorE6) - midE6;
   return points.map((point, i) => new L.LatLng(point.latE6 / 1e6, (lngsE6[i] + offsetE6) / 1e6));
 };
 
-const linkEnds = (data) => [
+const linkEnds = (data: LinkData): PointE6[] => [
   { latE6: data.oLatE6, lngE6: data.oLngE6 },
   { latE6: data.dLatE6, lngE6: data.dLngE6 },
 ];
 
 // move a drawn link or field to the given world copy
-const moveShapeToWorldCopy = (shape, latlngs) => {
-  if (shape.getLatLngs()[0].lng !== latlngs[0].lng) shape.setLatLngs(latlngs);
+const moveShapeToWorldCopy = (shape: L.Polyline, latlngs: L.LatLng[]) => {
+  if ((shape.getLatLngs() as L.LatLng[])[0].lng !== latlngs[0].lng) shape.setLatLngs(latlngs);
 };
 
 // move a portal marker to the given world copy - its data keeps the true longitude
 // the stored point is mutated in place, so layers sharing it (labels, ornaments) follow the marker
-const moveToWorldCopy = (portal, lng) => {
+const moveToWorldCopy = (portal: L.CircleMarker, lng: number) => {
   const pos = portal.getLatLng();
   if (pos.lng === lng) return;
   pos.lng = lng;
@@ -510,7 +627,7 @@ IITC.map.Renderer.prototype.createFieldEntity = function (ent) {
     // type: ent[2][0],
     timestamp: ent[1],
     team: ent[2][1],
-    points: ent[2][2].map(function (arr) {
+    points: ent[2][2].map(function (arr: [string, number, number]) {
       return { guid: arr[0], latE6: arr[1], lngE6: arr[2] };
     }),
   };
@@ -538,7 +655,7 @@ IITC.map.Renderer.prototype.createFieldEntity = function (ent) {
   const team = window.teamStringToId(ent[2][1]);
   const latlngs = worldCopyLatLngs(data.points, this.worldAnchorLng * 1e6);
 
-  const poly = L.geodesicPolygon(latlngs, {
+  const poly = (L as unknown as GeodesicLeaflet).geodesicPolygon(latlngs, {
     fillColor: window.COLORS[team],
     ...IITC.map.Renderer.FIELD_STYLE,
     stroke: false,
@@ -607,7 +724,7 @@ IITC.map.Renderer.prototype.createLinkEntity = function (ent) {
 
   const team = window.teamStringToId(ent[2][1]);
   const latlngs = worldCopyLatLngs(linkEnds(data), this.worldAnchorLng * 1e6);
-  const poly = L.geodesicPolyline(latlngs, {
+  const poly = (L as unknown as GeodesicLeaflet).geodesicPolyline(latlngs, {
     color: window.COLORS[team],
     ...IITC.map.Renderer.LINK_STYLE,
     interactive: false,
