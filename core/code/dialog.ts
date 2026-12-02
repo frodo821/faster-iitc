@@ -1,9 +1,62 @@
-/* global log -- eslint */
-
 /**
  * @file Dialogs inspired by TES III: Morrowind. Long live House Telvanni.
  * @module dialog
  */
+
+/** A callback of the dialog, called on its content element. */
+type DialogCallback = (this: HTMLElement) => void;
+
+/** Options of window.dialog; the others are options of jQuery UI dialog, given through. */
+export interface DialogOptions {
+  text?: string;
+  html?: string | Element | JQuery;
+  title?: string;
+  modal?: boolean;
+  id?: string;
+  closeCallback?: DialogCallback;
+  collapseCallback?: DialogCallback;
+  expandCallback?: DialogCallback;
+  collapseExpandCallback?: (this: HTMLElement, collapsing: boolean) => void;
+  focusCallback?: DialogCallback;
+  blurCallback?: DialogCallback;
+  /** @deprecated use `classes['ui-dialog']` */
+  dialogClass?: string;
+  classes?: Record<string, string | undefined>;
+  draggable?: boolean;
+  buttons?: Record<string, (this: HTMLElement, event: Event) => void> | object[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the options of jQuery UI dialog, which has no types here
+  [option: string]: any;
+}
+
+/** The content element of a jQuery UI dialog, as window.dialog returns it; jQuery UI has no types here. */
+export type DialogBox = JQuery & {
+  dialog(options: DialogOptions): DialogBox;
+  dialog(method: 'widget'): JQuery & { draggable(method: 'option', name: string, value: unknown): JQuery };
+  dialog(method: 'isOpen'): boolean;
+  dialog(method: 'instance'): object | undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- jQuery UI dialog options
+  dialog(method: 'option'): Record<string, any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- jQuery UI dialog options
+  dialog(method: 'option', name: string): any;
+  dialog(method: 'option', name: string, value: unknown): DialogBox;
+  dialog(method: 'open' | 'close' | 'destroy' | 'moveToTop'): DialogBox;
+};
+
+declare global {
+  interface Window {
+    DIALOG_ID: number;
+    /** The content element of each open dialog, by the id of the element. */
+    DIALOGS: Record<string, HTMLElement>;
+    DIALOG_COUNT: number;
+    /** The content element of the dialog last focused. */
+    DIALOG_FOCUS: HTMLElement | null;
+    /** Duration of the slides of collapse and expand; unset, the default of jQuery. */
+    DIALOG_SLIDE_DURATION?: number;
+    dialog(options?: DialogOptions): DialogBox;
+    alert(text: string, isHTML?: boolean, closeCallback?: DialogCallback): DialogBox;
+    setupDialogs(): void;
+  }
+}
 
 /**
  * The global ID of onscreen dialogs. Starts at 0.
@@ -44,14 +97,14 @@ window.DIALOG_ID = 0;
  *  options.dialogClass is deprecated!
  *  use options.classes['ui-dialog'] = "myclass"
  */
-window.dialog = function (options) {
+window.dialog = function (options?: DialogOptions) {
   // Override for smartphones. Preserve default behavior and create a modal dialog.
   options = options || {};
 
   // Build an identifier for this dialog
-  var id = 'dialog-' + (options.modal ? 'modal' : options.id ? options.id : 'anon-' + window.DIALOG_ID++);
-  var jqID = '#' + id;
-  var html = '';
+  const id = 'dialog-' + (options.modal ? 'modal' : options.id ? options.id : 'anon-' + window.DIALOG_ID++);
+  const jqID = '#' + id;
+  let html: DialogOptions['html'] = '';
 
   // Convert text to HTML if necessary
   if (options.text) {
@@ -68,14 +121,14 @@ window.dialog = function (options) {
 
   // Modal dialogs should not be draggable
   if (options.modal) {
-    options.classes['ui-dialog'] = (options.classes['ui-dialog'] ? options.classes['ui-dialog'] + ' ' : '') + 'ui-dialog-modal';
+    options.classes!['ui-dialog'] = (options.classes!['ui-dialog'] ? options.classes!['ui-dialog'] + ' ' : '') + 'ui-dialog-modal';
     options.draggable = false;
   }
 
   // Close out existing dialogs.
   if (window.DIALOGS[id]) {
     try {
-      var selector = $(window.DIALOGS[id]);
+      const selector = $(window.DIALOGS[id]) as DialogBox;
       selector.dialog('close');
       selector.remove();
     } catch {
@@ -83,18 +136,19 @@ window.dialog = function (options) {
     }
   }
 
-  // there seems to be a bug where width/height are set to a fixed value after moving a dialog
+  // there seems to be a bug where width/height are set to a fixed value after moving a dialog;
+  // called only once the dialog below is made
   function sizeFix() {
     if (dialog.data('collapsed')) return;
 
-    var options = dialog.dialog('option');
+    const options = dialog.dialog('option');
     dialog.dialog('option', 'height', options.height);
     dialog.dialog('option', 'width', options.width);
   }
 
   // Create the window, appending a div to the body
   $('body').append('<div id="' + id + '"></div>');
-  var dialog = $(jqID).dialog(
+  const dialog = ($(jqID) as DialogBox).dialog(
     $.extend(
       true,
       {
@@ -104,14 +158,14 @@ window.dialog = function (options) {
         closeText: '',
         title: '',
         buttons: {
-          OK: function () {
-            $(this).dialog('close');
+          OK: function (this: HTMLElement) {
+            ($(this) as DialogBox).dialog('close');
           },
         },
-        open: function () {
-          var titlebar = $(this).closest('.ui-dialog').find('.ui-dialog-titlebar');
+        open: function (this: HTMLElement) {
+          const titlebar = $(this).closest('.ui-dialog').find('.ui-dialog-titlebar');
           titlebar.find('.ui-dialog-title').addClass('ui-dialog-title-active').addClass('text-overflow-ellipsis');
-          var close = titlebar.find('.ui-dialog-titlebar-close');
+          const close = titlebar.find('.ui-dialog-titlebar-close');
 
           // Title should not show up on mouseover
           close.removeAttr('title').addClass('ui-dialog-titlebar-button');
@@ -123,16 +177,16 @@ window.dialog = function (options) {
           // todo: watch height changes and adapt automatically
           titlebar.on('dblclick', sizeFix);
 
-          if (!$(this).dialog('option', 'modal')) {
+          if (!($(this) as DialogBox).dialog('option', 'modal')) {
             // Start out with a cloned version of the close button
-            var collapse = close.clone();
+            const collapse = close.clone();
 
             // Change it into a collapse button and set the click handler
             collapse.addClass('ui-dialog-titlebar-button-collapse ui-dialog-titlebar-button-collapse-expanded');
             collapse.on(
               'click',
-              function () {
-                var collapsed = $(this).data('collapsed') === true;
+              function (this: HTMLElement) {
+                const collapsed = $(this).data('collapsed') === true;
 
                 // Toggle collapsed state
                 $(this).data('collapsed', !collapsed);
@@ -149,10 +203,10 @@ window.dialog = function (options) {
                 }
 
                 // Find the button pane and content dialog in this ui-dialog, and add or remove the 'hidden' class.
-                var dialog = $(this).closest('.ui-dialog');
-                var content = dialog.find('.ui-dialog-content');
-                var buttonpane = dialog.find('.ui-dialog-buttonpane');
-                var button = dialog.find('.ui-dialog-titlebar-button-collapse');
+                const dialog = $(this).closest('.ui-dialog');
+                const content = dialog.find('.ui-dialog-content');
+                const buttonpane = dialog.find('.ui-dialog-buttonpane');
+                const button = dialog.find('.ui-dialog-titlebar-button-collapse');
 
                 // Slide toggle
                 $(this).css('height', '');
@@ -184,9 +238,11 @@ window.dialog = function (options) {
           window.DIALOGS[$(this).data('id')] = this;
           window.DIALOG_COUNT++;
 
-          log.debug('window.dialog: ' + $(this).data('id') + ' (' + $(this).dialog('option', 'title') + ') opened. ' + window.DIALOG_COUNT + ' remain.');
+          log.debug(
+            'window.dialog: ' + $(this).data('id') + ' (' + ($(this) as DialogBox).dialog('option', 'title') + ') opened. ' + window.DIALOG_COUNT + ' remain.'
+          );
         },
-        close: function () {
+        close: function (this: HTMLElement) {
           // Run the close callback if we have one
           if ($(this).data('closeCallback')) {
             $(this).data('closeCallback').bind(this)();
@@ -201,19 +257,21 @@ window.dialog = function (options) {
           delete window.DIALOGS[$(this).data('id')];
 
           window.DIALOG_COUNT--;
-          log.debug('window.dialog: ' + $(this).data('id') + ' (' + $(this).dialog('option', 'title') + ') closed. ' + window.DIALOG_COUNT + ' remain.');
+          log.debug(
+            'window.dialog: ' + $(this).data('id') + ' (' + ($(this) as DialogBox).dialog('option', 'title') + ') closed. ' + window.DIALOG_COUNT + ' remain.'
+          );
 
           // remove from DOM and destroy
-          $(this).dialog('destroy').remove();
+          ($(this) as DialogBox).dialog('destroy').remove();
         },
-        focus: function () {
+        focus: function (this: HTMLElement) {
           if ($(this).data('focusCallback')) {
             $(this).data('focusCallback').bind(this)();
           }
 
           // Blur the window currently in focus unless we're gaining focus
           if (window.DIALOG_FOCUS && $(window.DIALOG_FOCUS).data('id') !== $(this).data('id')) {
-            (function () {
+            (function (this: HTMLElement) {
               if ($(this).data('blurCallback')) {
                 $(this).data('blurCallback').bind(this)();
               }
@@ -233,18 +291,18 @@ window.dialog = function (options) {
 
   dialog.on('dialogdragstop dialogresizestop', sizeFix);
 
-  // Set HTML and IDs
-  dialog.html(html);
+  // Set HTML and IDs; a jQuery object is appended, as jQuery does with anything but a string
+  dialog.html(html as string | Element);
   dialog.data('id', id);
   dialog.data('jqID', jqID);
 
-  // Set callbacks
-  dialog.data('closeCallback', options.closeCallback);
-  dialog.data('collapseCallback', options.collapseCallback);
-  dialog.data('expandCallback', options.expandCallback);
-  dialog.data('collapseExpandCallback', options.collapseExpandCallback);
-  dialog.data('focusCallback', options.focusCallback);
-  dialog.data('blurCallback', options.blurCallback);
+  // Set callbacks; jQuery takes data(key, undefined) for a read, so a callback not given is left unset
+  dialog.data('closeCallback', options.closeCallback!);
+  dialog.data('collapseCallback', options.collapseCallback!);
+  dialog.data('expandCallback', options.expandCallback!);
+  dialog.data('collapseExpandCallback', options.collapseExpandCallback!);
+  dialog.data('focusCallback', options.focusCallback!);
+  dialog.data('blurCallback', options.blurCallback!);
 
   if (options.modal) {
     // ui-modal includes overrides for modal dialogs
@@ -274,8 +332,8 @@ window.dialog = function (options) {
  *
  * @returns {jQuery} The jQuery object representing the created alert dialog.
  */
-window.alert = function (text, isHTML, closeCallback) {
-  var obj = { closeCallback: closeCallback };
+window.alert = function (text: string, isHTML?: boolean, closeCallback?: DialogCallback) {
+  const obj: DialogOptions = { closeCallback: closeCallback };
   if (isHTML) {
     obj.html = text;
   } else {
