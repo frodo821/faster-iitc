@@ -1,22 +1,34 @@
-/* global IITC, log -- eslint */
-
 /**
  * @file Draws an options page from its blocks. The page is drawn again as a whole after every change made
  *       on it, so a block whose title, visibility or value depends on other options follows them without
  *       any binding. Focus, the text cursor and text typed but not applied yet survive the redraw
  */
 
+import type { OptionBlock, OptionsListItem, RegisteredPage, RegisteredSection, RepeatItem } from './options';
+
+declare global {
+  interface IITCOptions {
+    _renderPage(pageId: string, container: HTMLElement, query?: string): boolean;
+    _redrawLater(container: HTMLElement): void;
+  }
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- values of options and what handlers of plugins return */
+
+// a handler of a block, declared by a plugin
+type Handler = (...args: any[]) => any;
+
 // the lists of About and the changelogs nest no deeper
 const LIST_DEPTH = 3;
 
 // properties shown on the page; any of them may be a function of the repeated item
-const DISPLAY_PROPERTIES = ['title', 'description', 'button', 'icon', 'text', 'url', 'level', 'items', 'visible', 'enabled', 'value', 'selected'];
+const DISPLAY_PROPERTIES = ['title', 'description', 'button', 'icon', 'text', 'url', 'level', 'items', 'visible', 'enabled', 'value', 'selected'] as const;
 
 // handler a block cannot work without, by type
-const HANDLERS = { choice: 'action', action: 'action', export: 'data', import: 'onData' };
+const HANDLERS: Record<string, 'action' | 'data' | 'onData'> = { choice: 'action', action: 'action', export: 'data', import: 'onData' };
 
 // declared blocks already warned about, so a redraw does not repeat the warning
-const reported = new WeakSet();
+const reported = new WeakSet<OptionBlock>();
 
 // the declared block behind an evaluated copy
 const DECLARED = Symbol('declared');
@@ -25,7 +37,7 @@ const DECLARED = Symbol('declared');
 let lastId = 0;
 
 // the name of the group of radios a declared choice draws
-const choiceGroups = new WeakMap();
+const choiceGroups = new WeakMap<OptionBlock, string>();
 
 /**
  * What a container remembers between drawings
@@ -41,20 +53,53 @@ const choiceGroups = new WeakMap();
  * @property {boolean} pointerDown - A mouse button or a finger is down in the container
  * @property {Function} [afterPointer] - The redraw waiting for the pointer to come up
  */
-const states = new WeakMap();
+interface ContainerState {
+  pageId: string | undefined;
+  query: string;
+  messages: Map<string, Message>;
+  pending: Set<string>;
+  scheduled: boolean;
+  pointerDown: boolean;
+  afterPointer?: () => void;
+}
 
-const stateOf = (container) => {
+// a text left by an action
+interface Message {
+  text: string;
+  error?: boolean;
+}
+
+// a block with its display properties worked out for one drawing
+interface Evaluated extends Omit<OptionBlock, (typeof DISPLAY_PROPERTIES)[number]> {
+  title?: string;
+  description?: string;
+  button?: string;
+  icon?: string;
+  text?: string;
+  url?: string;
+  level?: 'info' | 'warning' | 'error';
+  items?: OptionsListItem[];
+  visible?: boolean;
+  enabled?: boolean;
+  value?: any;
+  selected?: boolean;
+  [DECLARED]: OptionBlock;
+}
+
+const states = new WeakMap<HTMLElement, ContainerState>();
+
+const stateOf = (container: HTMLElement) => {
   let state = states.get(container);
   if (state) return state;
-  state = { pageId: undefined, query: '', messages: new Map(), pending: new Set(), scheduled: false, pointerDown: false };
+  state = { pageId: undefined, query: '', messages: new Map(), pending: new Set(), scheduled: false, pointerDown: false } as ContainerState;
   states.set(container, state);
   // a redraw between the press and the release would take the pressed control away, and its click with it
   container.addEventListener('pointerdown', () => {
-    state.pointerDown = true;
+    state!.pointerDown = true;
     const released = () => {
-      state.pointerDown = false;
-      const redraw = state.afterPointer;
-      state.afterPointer = undefined;
+      state!.pointerDown = false;
+      const redraw = state!.afterPointer;
+      state!.afterPointer = undefined;
       // after the click that follows the release
       if (redraw) setTimeout(redraw);
     };
@@ -65,17 +110,24 @@ const stateOf = (container) => {
   return state;
 };
 
-const warnOnce = (block, message) => {
-  const declared = block[DECLARED] ?? block;
+const warnOnce = (block: OptionBlock | Evaluated, message: string) => {
+  const declared = (block as Partial<Evaluated>)[DECLARED] ?? block;
   if (reported.has(declared)) return;
   reported.add(declared);
   log.warn(message);
 };
 
-const el = (...args) => IITC.utils.createElement(...args);
+// a child createElement appends; null, undefined and false are left out
+type Child = Node | string | null | undefined | false;
+
+const el = <K extends string>(
+  tag: K,
+  props?: Record<string, unknown>,
+  ...children: Child[]
+): K extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[K] : HTMLElement => IITC.utils.createElement(tag, props, ...children);
 
 // a line telling how an action or a change went, with an icon of success or of failure
-const note = (text, error, role = 'status') =>
+const note = (text: string, error?: boolean, role = 'status') =>
   el(
     'div',
     { className: error ? 'iitc-options-message iitc-options-error' : 'iitc-options-message', role },
@@ -83,20 +135,21 @@ const note = (text, error, role = 'status') =>
     el('span', { className: 'iitc-options-message-text' }, text)
   );
 
-const asText = (value) => (value === undefined || value === null ? '' : String(value));
+const asText = (value: unknown) => (value === undefined || value === null ? '' : String(value));
 
 // the block with its display properties worked out for this drawing
-const evaluate = (block, item) => {
-  const result = { ...block, [DECLARED]: block };
+const evaluate = (block: OptionBlock, item?: RepeatItem) => {
+  const result: Record<string | symbol, unknown> = { ...block, [DECLARED]: block };
   for (const name of DISPLAY_PROPERTIES) {
-    if (typeof block[name] === 'function') result[name] = block[name](item);
+    const property = block[name];
+    if (typeof property === 'function') result[name] = property(item);
   }
-  return result;
+  return result as unknown as Evaluated;
 };
 
-const handlerOf = (block) => {
+const handlerOf = (block: Evaluated): Handler | undefined => {
   const name = HANDLERS[block.type];
-  if (!name || typeof block[name] === 'function') return block[name];
+  if (!name || typeof block[name] === 'function') return (block as Record<string, any>)[name];
   warnOnce(block, `options: ${block.type} block "${block.title}" has no ${name} function`);
   return undefined;
 };
@@ -109,7 +162,14 @@ const handlerOf = (block) => {
  * @private
  */
 class PageView {
-  constructor(pageId, container, section = undefined) {
+  pageId: string;
+  container: HTMLElement;
+  page: RegisteredPage;
+  state: ContainerState;
+  namespace: string;
+  prefix: string;
+
+  constructor(pageId: string, container: HTMLElement, section: (RegisteredSection & { id: string }) | undefined = undefined) {
     this.pageId = pageId;
     this.container = container;
     this.page = IITC.options._pages[pageId];
@@ -130,7 +190,7 @@ class PageView {
 
   // runs after the current task, and after the click when the pointer is down, so the control pressed or
   // tabbed to stays in place
-  later(run) {
+  later(run: () => void) {
     if (!this.state.pointerDown) {
       setTimeout(run);
       return;
@@ -156,17 +216,17 @@ class PageView {
 
   // runs the handler of an action and waits for it, then leaves the text it returns or the error it throws
   // next to the control and redraws; the control stays disabled meanwhile
-  async act(id, handler) {
+  async act(id: string, handler: () => unknown) {
     const pending = `${this.pageId}#${id}`;
     if (this.state.pending.has(pending)) return;
     this.state.pending.add(pending);
     this.state.messages.clear();
     this.redraw();
-    let message;
+    let message: Message | undefined;
     try {
       const text = await handler();
       if (typeof text === 'string' && text) message = { text };
-    } catch (e) {
+    } catch (e: any) {
       log.warn(`options: action on page "${this.pageId}" failed`, e);
       message = { text: e?.message ?? String(e), error: true };
     } finally {
@@ -177,17 +237,17 @@ class PageView {
     this.redraw();
   }
 
-  isPending(id) {
+  isPending(id: string) {
     return this.state.pending.has(`${this.pageId}#${id}`);
   }
 
   // texts left by actions of the control `id`
-  notes(id) {
+  notes(id: string) {
     return [...this.state.messages].filter(([key]) => key === id || key.startsWith(`${id}:`)).map(([, message]) => note(message.text, message.error));
   }
 
   // full key and shown value of a field; inside a repeat the value is the item's entry of `map`
-  field(block, item, map) {
+  field(block: Evaluated, item: RepeatItem | undefined, map: Record<string, any> | undefined) {
     const key = `${this.namespace}.${block.key}`;
     if (block.value !== undefined) return { key, value: block.value };
     if (!item) return { key, value: IITC.options.get(key) };
@@ -195,14 +255,14 @@ class PageView {
   }
 
   // stores a value a field was changed to; a refused value stays in the field with the reason under its row
-  change(block, item, value, input) {
+  change(block: Evaluated, item: RepeatItem | undefined, value: unknown, input: HTMLElement) {
     this.state.messages.clear();
     const key = `${this.namespace}.${block.key}`;
     const next = item ? { ...IITC.options._entries(key), [item.id]: value } : value;
     const check = IITC.options.check(key, next);
     if (check !== true || !IITC.options.set(key, next)) {
       input.setAttribute('aria-invalid', 'true');
-      const box = input.closest('.iitc-options-row, td') ?? input.parentElement;
+      const box = (input.closest('.iitc-options-row, td') ?? input.parentElement)!;
       box.querySelector('.iitc-options-error')?.remove();
       box.append(note(check === true ? 'The value could not be stored' : check, true, 'alert'));
       return;
@@ -212,7 +272,7 @@ class PageView {
 
   // a running action keeps its button focusable, marked as unavailable; act ignores it meanwhile
   // with an icon, the text is the tooltip, and shows in place of the icon while the icon font is missing
-  button(id, text, enabled, handler, icon) {
+  button(id: string, text: string, enabled: boolean, handler: (() => unknown) | undefined | false, icon?: string) {
     return el(
       'button',
       {
@@ -223,13 +283,13 @@ class PageView {
         dataset: { focusId: id },
         disabled: !enabled || !handler,
         'aria-disabled': this.isPending(id) && 'true',
-        onclick: () => this.act(id, handler),
+        onclick: () => this.act(id, handler as () => unknown),
       },
       icon ? el('iitc-icon', { fallback: text }, icon) : text
     );
   }
 
-  control(block, item, id, map) {
+  control(block: Evaluated, item: RepeatItem | undefined, id: string, map?: Record<string, any>) {
     const enabled = block.enabled !== false;
     switch (block.type) {
       case 'boolean':
@@ -262,17 +322,18 @@ class PageView {
         const onData = onFiles && typeof block.onData !== 'function' ? undefined : handlerOf(block);
         const title = asText(block.title);
         // the text onData returns tells what was imported
-        const report = (text) => (typeof text === 'string' && text ? text : 'Imported');
+        const report = (text: unknown) => (typeof text === 'string' && text ? text : 'Imported');
         const paste = async () => {
           const text = await IITC.utils.importText({ title });
           if (text === undefined) return undefined;
-          return report(await onData(text, undefined, item));
+          return report(await onData!(text, undefined, item));
         };
-        const read = async (files) => report(onFiles ? await onFiles(files, item) : await onData(files[0].text, files[0].name, item));
+        const read = async (files: { name: string; text: string }[]) =>
+          report(onFiles ? await onFiles(files, item) : await onData!(files[0].text, files[0].name, item));
         // the button waits only for reading the files: importFile never settles when no file is chosen.
         // Read later, once the press that opened the file dialog is done
         const open = () => {
-          IITC.utils.importFile({ accept: block.accept, multiple: Boolean(onFiles) }).then((files) => {
+          IITC.utils.importFile({ accept: block.accept, multiple: Boolean(onFiles) }).then((files: { name: string; text: string }[]) => {
             if (files.length) this.later(() => this.act(`${id}:open`, () => read(files)));
           });
         };
@@ -288,7 +349,7 @@ class PageView {
     }
   }
 
-  input(block, item, id, enabled, map) {
+  input(block: Evaluated, item: RepeatItem | undefined, id: string, enabled: boolean, map: Record<string, any> | undefined) {
     if (block.key === undefined) {
       warnOnce(block, `options: ${block.type} block "${block.title}" on page "${this.pageId}" has no key`);
       return undefined;
@@ -297,7 +358,7 @@ class PageView {
     // fields in a repeat have no label of their own
     const name = item ? asText(block.title) : undefined;
     const common = { dataset: { focusId: id }, disabled: !enabled, title: name, 'aria-label': name };
-    const commit = (input, next) => this.change(block, item, next, input);
+    const commit = (input: HTMLElement, next: unknown) => this.change(block, item, next, input);
 
     switch (block.type) {
       case 'boolean': {
@@ -364,7 +425,7 @@ class PageView {
 
   // a radio before the title of the item, checked on the selected one; choosing another runs the action
   // after the click, as a change does, since the action redraws the page
-  choice(block, item, id, enabled) {
+  choice(block: Evaluated, item: RepeatItem | undefined, id: string, enabled: boolean) {
     if (!item) {
       warnOnce(block, `options: choice block "${block.title}" on page "${this.pageId}" works only inside a repeat`);
       return undefined;
@@ -380,11 +441,11 @@ class PageView {
       disabled: !enabled || !action,
       dataset: { focusId: id },
     });
-    input.addEventListener('change', () => this.later(() => this.act(id, () => action(item))));
+    input.addEventListener('change', () => this.later(() => this.act(id, () => action!(item))));
     return input;
   }
 
-  list(items, depth) {
+  list(items: OptionsListItem[] | undefined, depth: number): HTMLUListElement {
     return el(
       'ul',
       { className: 'iitc-options-list' },
@@ -409,7 +470,7 @@ class PageView {
   }
 
   // the block as a row of the page; undefined for a block that is not shown or fails to draw
-  row(declared, index) {
+  row(declared: OptionBlock, index: number) {
     const id = this.prefix + index;
     try {
       return this.buildRow(declared, id);
@@ -419,7 +480,7 @@ class PageView {
     }
   }
 
-  buildRow(declared, id) {
+  buildRow(declared: OptionBlock, id: string) {
     const block = evaluate(declared);
     if (block.visible === false) return undefined;
 
@@ -472,7 +533,7 @@ class PageView {
     );
   }
 
-  cell(inner, item, id, maps) {
+  cell(inner: OptionBlock, item: RepeatItem, id: string, maps: Map<OptionBlock, any>) {
     // buttons keep to the end of the row, the title taking the room left
     const props = { className: HANDLERS[inner.type] ? 'iitc-options-cell-buttons' : undefined };
     try {
@@ -486,7 +547,7 @@ class PageView {
   }
 
   // the radio of the choice of a repeat for one item; nothing while the choice is hidden or fails
-  radio(inner, item, id) {
+  radio(inner: OptionBlock, item: RepeatItem, id: string) {
     try {
       const block = evaluate(inner, item);
       if (block.visible === false) return undefined;
@@ -497,7 +558,7 @@ class PageView {
     }
   }
 
-  repeat(block, id) {
+  repeat(block: OptionBlock, id: string) {
     const items = block.over?.() ?? [];
     // headers without rows tell nothing
     if (!items.length) return undefined;
@@ -506,8 +567,8 @@ class PageView {
     const maps = new Map(blocks.filter((inner) => inner.key !== undefined).map((inner) => [inner, IITC.options.get(`${this.namespace}.${inner.key}`)]));
     const choices = blocks.filter((inner) => inner.type === 'choice');
     for (const extra of choices.slice(1)) warnOnce(extra, `options: a repeat on page "${this.pageId}" takes one choice; "${extra.title}" is left out`);
-    const choiceId = (item) => `${id}/${item.id}/${blocks.indexOf(choices[0])}`;
-    const columns = blocks.map((inner, innerIndex) => [inner, innerIndex]).filter(([inner]) => inner.type !== 'choice');
+    const choiceId = (item: RepeatItem) => `${id}/${item.id}/${blocks.indexOf(choices[0])}`;
+    const columns = blocks.map((inner, innerIndex) => [inner, innerIndex] as const).filter(([inner]) => inner.type !== 'choice');
     const rows = items.map((item) => {
       const cells = columns.map(([inner, innerIndex]) => this.cell(inner, item, `${id}/${item.id}/${innerIndex}`, maps));
       const title = String(item.title ?? item.id);
@@ -538,10 +599,17 @@ class PageView {
 }
 
 // the focused control of the container, to give the focus back after a redraw
-const saveFocus = (container) => {
-  const active = container.ownerDocument.activeElement;
+// the control in focus before a redraw, and the text typed into it
+interface FocusState {
+  id: string;
+  value?: string;
+  selection?: [number | null, number | null];
+}
+
+const saveFocus = (container: HTMLElement) => {
+  const active = container.ownerDocument.activeElement as HTMLInputElement | null;
   if (!active || !container.contains(active) || !active.dataset?.focusId) return undefined;
-  const state = { id: active.dataset.focusId };
+  const state: FocusState = { id: active.dataset.focusId };
   if (active.tagName === 'INPUT' && (active.type === 'text' || active.type === 'number')) {
     // text typed but not applied yet
     if (active.value !== active.defaultValue) state.value = active.value;
@@ -554,15 +622,15 @@ const saveFocus = (container) => {
   return state;
 };
 
-const restoreFocus = (container, state) => {
+const restoreFocus = (container: HTMLElement, state: FocusState | undefined) => {
   if (!state) return;
-  const target = [...container.querySelectorAll('[data-focus-id]')].find((element) => element.dataset.focusId === state.id);
+  const target = [...container.querySelectorAll<HTMLInputElement>('[data-focus-id]')].find((element) => element.dataset.focusId === state.id);
   if (!target) return;
   if (state.value !== undefined) target.value = state.value;
   target.focus();
   if (state.selection?.[0] !== null && state.selection?.[0] !== undefined) {
     try {
-      target.setSelectionRange(...state.selection);
+      target.setSelectionRange(...(state.selection as [number, number]));
     } catch {
       // the control no longer takes a selection
     }
@@ -574,11 +642,11 @@ const SEARCHED_ELEMENTS =
   '.iitc-options-label, .iitc-options-text, .iitc-options-notice, .iitc-options-heading, .iitc-options-link, .iitc-options-action button';
 
 // marks what contains the query, ignoring case: the whole row of a control, otherwise the element itself
-const markMatches = (root, query) => {
+const markMatches = (root: HTMLElement, query: string) => {
   const needle = query.trim().toLowerCase();
   if (!needle) return;
   for (const element of root.querySelectorAll(SEARCHED_ELEMENTS)) {
-    if (element.textContent.toLowerCase().includes(needle)) (element.closest('.iitc-options-row') ?? element).classList.add('iitc-options-match');
+    if (element.textContent!.toLowerCase().includes(needle)) (element.closest('.iitc-options-row') ?? element).classList.add('iitc-options-match');
   }
 };
 
@@ -594,7 +662,7 @@ const markMatches = (root, query) => {
  *                           until another is given
  * @returns {boolean} False when no such page is registered
  */
-const renderPage = (pageId, container, query) => {
+const renderPage = (pageId: string, container: HTMLElement, query?: string) => {
   if (!IITC.options._pages[pageId]) {
     log.warn(`options: no page "${pageId}" to draw`);
     return false;
@@ -615,7 +683,7 @@ const renderPage = (pageId, container, query) => {
 
 // for the options window: draws the page a container shows again after the current task, and after
 // the click when the pointer is down, as after a change made on the page
-const redrawLater = (container) => {
+const redrawLater = (container: HTMLElement) => {
   const pageId = states.get(container)?.pageId;
   if (pageId) new PageView(pageId, container).scheduleRedraw();
 };
