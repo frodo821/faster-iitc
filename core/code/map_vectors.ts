@@ -1,5 +1,3 @@
-/* global IITC, L -- eslint */
-
 /**
  * @file A Leaflet renderer that draws portals, links and fields into cached canvas tiles.
  *
@@ -12,6 +10,277 @@
  * name this layer as their `renderer`, so plugins keep working with them as before. Their screen geometry
  * (`_parts`, `_rings`) is not kept up to date, except the `_point` of circle markers, which plugins read
  */
+
+/** The style of a path, as L.Path keeps it: every option has its default from the prototype. */
+export interface PathStyle {
+  stroke: boolean;
+  color: string;
+  weight: number;
+  opacity: number;
+  lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
+  dashArray: string | number[] | null;
+  /** the dash array as numbers, set by the renderer (as L.Canvas#_updateDashArray) */
+  _dashArray?: number[] | null;
+  fill: boolean;
+  fillColor: string | null;
+  fillOpacity: number;
+  fillRule: CanvasFillRule;
+  interactive: boolean;
+  radius?: number;
+}
+
+/** Latlngs of a polyline or polygon, of any nesting. */
+export type LatLngTree = L.LatLng[] | LatLngTree[];
+
+/** What the vector layers touch of the paths they draw: Leaflet internals of L.Path, L.Polyline, L.CircleMarker. */
+export interface DrawnPath extends L.Evented {
+  options: PathStyle;
+  _map: VectorMap | null | undefined;
+  _renderer?: unknown;
+  _latlng: L.LatLng;
+  _latlngs: LatLngTree;
+  /** radius in meters, of an L.Circle */
+  _mRadius?: number;
+  /** radius in pixels */
+  _radius: number;
+  _point?: L.Point;
+  _parts?: L.Point[][];
+  _project(): void;
+  _update(): void;
+  _containsPoint(point: L.Point): boolean;
+}
+
+/**
+ * A path in the spatial index, with its box in units (the projection with a scale of 1). The position and radii
+ * are those of circle markers, the rings those of lines and polygons.
+ */
+export interface IndexItem {
+  layer: DrawnPath;
+  kind: number;
+  order: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  lat: number;
+  lng: number;
+  x: number;
+  y: number;
+  radius: number | undefined;
+  unitRadius: number;
+  /** each ring as x and y in turn, in units */
+  rings: Float64Array[];
+  /** the triangles of a polygon, kept by IITC.map.GLVectorLayer */
+  triangles?: { rings: Float64Array[]; coords: Float64Array; indices: number[] };
+}
+
+interface Box {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** What the layers use of rbush (core/external/rbush.min.js). */
+interface RBush<T> {
+  insert(item: T): void;
+  remove(item: T): void;
+  search(box: Box): T[];
+}
+
+/** A CRS of a projection and a transformation, as Leaflet's own: the typings of Leaflet hide them. */
+export interface ProjectedCRS extends L.CRS {
+  projection: L.Projection;
+  transformation: L.Transformation;
+}
+
+/** The map, with the Leaflet internals the vector layers touch. */
+export interface VectorMap extends L.Map {
+  _panes: Record<string, HTMLElement>;
+  dragging: L.Handler & { moving(): boolean };
+  _iitcVectorHub?: Hub;
+  _animatingZoom?: boolean;
+  _fadeAnimated?: boolean;
+  _fireDOMEvent(e: Event, type: string, canvasTargets?: L.Evented[]): void;
+  _findEventTargets(e: Event, type: string): L.Evented[];
+  _draggableMoved(obj: L.Evented): boolean;
+  _getNewPixelOrigin(center: L.LatLngExpression, zoom: number): L.Point;
+  _createRenderer(options?: L.RendererOptions): unknown;
+}
+
+/** The event handler of the vector layers of a map. */
+interface Hub {
+  layers: VectorIndexLayer[];
+  hovered: DrawnPath | undefined;
+  lastHover: number;
+  hitTest(e: MouseEvent): DrawnPath | undefined;
+  uninstall(): void;
+}
+
+export interface VectorIndexOptions {
+  pane: string;
+  paneZIndex: number;
+  hitTest: boolean;
+  tolerance: number;
+  hitPaths?: boolean;
+  leafletGeometry?: boolean;
+  orderByKind?: boolean;
+}
+
+/** A layer that includes IITC.map.VectorIndex, as its methods see it. */
+export interface VectorIndexLayer {
+  options: VectorIndexOptions;
+  _map: VectorMap | undefined;
+  _crs: ProjectedCRS;
+  _items: Map<number, IndexItem>;
+  _tree: RBush<IndexItem>;
+  _front: number;
+  _back: number;
+  _bounds: L.Bounds;
+  _reach: number;
+  _hovered?: DrawnPath;
+  _kinds: { polygon: number; line: number; circle: number };
+  getPane(name?: string): HTMLElement | undefined;
+  _invalidate(item: IndexItem): void;
+
+  _initIndex(): void;
+  _kindStep(): number;
+  _projectCircles(): void;
+  _initPath(layer: DrawnPath): void;
+  _addPath(layer: DrawnPath): void;
+  _removePath(layer: DrawnPath): void;
+  _updatePath(layer: DrawnPath): void;
+  _updateStyle(layer: DrawnPath): void;
+  _bringToFront(layer: DrawnPath): void;
+  _bringToBack(layer: DrawnPath): void;
+  _updatePoly(): void;
+  _updateCircle(): void;
+  _unit(latlng: L.LatLng): L.Point;
+  _index(layer: DrawnPath, item?: IndexItem): IndexItem;
+  _extendReach(item: IndexItem): void;
+  hitTest(e: MouseEvent): DrawnPath | undefined;
+  _hookEvents(map: VectorMap): void;
+  _unhookEvents(map: VectorMap): void;
+  _paneZIndex(): number;
+}
+
+type VectorIndexMixin = Pick<
+  VectorIndexLayer,
+  | '_kinds'
+  | '_initIndex'
+  | '_kindStep'
+  | '_projectCircles'
+  | '_initPath'
+  | '_addPath'
+  | '_removePath'
+  | '_updatePath'
+  | '_updateStyle'
+  | '_bringToFront'
+  | '_bringToBack'
+  | '_updatePoly'
+  | '_updateCircle'
+  | '_unit'
+  | '_index'
+  | '_extendReach'
+  | 'hitTest'
+  | '_hookEvents'
+  | '_unhookEvents'
+  | '_paneZIndex'
+> &
+  ThisType<VectorIndexLayer>;
+
+interface VectorLayerOptions extends VectorIndexOptions {
+  tileSize: number;
+  updateWhenIdle: boolean;
+  updateWhenZooming: boolean;
+  updateInterval: number;
+  keepBuffer: number;
+  noWrap: boolean;
+  prefetch: number;
+  frameBudget: number;
+  software: boolean;
+}
+
+/** What tells the grid layer a tile is ready, as L.GridLayer#_tileReady. */
+type TileDone = (err: Error | null, tile: HTMLElement) => void;
+
+/** A tile canvas, with its 2D context and the callback that tells the grid layer it is drawn. */
+interface TileCanvas extends HTMLCanvasElement {
+  _iitcCtx?: CanvasRenderingContext2D;
+  _iitcDone?: TileDone;
+}
+
+interface GridTile {
+  el: TileCanvas;
+  coords: L.Coords;
+}
+
+/** A circle marker drawn once per style, in CSS pixels. */
+interface Sprite {
+  canvas: HTMLCanvasElement;
+  half: number;
+  size: number;
+}
+
+/** IITC.map.VectorLayer, as its methods see it. */
+interface VectorLayer extends VectorIndexLayer {
+  options: VectorLayerOptions;
+  _queue: Set<string>;
+  _ratio: number;
+  _sprites: Map<string, Sprite>;
+  stats: { tiles: number; items: number; ms: number };
+  _frame: number | undefined;
+  _tiles: Record<string, GridTile>;
+  _tileZoom: number | undefined;
+  getTileSize(): L.Point;
+  _tileCoordsToKey(coords: L.Coords): string;
+
+  initialize(options?: Partial<VectorLayerOptions>): void;
+  onAdd(map: VectorMap): void;
+  onRemove(map: VectorMap): void;
+  getEvents(): Record<string, (this: VectorLayer, e: L.LeafletEvent) => void>;
+  _getTiledPixelBounds(center: L.Point): L.Bounds;
+  createTile(coords: L.Coords, done: TileDone): TileCanvas;
+  _tileReady(coords: L.Coords, err: Error | null, tile: TileCanvas): void;
+  _schedule(): void;
+  _process(): void;
+  _drawTile(tile: GridTile): void;
+  _sprite(layer: DrawnPath, radius: number): Sprite;
+  _tracePath(ctx: CanvasRenderingContext2D, item: IndexItem, scale: number, ox: number, oy: number, closed: boolean, clip: L.Bounds): void;
+}
+
+/** The members of L.GridLayer the layer calls as its super class: not all in the typings of Leaflet. */
+interface GridLayerSuper {
+  initialize(this: VectorLayer, options?: Partial<VectorLayerOptions>): void;
+  onAdd(this: VectorLayer, map: VectorMap): void;
+  onRemove(this: VectorLayer, map: VectorMap): void;
+  getEvents(this: VectorLayer): Record<string, (this: VectorLayer, e: L.LeafletEvent) => void>;
+  _getTiledPixelBounds(this: VectorLayer, center: L.Point): L.Bounds;
+  _tileReady(this: VectorLayer, coords: L.Coords, err: Error | null, tile: TileCanvas): void;
+}
+
+type VectorLayerProps = Partial<VectorLayer> & { includes: VectorIndexMixin } & ThisType<VectorLayer>;
+
+/** A vector layer class, as Leaflet makes them with `extend`. */
+export interface VectorLayerClass<Layer, Options> {
+  new (options?: Partial<Options>): Layer;
+  prototype: Layer;
+}
+
+/** The renderers of the core entities, when the vector layers are on. */
+interface Vectors {
+  shapes: L.Renderer;
+  portals: L.Renderer;
+}
+
+declare global {
+  interface IITCMap {
+    VectorIndex: VectorIndexMixin;
+    VectorLayer: VectorLayerClass<VectorLayer, VectorLayerOptions>;
+    setupVectors(): Vectors | undefined;
+  }
+}
 
 // draw order: fields below links below portals; within each kind, the order of addition or of bringToFront
 const KIND_POLYGON = 0;
@@ -29,21 +298,22 @@ const CLIP_EXTENT = 1 << 14;
 // DOM events on the map that may hit a portal drawn by this layer
 const HIT_EVENTS = new Set(['click', 'preclick', 'dblclick', 'contextmenu', 'mousedown', 'mouseup']);
 
-const kindOf = (layer) => (layer instanceof L.CircleMarker ? KIND_CIRCLE : layer instanceof L.Polygon ? KIND_POLYGON : KIND_LINE);
+const kindOf = (layer: DrawnPath) => (layer instanceof L.CircleMarker ? KIND_CIRCLE : layer instanceof L.Polygon ? KIND_POLYGON : KIND_LINE);
 
 // the flat rings of a polyline or polygon of any nesting
-const collectRings = (latlngs, rings) => {
+const collectRings = (latlngs: LatLngTree, rings: L.LatLng[][]): L.LatLng[][] => {
   if (!latlngs || !latlngs.length) return rings;
-  if (L.LineUtil.isFlat(latlngs)) rings.push(latlngs);
-  else for (const nested of latlngs) collectRings(nested, rings);
+  if (L.LineUtil.isFlat(latlngs as L.LatLng[])) rings.push(latlngs as L.LatLng[]);
+  else for (const nested of latlngs as LatLngTree[]) collectRings(nested, rings);
   return rings;
 };
 
 // lines with the same key look the same drawn as one path
-const strokeKey = (o) => `${o.color}|${o.weight}|${o.opacity}|${o.stroke}|${o.fill}|${o.fillColor}|${o.fillOpacity}|${o.lineCap}|${o.lineJoin}|${o.dashArray}`;
+const strokeKey = (o: PathStyle) =>
+  `${o.color}|${o.weight}|${o.opacity}|${o.stroke}|${o.fill}|${o.fillColor}|${o.fillOpacity}|${o.lineCap}|${o.lineJoin}|${o.dashArray}`;
 
 // circle markers with the same key look the same, and share one sprite
-const circleKey = (layer, radius) => {
+const circleKey = (layer: DrawnPath, radius: number) => {
   const o = layer.options;
   return `${radius}|${o.fill}|${o.fillColor}|${o.fillOpacity}|${o.stroke}|${o.color}|${o.weight}|${o.opacity}|${o.dashArray}|${o.lineCap}|${o.fillRule}`;
 };
@@ -52,7 +322,7 @@ const circleKey = (layer, radius) => {
 const MAX_SPRITES = 2048;
 
 // as L.Canvas#_updateDashArray
-const updateDashArray = (layer) => {
+const updateDashArray = (layer: DrawnPath) => {
   const options = layer.options;
   if (typeof options.dashArray === 'string') {
     const dashArray = options.dashArray.split(/[, ]+/).map(Number);
@@ -64,7 +334,7 @@ const updateDashArray = (layer) => {
 };
 
 // as L.Canvas#_fillStroke; with `styleOnly`, sets the stroke style without drawing
-const fillStroke = (ctx, options, styleOnly) => {
+const fillStroke = (ctx: CanvasRenderingContext2D, options: PathStyle, styleOnly?: boolean) => {
   if (styleOnly) {
     ctx.setLineDash(options._dashArray || []);
     ctx.globalAlpha = options.opacity;
@@ -204,10 +474,11 @@ IITC.map.VectorIndex = {
 
   // records the geometry of a layer, in a new item or the given one, and puts the item in the spatial index
   _index: function (layer, item) {
-    if (!this._crs) this._crs = (this._map || layer._map).options.crs;
+    if (!this._crs) this._crs = (this._map || layer._map)!.options.crs as ProjectedCRS;
     const kind = kindOf(layer);
     if (!item) {
-      item = { layer, kind, order: kind * this._kindStep() + ORDER_MIDDLE + ++this._front };
+      // the other members come below, as of its kind
+      item = { layer, kind, order: kind * this._kindStep() + ORDER_MIDDLE + ++this._front } as IndexItem;
       this._items.set(L.stamp(layer), item);
     }
     if (kind === KIND_CIRCLE) {
@@ -310,26 +581,36 @@ IITC.map.VectorIndex = {
     if (!pane) return 0;
     const inline = parseInt(pane.style.zIndex, 10);
     if (!isNaN(inline)) return inline;
-    const name = Object.keys(this._map._panes).find((key) => this._map._panes[key] === pane);
-    return PANE_Z[name] || 0;
+    const panes = this._map!._panes;
+    const name = Object.keys(panes).find((key) => panes[key] === pane);
+    return (name && PANE_Z[name]) || 0;
   },
 };
 
 // z-index Leaflet gives its panes in its CSS
-const PANE_Z = { tilePane: 200, overlayPane: 400, shadowPane: 500, markerPane: 600, tooltipPane: 650, popupPane: 700 };
+const PANE_Z: Record<string, number> = { tilePane: 200, overlayPane: 400, shadowPane: 500, markerPane: 600, tooltipPane: 650, popupPane: 700 };
+
+/** What is touched of L.CanvasIconLayer (core/external/leaflet.canvas-markers.js). */
+interface CanvasIconLayerInstance {
+  _container?: HTMLElement;
+  _initContainer(): void;
+  _iitcPassesEvents?: boolean;
+}
+type CanvasIconLayerClass = (abstract new (...args: never[]) => L.Layer & CanvasIconLayerInstance) & { prototype: CanvasIconLayerInstance };
 
 // A canvas icon layer (the ornaments) takes the DOM events over its whole canvas, which covers the view, and
 // passes on only those on its icons: where it is the topmost canvas, a tap on a portal drawn by a vector layer
 // never reaches the map. It hears the clicks and moves of the map too, so its canvas lets events through.
-function passCanvasIconEvents(map) {
-  const CanvasIconLayer = L.CanvasIconLayer;
+function passCanvasIconEvents(map: VectorMap) {
+  const CanvasIconLayer = (L as unknown as { CanvasIconLayer?: CanvasIconLayerClass }).CanvasIconLayer;
   if (!CanvasIconLayer) return;
   const proto = CanvasIconLayer.prototype;
   if (!proto._iitcPassesEvents) {
     const initContainer = proto._initContainer;
-    proto._initContainer = function () {
-      initContainer.apply(this, arguments);
-      this._container.style.pointerEvents = 'none';
+    proto._initContainer = function (this: CanvasIconLayerInstance) {
+      // eslint-disable-next-line prefer-rest-params -- passes on whatever Leaflet gives
+      initContainer.apply(this, arguments as unknown as []);
+      this._container!.style.pointerEvents = 'none';
     };
     proto._iitcPassesEvents = true;
   }
@@ -339,8 +620,9 @@ function passCanvasIconEvents(map) {
 }
 
 // the event handler of the vector layers of a map
-function installHub(map) {
-  const hub = { layers: [], hovered: undefined, lastHover: 0 };
+function installHub(map: VectorMap): Hub {
+  // the functions come below
+  const hub = { layers: [], hovered: undefined, lastHover: 0 } as unknown as Hub;
   passCanvasIconEvents(map);
   const fireDOMEvent = map._fireDOMEvent;
 
@@ -354,18 +636,18 @@ function installHub(map) {
     return undefined;
   };
 
-  map._fireDOMEvent = function (e, type, canvasTargets) {
+  map._fireDOMEvent = function (this: VectorMap, e: Event, type: string, canvasTargets?: L.Evented[]) {
     if (!(canvasTargets && canvasTargets.length) && HIT_EVENTS.has(type)) {
       const targets = this._findEventTargets(e, type);
       if (!targets.some((target) => target !== this)) {
-        const hit = hub.hitTest(e);
+        const hit = hub.hitTest(e as MouseEvent);
         if (hit && !((type === 'click' || type === 'preclick') && this._draggableMoved(hit))) canvasTargets = [hit];
       }
     }
     return fireDOMEvent.call(this, e, type, canvasTargets);
   };
 
-  const setHovered = (e, layer) => {
+  const setHovered = (e: MouseEvent, layer: DrawnPath | undefined) => {
     if (layer === hub.hovered) return;
     if (hub.hovered) map._fireDOMEvent(e, 'mouseout', [hub.hovered]);
     hub.hovered = layer;
@@ -377,7 +659,7 @@ function installHub(map) {
     }
   };
   // hover, for the prefetch of portal details; throttled as in the Leaflet canvas renderer
-  const onMouseMove = (e) => {
+  const onMouseMove = (e: MouseEvent) => {
     if (map.dragging.moving() || map._animatingZoom) return;
     const now = Date.now();
     if (now - hub.lastHover < 32) return;
@@ -385,18 +667,18 @@ function installHub(map) {
     const overOther = map._findEventTargets(e, 'mousemove').some((target) => target !== map);
     setHovered(e, overOther ? undefined : hub.hitTest(e));
   };
-  const onMouseOut = (e) => {
-    if (!map.getContainer().contains(e.relatedTarget)) setHovered(e, undefined);
+  const onMouseOut = (e: MouseEvent) => {
+    if (!map.getContainer().contains(e.relatedTarget as Node | null)) setHovered(e, undefined);
   };
   if (!L.Browser.mobile) {
-    L.DomEvent.on(map.getContainer(), 'mousemove', onMouseMove);
-    L.DomEvent.on(map.getContainer(), 'mouseout', onMouseOut);
+    L.DomEvent.on(map.getContainer(), 'mousemove', onMouseMove as L.DomEvent.EventHandlerFn);
+    L.DomEvent.on(map.getContainer(), 'mouseout', onMouseOut as L.DomEvent.EventHandlerFn);
   }
 
   hub.uninstall = () => {
     map._fireDOMEvent = fireDOMEvent;
-    L.DomEvent.off(map.getContainer(), 'mousemove', onMouseMove);
-    L.DomEvent.off(map.getContainer(), 'mouseout', onMouseOut);
+    L.DomEvent.off(map.getContainer(), 'mousemove', onMouseMove as L.DomEvent.EventHandlerFn);
+    L.DomEvent.off(map.getContainer(), 'mouseout', onMouseOut as L.DomEvent.EventHandlerFn);
   };
   return hub;
 }
@@ -438,7 +720,7 @@ IITC.map.VectorLayer = L.GridLayer.extend({
   },
 
   initialize: function (options) {
-    L.GridLayer.prototype.initialize.call(this, options);
+    (L.GridLayer.prototype as unknown as GridLayerSuper).initialize.call(this, options);
     this._initIndex();
     // tiles to draw, by key
     this._queue = new Set();
@@ -449,24 +731,24 @@ IITC.map.VectorLayer = L.GridLayer.extend({
   },
 
   onAdd: function (map) {
-    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = this.options.paneZIndex;
-    this._crs = map.options.crs;
-    L.GridLayer.prototype.onAdd.call(this, map);
+    if (!map.getPane(this.options.pane)) map.createPane(this.options.pane).style.zIndex = String(this.options.paneZIndex);
+    this._crs = map.options.crs as ProjectedCRS;
+    (L.GridLayer.prototype as unknown as GridLayerSuper).onAdd.call(this, map);
     this._hookEvents(map);
   },
 
   onRemove: function (map) {
     this._unhookEvents(map);
-    L.Util.cancelAnimFrame(this._frame);
+    L.Util.cancelAnimFrame(this._frame as number);
     this._frame = undefined;
     this._queue.clear();
-    L.GridLayer.prototype.onRemove.call(this, map);
+    (L.GridLayer.prototype as unknown as GridLayerSuper).onRemove.call(this, map);
   },
 
   // Leaflet renderers project all their paths again after a zoom or a view reset. This layer draws from the
   // coordinates of the paths, so only circle markers are projected, as plugins read their `_point`
   getEvents: function () {
-    const events = L.GridLayer.prototype.getEvents.call(this);
+    const events = (L.GridLayer.prototype as unknown as GridLayerSuper).getEvents.call(this);
     const resetView = events.viewreset;
     events.viewreset = function (e) {
       resetView.call(this, e);
@@ -478,13 +760,13 @@ IITC.map.VectorLayer = L.GridLayer.extend({
 
   // pixel bounds of the tiles to load, the view grown by `prefetch` tiles on each side
   _getTiledPixelBounds: function (center) {
-    const bounds = L.GridLayer.prototype._getTiledPixelBounds.call(this, center);
+    const bounds = (L.GridLayer.prototype as unknown as GridLayerSuper)._getTiledPixelBounds.call(this, center);
     const pad = this.getTileSize().multiplyBy(this.options.prefetch);
-    return L.bounds(bounds.min.subtract(pad), bounds.max.add(pad));
+    return L.bounds(bounds.min!.subtract(pad), bounds.max!.add(pad));
   },
 
   createTile: function (coords, done) {
-    const tile = document.createElement('canvas');
+    const tile: TileCanvas = document.createElement('canvas');
     const size = this.getTileSize();
     tile.width = Math.round(size.x * this._ratio);
     tile.height = Math.round(size.y * this._ratio);
@@ -501,7 +783,7 @@ IITC.map.VectorLayer = L.GridLayer.extend({
     const fade = map._fadeAnimated;
     map._fadeAnimated = false;
     try {
-      L.GridLayer.prototype._tileReady.call(this, coords, err, tile);
+      (L.GridLayer.prototype as unknown as GridLayerSuper)._tileReady.call(this, coords, err, tile);
     } finally {
       map._fadeAnimated = fade;
     }
@@ -578,7 +860,7 @@ IITC.map.VectorLayer = L.GridLayer.extend({
   _drawTile: function (tile) {
     const canvas = tile.el;
     const coords = tile.coords;
-    const ctx = (canvas._iitcCtx ||= canvas.getContext('2d', this.options.software ? { willReadFrequently: true } : undefined));
+    const ctx = (canvas._iitcCtx ||= canvas.getContext('2d', this.options.software ? { willReadFrequently: true } : undefined) as CanvasRenderingContext2D);
     const size = this.getTileSize();
     const scale = this._crs.scale(coords.z);
     const ox = coords.x * size.x;
@@ -666,7 +948,7 @@ IITC.map.VectorLayer = L.GridLayer.extend({
     const size = half * 2;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = Math.ceil(size * ratio);
-    const ctx = canvas.getContext('2d', this.options.software ? { willReadFrequently: true } : undefined);
+    const ctx = canvas.getContext('2d', this.options.software ? { willReadFrequently: true } : undefined) as CanvasRenderingContext2D;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.beginPath();
     ctx.arc(half, half, radius, 0, Math.PI * 2, false);
@@ -709,7 +991,7 @@ IITC.map.VectorLayer = L.GridLayer.extend({
       }
     }
   },
-});
+} satisfies VectorLayerProps);
 
 /**
  * Creates the vector layers the core draws its entities with, unless the option to use them is off.
