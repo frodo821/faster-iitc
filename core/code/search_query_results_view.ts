@@ -1,4 +1,10 @@
-/* global IITC -- eslint */
+import type { SearchResult } from './search';
+
+declare global {
+  interface IITCSearch {
+    QueryResultsView: typeof QueryResultsView;
+  }
+}
 
 /**
  * Represents the view for displaying search query results in the IITC search module.
@@ -7,6 +13,12 @@
  * @class
  */
 class QueryResultsView {
+  declare term: string;
+  declare confirmed: boolean;
+  declare container: HTMLElement;
+  declare header: HTMLElement;
+  declare list: HTMLElement;
+
   /**
    * Initializes the query results view, setting up the display elements for the search term.
    *
@@ -14,7 +26,7 @@ class QueryResultsView {
    * @param {string} term - The search term.
    * @param {boolean} confirmed - Indicates if the search is confirmed (e.g., by pressing Enter).
    */
-  constructor(term, confirmed) {
+  constructor(term: string, confirmed: boolean) {
     this.term = term;
     this.confirmed = confirmed;
     this.container = this.createContainer();
@@ -104,7 +116,7 @@ class QueryResultsView {
    * @param {Array<Object>} results - An array of search result objects to display.
    * @param {Function} onResultInteraction - A callback function for handling interaction events on results.
    */
-  renderResults(results, onResultInteraction) {
+  renderResults(results: SearchResult[], onResultInteraction: (result: SearchResult, event: Event) => void) {
     this.clearList();
 
     if (results.length === 0) {
@@ -133,7 +145,7 @@ class QueryResultsView {
    * @returns {HTMLElement} - The list item element representing the search result.
    * @private
    */
-  createListItem(result) {
+  createListItem(result: SearchResult) {
     const item = document.createElement('li');
     item.tabIndex = 0;
 
@@ -164,7 +176,7 @@ class QueryResultsView {
    * @function renderIn
    * @param {string} selector - The selector string for the target container.
    */
-  renderIn(selector) {
+  renderIn(selector: string) {
     const target = document.querySelector(selector);
     if (target) target.appendChild(this.container);
   }

@@ -1,4 +1,4 @@
-/* global IITC, L -- eslint */
+import type { SearchQuery, SearchResult } from './search';
 
 /**
  * Handles search-related hooks for the IITC.search module, adding various search result types.
@@ -16,10 +16,11 @@
  * @param {Object} query - The search query object.
  * @fires hook#search
  */
-window.addHook('search', (query) => {
+window.addHook('search', (query: SearchQuery) => {
   const term = query.term.toLowerCase();
 
-  for (const [guid, portal] of Object.entries(window.portals)) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the portal markers, not typed yet
+  for (const [guid, portal] of Object.entries<any>(window.portals)) {
     const data = portal.options.data;
     if (!data.title) continue;
 
@@ -36,8 +37,8 @@ window.addHook('search', (query) => {
  * @param {Object} query - The search query object.
  * @fires hook#search
  */
-window.addHook('search', (query) => {
-  const added = new Set();
+window.addHook('search', (query: SearchQuery) => {
+  const added = new Set<string>();
 
   // Regular expression for decimal coordinates
   const decimalRegex = /[+-]?\d+\.\d+, ?[+-]?\d+\.\d+/g;
@@ -45,13 +46,13 @@ window.addHook('search', (query) => {
   const dmsRegex = /(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)?"\s*([NS]),?\s*(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)?"\s*([EW])/g;
 
   // Convert DMS to decimal format
-  const parseDMS = (deg, min, sec, dir) => {
-    const decimal = parseFloat(deg) + parseFloat(min) / 60 + parseFloat(sec) / 3600;
+  const parseDMS = (deg: string, min: string, sec: string | undefined, dir: string) => {
+    const decimal = parseFloat(deg) + parseFloat(min) / 60 + parseFloat(sec as string) / 3600;
     return dir === 'S' || dir === 'W' ? -decimal : decimal;
   };
 
   // Universal function for adding search result
-  const addResult = (lat, lng) => {
+  const addResult = (lat: number, lng: number) => {
     const latLngString = `${lat.toFixed(6)},${lng.toFixed(6)}`;
     if (added.has(latLngString)) return;
     added.add(latLngString);
@@ -98,7 +99,7 @@ window.addHook('search', (query) => {
  * @param {Object} query - The search query object.
  * @fires hook#search
  */
-window.addHook('search', async (query) => {
+window.addHook('search', async (query: SearchQuery) => {
   if (!query.confirmed) return;
 
   const mapBounds = window.map.getBounds();
@@ -110,7 +111,7 @@ window.addHook('search', async (query) => {
   const resultMap = new Set();
   let resultCount = 0;
 
-  async function fetchResults(isViewboxResult) {
+  async function fetchResults(isViewboxResult: boolean) {
     try {
       const response = await fetch(`${window.NOMINATIM}${encodeURIComponent(query.term)}${isViewboxResult ? viewbox + bounded : viewbox}`);
       const data = await response.json();
@@ -131,11 +132,12 @@ window.addHook('search', async (query) => {
 
       resultCount += data.length;
 
-      data.forEach((item) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a place, as Nominatim gives it
+      data.forEach((item: any) => {
         if (resultMap.has(item.place_id)) return; // duplicate
         resultMap.add(item.place_id);
 
-        const result = {
+        const result: SearchResult = {
           title: item.display_name,
           description: `Type: ${item.type}`,
           position: new L.LatLng(parseFloat(item.lat), parseFloat(item.lon)),
@@ -143,15 +145,17 @@ window.addHook('search', async (query) => {
         };
 
         if (item.geojson) {
-          result.layer = L.geoJson(item.geojson, {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- L.geoJson, the former name of L.geoJSON
+          result.layer = (L as any).geoJson(item.geojson, {
             interactive: false,
             color: 'red',
             opacity: 0.7,
             weight: 2,
             fill: false,
-            pointToLayer: (featureData, latLng) =>
+            pointToLayer: (featureData: unknown, latLng: L.LatLng) =>
               new L.Marker(latLng, {
-                icon: new L.DivIcon.ColoredSvg('red'),
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an IITC icon, not typed yet
+                icon: new (L.DivIcon as any).ColoredSvg('red'),
               }).bindTooltip(item.display_name),
           });
         }
@@ -178,7 +182,7 @@ window.addHook('search', async (query) => {
  * @param {Object} query - The search query object.
  * @fires hook#search
  */
-window.addHook('search', async (query) => {
+window.addHook('search', async (query: SearchQuery) => {
   const guidRegex = /[0-9a-f]{32}\.[0-9a-f]{2}/;
   const match = query.term.match(guidRegex);
 
