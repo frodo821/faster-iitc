@@ -4,10 +4,55 @@
 // @version        0.5.4
 // @description    Calculate how to link the portals to create the largest tidy set of nested fields. Enable from the layer chooser.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/** A portal on the screen: its point on the map pane, with its position. */
+type FlyPoint = L.Point & { latlng: L.LatLng };
+
+interface FlyEdge {
+  a: FlyPoint;
+  b: FlyPoint;
+  depth: number;
+}
+
+interface FlyTriangle {
+  a: FlyPoint;
+  b: FlyPoint;
+  c: FlyPoint;
+  depth: number;
+}
+
+interface FlyLinks {
+  MAX_PORTALS_TO_LINK: number;
+  linksLayerGroup: L.LayerGroup;
+  fieldsLayerGroup: L.LayerGroup;
+  updateLayer(): void;
+  Edge: new (a: FlyPoint, b: FlyPoint, depth: number) => FlyEdge;
+  Triangle: new (a: FlyPoint, b: FlyPoint, c: FlyPoint, depth: number) => FlyTriangle;
+}
+
+/** What the plugin uses of draw tools, when it is there. */
+interface DrawTools {
+  drawnItems: L.LayerGroup;
+  getLocationFilters?(): ((portal: PortalMarker) => boolean)[];
+  filterEvents?: L.Evented;
+}
+
+/** A portal marker as Leaflet has placed it on the map pane. */
+type PlacedPortal = PortalMarker & { _point: L.Point; _latlng: L.LatLng };
+
+/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. */
+interface GeodesicLeaflet {
+  GeodesicPolyline: new (...args: never[]) => L.Polyline & { _rings?: L.Point[][] };
+}
+
+declare global {
+  interface IITCPlugins {
+    flyLinks: FlyLinks;
+  }
+}
+
+const changelog = [
   { version: '0.5.4', changes: ['Refactoring: update Leaflet API usage'] },
   {
     version: '0.5.3',
@@ -24,14 +69,14 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var flyLinks = {};
+const flyLinks = {} as FlyLinks;
 window.plugin.flyLinks = flyLinks;
 
 // const values
 flyLinks.MAX_PORTALS_TO_LINK = 100;
 
-flyLinks.linksLayerGroup = null;
-flyLinks.fieldsLayerGroup = null;
+flyLinks.linksLayerGroup = null as unknown as L.LayerGroup;
+flyLinks.fieldsLayerGroup = null as unknown as L.LayerGroup;
 
 flyLinks.updateLayer = function () {
   if (!window.map.hasLayer(flyLinks.linksLayerGroup) && !window.map.hasLayer(flyLinks.fieldsLayerGroup)) {
@@ -41,39 +86,39 @@ flyLinks.updateLayer = function () {
   flyLinks.linksLayerGroup.clearLayers();
   flyLinks.fieldsLayerGroup.clearLayers();
 
-  var distance = function (a, b) {
+  const distance = function (a: L.Point, b: L.Point) {
     return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
   };
 
-  var drawLink = function (a, b, style) {
-    var poly = L.polyline([a.latlng, b.latlng], style);
+  const drawLink = function (a: FlyPoint, b: FlyPoint, style: L.PolylineOptions) {
+    const poly = L.polyline([a.latlng, b.latlng], style);
     poly.addTo(flyLinks.linksLayerGroup);
   };
 
-  var drawField = function (a, b, c, style) {
-    var poly = L.polygon([a.latlng, b.latlng, c.latlng], style);
+  const drawField = function (a: FlyPoint, b: FlyPoint, c: FlyPoint, style: L.PolylineOptions) {
+    const poly = L.polygon([a.latlng, b.latlng, c.latlng], style);
     poly.addTo(flyLinks.fieldsLayerGroup);
   };
 
-  var EPS = 1e-9;
-  var det = function (a, b, c) {
+  const EPS = 1e-9;
+  const det = function (a: L.Point, b: L.Point, c: L.Point) {
     return a.x * b.y - a.y * b.x + b.x * c.y - b.y * c.x + c.x * a.y - c.y * a.x;
   };
 
-  var convexHull = function (points) {
+  const convexHull = function (points: FlyPoint[]) {
     if (points.length < 3) {
       return [];
     }
-    var result = [];
-    var func = function _func(ai, bi, index) {
-      var maxd = 0;
-      var maxdi = -1;
-      var a = points[ai];
-      var b = points[bi];
-      var _index = [];
-      for (var i = 0; i < index.length; ++i) {
-        var c = points[index[i]];
-        var d = -det(a, b, c);
+    const result: number[] = [];
+    const func = function _func(ai: number, bi: number, index: number[]) {
+      let maxd = 0;
+      let maxdi = -1;
+      const a = points[ai];
+      const b = points[bi];
+      const _index: number[] = [];
+      for (let i = 0; i < index.length; ++i) {
+        const c = points[index[i]];
+        const d = -det(a, b, c);
         if (d > EPS) {
           _index.push(index[i]);
         }
@@ -89,10 +134,10 @@ flyLinks.updateLayer = function () {
         result.push(ai);
       }
     };
-    var minxi = 0;
-    var maxxi = 0;
-    var index = [];
-    for (var i = 0; i < points.length; ++i) {
+    let minxi = 0;
+    let maxxi = 0;
+    const index: number[] = [];
+    for (let i = 0; i < points.length; ++i) {
       index.push(i);
       if (points[minxi].x > points[i].x) {
         minxi = i;
@@ -106,13 +151,13 @@ flyLinks.updateLayer = function () {
     return result;
   };
 
-  var triangulate2 = function (index, line_indexes, line_edge_indexes, locations) {
+  const triangulate2 = function (index: number[], line_indexes: number[][], line_edge_indexes: number[][], locations: FlyPoint[]) {
     if (index.length === 0) {
       return { edges: [], triangles: [] };
     }
-    var data = [];
-    var subtriangulate = function _subtriangulate(ai, bi, ci, index) {
-      var _i = [ai, bi, ci].sort(function (a, b) {
+    const data: { height: number; index: number }[][][] = [];
+    const subtriangulate = function _subtriangulate(ai: number, bi: number, ci: number, index: number[]): number {
+      const _i = [ai, bi, ci].sort(function (a, b) {
         return a - b;
       });
       if (data[_i[0]] === undefined) {
@@ -122,21 +167,21 @@ flyLinks.updateLayer = function () {
         data[_i[0]][_i[1] - _i[0]] = [];
       }
       if (data[_i[0]][_i[1] - _i[0]][_i[2] - _i[1]] === undefined) {
-        var _index = [];
+        const _index: number[] = [];
         for (let i = 0; i < index.length; ++i) {
-          var detc = det(locations[ai], locations[bi], locations[index[i]]);
-          var deta = det(locations[bi], locations[ci], locations[index[i]]);
-          var detb = det(locations[ci], locations[ai], locations[index[i]]);
+          const detc = det(locations[ai], locations[bi], locations[index[i]]);
+          const deta = det(locations[bi], locations[ci], locations[index[i]]);
+          const detb = det(locations[ci], locations[ai], locations[index[i]]);
           if (deta > EPS && detb > EPS && detc > EPS) {
             _index.push(index[i]);
           }
         }
-        var besth = 0;
-        var besthi = -1;
-        var i;
+        let besth = 0;
+        let besthi = -1;
+        let i;
         for (i = 0; i < line_indexes.length; ++i) {
-          var f0 = _index.indexOf(line_indexes[i][0]) !== -1;
-          var f1 = _index.indexOf(line_indexes[i][1]) !== -1;
+          const f0 = _index.indexOf(line_indexes[i][0]) !== -1;
+          const f1 = _index.indexOf(line_indexes[i][1]) !== -1;
           if (f0 && !f1 && _i.indexOf(line_indexes[i][1]) === -1) {
             break;
           }
@@ -148,23 +193,23 @@ flyLinks.updateLayer = function () {
           besth = 0;
           besthi = -1;
         } else if (_index.length === 0) {
-          var a = locations[ai];
-          var b = locations[bi];
-          var c = locations[ci];
-          var s = Math.abs(det(a, b, c));
+          const a = locations[ai];
+          const b = locations[bi];
+          const c = locations[ci];
+          const s = Math.abs(det(a, b, c));
           const ch = s / distance(a, b);
           const ah = s / distance(b, c);
           const bh = s / distance(c, a);
           besth = Math.min(ah, bh, ch);
           besthi = -1;
         } else {
-          var besths = 0;
+          let besths = 0;
           for (let il = 0; il < _index.length; ++il) {
             const ch = _subtriangulate(ai, bi, _index[il], _index);
             const ah = _subtriangulate(bi, ci, _index[il], _index);
             const bh = _subtriangulate(ci, ai, _index[il], _index);
-            var _besth = Math.min(ah, bh, ch);
-            var _besths = ah + bh + ch;
+            const _besth = Math.min(ah, bh, ch);
+            const _besths = ah + bh + ch;
             if (besth < _besth || (Math.abs(besth - _besth) <= EPS && besths < _besths)) {
               besth = _besth;
               besths = _besths;
@@ -176,32 +221,32 @@ flyLinks.updateLayer = function () {
       }
       return data[_i[0]][_i[1] - _i[0]][_i[2] - _i[1]].height;
     };
-    var subindex = [];
+    const subindex: number[] = [];
     for (let i = 0; i < locations.length; ++i) {
       subindex.push(i);
     }
-    var best = [];
+    const best: { height: number; length: number }[][] = [];
     best[1] = [];
     for (let k = 0; k < index.length - 1; ++k) {
       best[1][k] = { height: Infinity, length: -1 };
     }
-    for (var len = 2; len <= index.length - 1; ++len) {
+    for (let len = 2; len <= index.length - 1; ++len) {
       best[len] = [];
       for (let k = 0; k < index.length - len; ++k) {
-        var t = 0;
-        var tlen = -1;
-        var i;
+        let t = 0;
+        let tlen = -1;
+        let i;
         for (i = 0; i < line_edge_indexes.length; ++i) {
-          var indexes = line_edge_indexes[i];
-          var i0 = indexes[0],
+          const indexes = line_edge_indexes[i];
+          const i0 = indexes[0],
             i1 = indexes[1];
           if ((k < i0 && i0 < k + len && (i1 < k || k + len < i1)) || (k < i1 && i1 < k + len && (i0 < k || k + len < i0))) {
             break;
           }
         }
         if (i >= line_edge_indexes.length) {
-          for (var _len = 1; _len <= len - 1; ++_len) {
-            var _t = Math.min(best[_len][k].height, best[len - _len][k + _len].height, subtriangulate(index[k], index[k + _len], index[k + len], subindex));
+          for (let _len = 1; _len <= len - 1; ++_len) {
+            const _t = Math.min(best[_len][k].height, best[len - _len][k + _len].height, subtriangulate(index[k], index[k + _len], index[k + len], subindex));
             if (t < _t) {
               t = _t;
               tlen = _len;
@@ -212,10 +257,10 @@ flyLinks.updateLayer = function () {
       }
     }
 
-    var edges = [];
-    var triangles = [];
-    var makesubtriangulation = function _makesubtriangulation(ai, bi, ci, depth) {
-      var _i = [ai, bi, ci].sort(function (a, b) {
+    const edges: FlyEdge[] = [];
+    const triangles: FlyTriangle[] = [];
+    const makesubtriangulation = function _makesubtriangulation(ai: number, bi: number, ci: number, depth: number) {
+      const _i = [ai, bi, ci].sort(function (a, b) {
         return a - b;
       });
       if (data[_i[0]][_i[1] - _i[0]][_i[2] - _i[1]].index === -1) {
@@ -229,7 +274,7 @@ flyLinks.updateLayer = function () {
         edges.push(new flyLinks.Edge(locations[ci], locations[data[_i[0]][_i[1] - _i[0]][_i[2] - _i[1]].index], depth));
       }
     };
-    var maketriangulation = function _maketriangulation(len, a) {
+    const maketriangulation = function _maketriangulation(len: number, a: number) {
       edges.push(new flyLinks.Edge(locations[index[a]], locations[index[a + len]], 0));
       if (best[len][a].length === -1) {
         return;
@@ -246,13 +291,13 @@ flyLinks.updateLayer = function () {
     return { edges: edges, triangles: triangles };
   };
 
-  var triangulate = function (locations, lines) {
-    var index = convexHull(locations);
-    var line_indexes = filterLines(locations, lines);
-    var line_edge_indexes = [];
-    for (var i = 0; i < line_indexes.length; ++i) {
-      var i0 = index.indexOf(line_indexes[i][0]);
-      var i1 = index.indexOf(line_indexes[i][1]);
+  const triangulate = function (locations: FlyPoint[], lines: L.Point[][]) {
+    const index = convexHull(locations);
+    const line_indexes = filterLines(locations, lines);
+    const line_edge_indexes: number[][] = [];
+    for (let i = 0; i < line_indexes.length; ++i) {
+      const i0 = index.indexOf(line_indexes[i][0]);
+      const i1 = index.indexOf(line_indexes[i][1]);
       if (i0 === -1 || i1 === -1) {
         continue;
       }
@@ -261,15 +306,15 @@ flyLinks.updateLayer = function () {
     return triangulate2(index, line_indexes, line_edge_indexes, locations);
   };
 
-  var edges = [];
-  var triangles = [];
+  let edges: FlyEdge[] = [];
+  let triangles: FlyTriangle[] = [];
 
-  var lines = [];
-  var drawTools = window.plugin.drawTools;
+  const lines: L.Point[][] = [];
+  const drawTools: DrawTools | undefined = window.plugin.drawTools;
   if (drawTools) {
-    var polylines = [];
+    const polylines: InstanceType<GeodesicLeaflet['GeodesicPolyline']>[] = [];
     drawTools.drawnItems.eachLayer(function (layer) {
-      if (layer instanceof L.GeodesicPolyline) {
+      if (layer instanceof (L as unknown as GeodesicLeaflet).GeodesicPolyline) {
         polylines.push(layer);
       }
     });
@@ -277,29 +322,29 @@ flyLinks.updateLayer = function () {
       if (!polyline._rings) {
         return;
       }
-      var p = polyline._rings[0];
-      for (var j = 1; j < p.length; ++j) {
+      const p = polyline._rings[0];
+      for (let j = 1; j < p.length; ++j) {
         lines.push([p[j - 1], p[j]]);
       }
     });
   }
 
-  var filterLines = function (points, lines) {
-    var result = [];
-    var findPoint = function (points, point) {
-      for (var i = 0; i < points.length; ++i) {
+  const filterLines = function (points: L.Point[], lines: L.Point[][]) {
+    const result: number[][] = [];
+    const findPoint = function (points: L.Point[], point: L.Point) {
+      for (let i = 0; i < points.length; ++i) {
         if (points[i].x === point.x && points[i].y === point.y) {
           return i;
         }
       }
       return -1;
     };
-    for (var i = 0; i < lines.length; ++i) {
-      var a = findPoint(points, lines[i][0]);
+    for (let i = 0; i < lines.length; ++i) {
+      const a = findPoint(points, lines[i][0]);
       if (a === -1) {
         continue;
       }
-      var b = findPoint(points, lines[i][1]);
+      const b = findPoint(points, lines[i][1]);
       if (b === -1) {
         continue;
       }
@@ -308,23 +353,23 @@ flyLinks.updateLayer = function () {
     return result;
   };
 
-  var filters = drawTools && drawTools.getLocationFilters && drawTools.getLocationFilters();
+  let filters = drawTools && drawTools.getLocationFilters && drawTools.getLocationFilters();
   // fallback to map bounds if no drawn polygon (or no drawtools)
   if (!filters || !filters.length) {
-    var bounds = window.map.getBounds();
+    const bounds = window.map.getBounds();
     filters = [
-      function (p) {
+      function (p: PortalMarker) {
         return bounds.contains(p.getLatLng());
       },
     ];
   }
 
   filters.forEach(function (filter) {
-    var points = [];
-    for (var guid in window.portals) {
-      var location = window.portals[guid];
+    const points: FlyPoint[] = [];
+    for (const guid in window.portals) {
+      const location: PlacedPortal = window.portals[guid];
       if (filter(location)) {
-        var point = location._point.clone();
+        const point = location._point.clone() as FlyPoint;
         point.latlng = location._latlng;
         points.push(point);
       }
@@ -334,12 +379,12 @@ flyLinks.updateLayer = function () {
       return;
     }
     if (!points.length) return;
-    var triangulation = triangulate(points, lines);
+    const triangulation = triangulate(points, lines);
     edges = edges.concat(triangulation.edges);
     triangles = triangles.concat(triangulation.triangles);
   });
 
-  $.each(edges, function (idx, edge) {
+  edges.forEach(function (edge) {
     drawLink(edge.a, edge.b, {
       color: '#FF0000',
       opacity: 1,
@@ -350,7 +395,7 @@ flyLinks.updateLayer = function () {
     });
   });
 
-  $.each(triangles, function (idx, triangle) {
+  triangles.forEach(function (triangle) {
     drawField(triangle.a, triangle.b, triangle.c, {
       stroke: false,
       fill: true,
@@ -361,18 +406,18 @@ flyLinks.updateLayer = function () {
   });
 };
 
-flyLinks.Edge = function (a, b, depth) {
+flyLinks.Edge = function (this: FlyEdge, a: FlyPoint, b: FlyPoint, depth: number) {
   this.a = a;
   this.b = b;
   this.depth = depth;
-};
+} as unknown as FlyLinks['Edge'];
 
-flyLinks.Triangle = function (a, b, c, depth) {
+flyLinks.Triangle = function (this: FlyTriangle, a: FlyPoint, b: FlyPoint, c: FlyPoint, depth: number) {
   this.a = a;
   this.b = b;
   this.c = c;
   this.depth = depth;
-};
+} as unknown as FlyLinks['Triangle'];
 
 function setup() {
   flyLinks.linksLayerGroup = new L.LayerGroup();
@@ -394,7 +439,7 @@ function setup() {
     flyLinks.updateLayer();
   });
 
-  var drawTools = window.plugin.drawTools;
+  const drawTools: DrawTools | undefined = window.plugin.drawTools;
   if (drawTools && drawTools.filterEvents) {
     drawTools.filterEvents.on('changed', flyLinks.updateLayer);
   }
