@@ -4,10 +4,96 @@
 // @version        0.3.4
 // @description    Allow users to overlay their own KML / GPX / GeoJSON files on top of IITC.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { Feature } from 'geojson';
 
-var changelog = [
+type Properties = Record<string, unknown>;
+type KmlFeature = Feature<GeoJSON.Geometry, Properties>;
+
+/** The simplestyle of a feature, as Leaflet path options; its tables are kept on the function. */
+interface SimpleStyle {
+  (feature: KmlFeature): Record<string, unknown>;
+  defaults: Record<string, string | number>;
+  Point: Record<string, string>;
+  map: Record<string, string>;
+}
+
+/** What each feature is made into: Leaflet GeoJSON options, with options of their tooltips and popups. */
+interface LayerOptions {
+  pointToLayer?(feature: KmlFeature, latlng: L.LatLng): L.Layer;
+  onEachFeature?(this: LayerOptions, feature: KmlFeature, layer: L.Layer): void;
+  style?: SimpleStyle;
+  tooltipOptions?: L.TooltipOptions;
+  popupOptions?: L.PopupOptions;
+}
+
+/** A layer loaded by Leaflet.FileLayer: the events it fires. */
+interface FileLoadedEvent extends L.LeafletEvent {
+  layer: L.GeoJSON;
+  filename: string;
+  format: string;
+}
+interface FileErrorEvent extends L.LeafletEvent {
+  error: Error;
+}
+
+/** L.Control.FileLayerLoad, of Leaflet.FileLayer. */
+interface FileLayerLoad extends L.Control {
+  loader: L.Evented & { loadData(data: string, name: string, ext?: string): void };
+}
+
+interface FileLayerLeaflet {
+  Control: {
+    FileLayerLoad: { LABEL: string; TITLE: string };
+    fileLayerLoad(options: object): FileLayerLoad;
+  };
+}
+
+/** L.Icon.Web: an icon of an image on the web, sized to its height once loaded. */
+interface WebIconOptions extends L.IconOptions {
+  iconHeight: number;
+}
+interface WebIcon extends L.Icon<WebIconOptions> {
+  _createImg(src: string, el?: HTMLImageElement): HTMLImageElement;
+}
+interface WebIconLeaflet {
+  Icon: { Web: new (url: string, options?: Partial<WebIconOptions>) => WebIcon };
+  icon: { web(url: string, options?: Partial<WebIconOptions>): WebIcon };
+}
+/** The methods of L.Icon this plugin calls on its own icon. */
+interface IconPrototype {
+  initialize(this: WebIcon, options?: Partial<WebIconOptions>): void;
+  _createImg(this: WebIcon, src: string, el?: HTMLImageElement): HTMLImageElement;
+}
+
+type EventHandlers = Record<string, Record<string, (e: never) => void>>;
+
+interface OverlayKML {
+  simpleStyle: SimpleStyle;
+  iconSizes: {
+    iconSize: L.PointTuple;
+    iconAnchor: L.PointTuple;
+    popupAnchor: L.PointTuple;
+    tooltipAnchor: L.PointTuple;
+    shadowSize: L.PointTuple;
+  };
+  layerOptions: LayerOptions;
+  options: { fileSizeLimit: number; fitBounds: boolean; addToMap: boolean; layerOptions: LayerOptions };
+  events: EventHandlers;
+  lastLayer?: L.Layer;
+  label: string;
+  control: FileLayerLoad;
+}
+
+declare global {
+  interface IITCPlugins {
+    overlayKML: OverlayKML;
+  }
+}
+
+// the library included in loadLeafletFileLayer
+declare const toGeoJSON: unknown;
+
+const changelog = [
   { version: '0.3.4', changes: ['Refactoring: update Leaflet API usage'] },
   {
     version: '0.3.32',
@@ -24,7 +110,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var overlayKML = {};
+const overlayKML = {} as OverlayKML;
 window.plugin.overlayKML = overlayKML;
 
 // https://github.com/mapbox/simplestyle-spec
@@ -33,12 +119,13 @@ window.plugin.overlayKML = overlayKML;
 
 // https://github.com/mapbox/simplestyle-spec/tree/master/1.1.0
 overlayKML.simpleStyle = (function () {
-  function style(feature) {
-    var s = {};
-    var Props = feature.properties || {};
-    var map = style[feature.geometry.type] || style.map;
-    for (var prop in map) {
-      s[map[prop]] = prop in Props ? Props[prop] : style.defaults[prop] || '';
+  function style(feature: KmlFeature) {
+    const s: Record<string, unknown> = {};
+    const Props = feature.properties || {};
+    // the tables of the style, as SimpleStyle has them
+    const map = (style as unknown as Record<string, Record<string, string> | undefined>)[feature.geometry.type] || (style as SimpleStyle).map;
+    for (const prop in map) {
+      s[map[prop]] = prop in Props ? Props[prop] : (style as SimpleStyle).defaults[prop] || '';
     }
     return s;
   }
@@ -69,7 +156,7 @@ overlayKML.simpleStyle = (function () {
     'fill-opacity': 'fillOpacity',
   };
 
-  return style;
+  return style as SimpleStyle;
 })();
 // Note: marker styling is not implemented to avoid mapbox API dependency
 // Ref: https://docs.mapbox.com/mapbox.js/api/v3.2.0/l-mapbox-marker-style/
@@ -90,32 +177,32 @@ overlayKML.iconSizes = {
 
 overlayKML.layerOptions = {
   // https://leafletjs.com/reference.html#geojson-pointtolayer
-  pointToLayer: function (feature, latlng) {
-    var icon;
+  pointToLayer: function (feature: KmlFeature, latlng: L.LatLng) {
+    let icon;
     if (feature.properties.icon) {
-      icon = L.icon.web(feature.properties.icon);
+      icon = (L as unknown as WebIconLeaflet).icon.web(feature.properties.icon as string);
     } else {
-      var color = feature.properties.color;
+      let color = feature.properties.color as string | undefined;
       if (!color) {
-        var style = overlayKML.layerOptions.style;
-        color = style && style.defaults && style.defaults['marker-color'];
+        const style = overlayKML.layerOptions.style;
+        color = (style && style.defaults && style.defaults['marker-color']) as string | undefined;
       }
-      icon = new L.DivIcon.ColoredSvg(color, overlayKML.iconSizes);
+      icon = new L.DivIcon.ColoredSvg(color as string | undefined, overlayKML.iconSizes);
     }
     // old icon: new L.Icon.Default(overlayKML.iconSizes);
     return new L.Marker(latlng, { icon: icon });
   },
 
   // https://leafletjs.com/reference.html#geojson-oneachfeature
-  onEachFeature: function (feature, layer) {
-    var properties = feature.properties;
+  onEachFeature: function (this: LayerOptions, feature: KmlFeature, layer: L.Layer) {
+    const properties = feature.properties;
     if (properties.name) {
       // https://leafletjs.com/reference.html#geojson-bindtooltip
-      layer.bindTooltip(properties.name, this.tooltipOptions);
+      layer.bindTooltip(properties.name as string, this.tooltipOptions);
     }
     if (properties.description) {
       // https://leafletjs.com/reference.html#geojson-bindpopup
-      layer.bindPopup(properties.description, this.popupOptions);
+      layer.bindPopup(properties.description as string, this.popupOptions);
     }
   },
 
@@ -133,16 +220,15 @@ overlayKML.options = {
 
 // predefined handlers
 overlayKML.events = {
-
   'data:error': {
-    alert: function (e) {
+    alert: function (e: FileErrorEvent) {
       console.warn(e);
       window.dialog({ title: 'Error', text: e.error.message });
     },
   },
 
   'data:loaded': {
-    singleLayer: function (e) {
+    singleLayer: function (e: FileLoadedEvent) {
       // ensure that previous layer removed on new load
       // (it stays available in layer chooser)
       // see issue when loadin several files at once: https://github.com/makinacorpus/Leaflet.FileLayer/issues/68
@@ -151,7 +237,7 @@ overlayKML.events = {
       }
       overlayKML.lastLayer = e.layer;
     },
-    layerChooser: function (e) {
+    layerChooser: function (e: FileLoadedEvent) {
       // to add loaded file to layer chooser
       // todo do not store layers to localStorage
       window.layerChooser.addOverlay(e.layer, e.filename);
@@ -160,34 +246,35 @@ overlayKML.events = {
 };
 
 function setupWebIcon() {
-  L.Icon.Web = L.Icon.extend({
+  (L as unknown as WebIconLeaflet).Icon.Web = L.Icon.extend({
     options: {
       className: 'leaflet-marker-web-icon',
       iconHeight: overlayKML.iconSizes.iconSize[1],
     },
-    initialize: function (url, options) {
-      L.Icon.prototype.initialize.call(this, options);
+    initialize: function (this: WebIcon, url: string, options?: Partial<WebIconOptions>) {
+      (L.Icon.prototype as unknown as IconPrototype).initialize.call(this, options);
       this.options.iconUrl = this.options.iconUrl || url;
     },
-    _createImg: function (src, el) {
+    _createImg: function (this: WebIcon, src: string, el?: HTMLImageElement) {
       el = el || document.createElement('img');
-      var o = this.options;
+      // a size and an anchor of numbers, as this sets them
+      const o = this.options as WebIconOptions & { iconSize: L.PointTuple; iconAnchor: L.PointTuple };
       if (!o.iconSize) {
         el.onload = function () {
-          o.iconSize = [el.width * (o.iconHeight / el.height), o.iconHeight];
-          el.style.width = o.iconSize[1] + 'px';
-          el.style.height = o.iconSize[0] + 'px';
+          o.iconSize = [el!.width * (o.iconHeight / el!.height), o.iconHeight];
+          el!.style.width = o.iconSize[1] + 'px';
+          el!.style.height = o.iconSize[0] + 'px';
           o.iconAnchor = [o.iconSize[0] / 2, o.iconSize[1] / 2];
-          el.style.marginLeft = -o.iconAnchor[0] + 'px';
-          el.style.marginTop = -o.iconAnchor[1] + 'px';
+          el!.style.marginLeft = -o.iconAnchor[0] + 'px';
+          el!.style.marginTop = -o.iconAnchor[1] + 'px';
         };
       }
-      return L.Icon.prototype._createImg.call(this, src, el);
+      return (L.Icon.prototype as unknown as IconPrototype)._createImg.call(this, src, el);
     },
-  });
+  }) as unknown as WebIconLeaflet['Icon']['Web'];
 
-  L.icon.web = function (url, options) {
-    return new L.Icon.Web(url, options);
+  (L as unknown as WebIconLeaflet).icon.web = function (url, options) {
+    return new (L as unknown as WebIconLeaflet).Icon.Web(url, options);
   };
 }
 
@@ -201,15 +288,14 @@ function setup() {
   loadLeafletFileLayer();
   setupWebIcon();
 
-  L.Control.FileLayerLoad.LABEL = overlayKML.label;
-  var control = L.Control.fileLayerLoad(overlayKML.options).addTo(window.map);
+  (L as unknown as FileLayerLeaflet).Control.FileLayerLoad.LABEL = overlayKML.label;
+  const control = (L as unknown as FileLayerLeaflet).Control.fileLayerLoad(overlayKML.options).addTo(window.map) as FileLayerLoad;
   overlayKML.control = control;
 
-  var event, tasks, handler;
-  for (event in overlayKML.events) {
-    tasks = overlayKML.events[event];
-    for (handler in tasks) {
-      control.loader.on(event, tasks[handler]);
+  for (const event in overlayKML.events) {
+    const tasks = overlayKML.events[event];
+    for (const handler in tasks) {
+      control.loader.on(event, tasks[handler] as L.LeafletEventHandlerFn);
     }
   }
 
@@ -268,19 +354,18 @@ function loadLeafletFileLayer() {
   try {
     // https://github.com/mapbox/togeojson/
     // eslint-disable-next-line
-    '@include_raw:external/togeojson.js@';
+    ('@include_raw:external/togeojson.js@');
   } catch (e) {
     console.error('togeojson.js loading failed');
     throw e;
   }
 
-  // eslint-disable-next-line
   window.toGeoJSON = toGeoJSON;
 
   try {
     // https://github.com/makinacorpus/Leaflet.FileLayer/
     // eslint-disable-next-line
-    '@include_raw:external/leaflet.filelayer.js@';
+    ('@include_raw:external/leaflet.filelayer.js@');
   } catch (e) {
     console.error('leaflet.filelayer.js loading failed');
     throw e;
