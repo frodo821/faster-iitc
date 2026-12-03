@@ -32,6 +32,7 @@ describe('bookmarks box', () => {
   let original;
   let replaced;
   let jqueryUI;
+  let sortables;
   let hooks;
 
   const hook = (name) => hooks.filter(([event]) => event === name).map(([, callback]) => callback);
@@ -69,10 +70,11 @@ describe('bookmarks box', () => {
       formatDistance: window.formatDistance,
       Storage: globalThis.Storage,
       getComputedStyle: globalThis.getComputedStyle,
+      Sortable: globalThis.Sortable,
       refresh: IITC.options.refresh,
       register: IITC.options.register,
     };
-    jqueryUI = { sortable: $.fn.sortable, draggable: $.fn.draggable, disableSelection: $.fn.disableSelection, colorHook: $.cssHooks.color };
+    jqueryUI = { draggable: $.fn.draggable, disableSelection: $.fn.disableSelection, colorHook: $.cssHooks.color };
     // jQuery UI, which other specs load into this process, animates colors with a hook that fails here
     delete $.cssHooks.color;
   });
@@ -95,8 +97,8 @@ describe('bookmarks box', () => {
       registerMarkerForOMS: replaced.registerMarkerForOMS,
     });
     Object.assign(window.plugin, { bookmarks: original, portalslist: replaced.portalslist, drawTools: replaced.drawTools });
-    Object.assign(globalThis, { Storage: replaced.Storage, getComputedStyle: replaced.getComputedStyle });
-    Object.assign($.fn, { sortable: jqueryUI.sortable, draggable: jqueryUI.draggable, disableSelection: jqueryUI.disableSelection });
+    Object.assign(globalThis, { Storage: replaced.Storage, getComputedStyle: replaced.getComputedStyle, Sortable: replaced.Sortable });
+    Object.assign($.fn, { draggable: jqueryUI.draggable, disableSelection: jqueryUI.disableSelection });
     if (jqueryUI.colorHook) $.cssHooks.color = jqueryUI.colorHook;
     document.head.innerHTML = '';
     document.body.innerHTML = '';
@@ -161,10 +163,19 @@ describe('bookmarks box', () => {
           },
       },
     };
+    // SortableJS: the lists made sortable, and whether they were let go of
+    sortables = [];
+    globalThis.Sortable = class {
+      constructor(el, options) {
+        Object.assign(this, { el, options, destroyed: false });
+        sortables.push(this);
+      }
+
+      destroy() {
+        this.destroyed = true;
+      }
+    };
     // jQuery UI
-    $.fn.sortable = sinon.spy(function () {
-      return this;
-    });
     $.fn.draggable = sinon.spy(function () {
       return this;
     });
@@ -218,23 +229,32 @@ describe('bookmarks box', () => {
       ]);
     });
 
-    it('makes the folders and bookmarks sortable', () => {
-      const [folders, items] = $.fn.sortable.getCalls();
-      expect(folders.thisValue.toArray()).to.deep.equal([...document.querySelectorAll('.bookmarkList > ul')]);
-      expect(folders.args[0]).to.deep.include({
-        items: 'li.bookmarkFolder:not(.othersBookmarks)',
-        handle: '.bookmarksAnchor',
-        placeholder: 'sortable-placeholder',
-      });
-      expect(items.thisValue.toArray()).to.deep.equal([...document.querySelectorAll('.bookmarkList ul li ul')]);
-      expect(items.args[0]).to.deep.include({ items: 'li.bkmrk', connectWith: '.bookmarkList ul ul', handle: '.bookmarksLink' });
+    it('makes the folders, and the bookmarks within and between the folders of a list, sortable', () => {
+      const folders = sortables.filter((sortable) => sortable.options.draggable === 'li.bookmarkFolder:not(.othersBookmarks)');
+      const items = sortables.filter((sortable) => sortable.options.draggable === 'li.bkmrk');
+      expect(folders.map((sortable) => sortable.el)).to.deep.equal([...document.querySelectorAll('.bookmarkList > ul')]);
+      expect(items.map((sortable) => sortable.el)).to.deep.equal([...document.querySelectorAll('.bookmarkList > ul > li > ul')]);
+      expect(sortables).to.have.lengthOf(folders.length + items.length);
+      for (const sortable of folders) {
+        expect(sortable.options).to.include({ handle: '.bookmarksAnchor', ghostClass: 'sortable-placeholder', delay: 200, delayOnTouchOnly: true });
+      }
+      // a bookmark moves only between the folders of its list
+      for (const sortable of items) {
+        expect(sortable.options).to.include({ handle: '.bookmarksLink', group: sortable.el.closest('.bookmarkList').id, ghostClass: 'sortable-placeholder' });
+      }
 
       const sortFolder = sinon.stub(bookmarks, 'sortFolder');
       const sortBookmark = sinon.stub(bookmarks, 'sortBookmark');
-      folders.args[0].update({}, { item: $('#bkmrk_portals #f2') });
-      items.args[0].update({}, { item: $('#bkmrk_portals #p2') });
+      const inPortals = (sortable) => sortable.el.closest('#bkmrk_portals');
+      folders.find(inPortals).options.onUpdate();
       expect(sortFolder.calledOnceWith('bkmrk_portals')).to.be.true;
-      expect(sortBookmark.calledOnceWith('bkmrk_portals')).to.be.true;
+      const portalItems = items.find(inPortals);
+      // dropped where it was taken from
+      portalItems.options.onEnd({ from: portalItems.el, to: portalItems.el, oldIndex: 1, newIndex: 1 });
+      expect(sortBookmark.called).to.be.false;
+      portalItems.options.onEnd({ from: portalItems.el, to: portalItems.el, oldIndex: 1, newIndex: 0 });
+      portalItems.options.onEnd({ from: portalItems.el, to: items.filter(inPortals).at(-1).el, oldIndex: 1, newIndex: 1 });
+      expect(sortBookmark.args).to.deep.equal([['bkmrk_portals'], ['bkmrk_portals']]);
     });
 
     it('opens a map bookmark', () => {
@@ -363,7 +383,13 @@ describe('bookmarks box', () => {
       expect(document.querySelectorAll('#bkmrk_maps > ul')).to.have.lengthOf(1);
       expect(document.getElementById('f1')).to.be.null;
       expect(document.querySelector('#bkmrk_maps > .addForm')).to.exist;
-      expect($.fn.sortable.callCount).to.equal(4);
+      // the lists drawn before are let go of, and the new ones are sortable
+      const before = sortables.filter((sortable) => sortable.destroyed);
+      expect(before).to.have.length.above(0);
+      expect(before.every((sortable) => !sortable.el.isConnected)).to.be.true;
+      expect(sortables.filter((sortable) => !sortable.destroyed).map((sortable) => sortable.el)).to.deep.equal([
+        ...document.querySelectorAll('.bookmarkList > ul, .bookmarkList > ul > li > ul'),
+      ]);
       expect(IITC.options.refresh.calledWith('bookmarks')).to.be.true;
     });
 

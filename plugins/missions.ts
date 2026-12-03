@@ -69,10 +69,9 @@ interface SyncEvent {
   property: string;
 }
 
-/** jQuery UI tabs and sortable, which have no types here. */
+/** jQuery UI tabs, which have no types here. */
 type UiTabs = JQuery & {
   tabs(...args: unknown[]): UiTabs;
-  sortable(...args: unknown[]): UiTabs;
 };
 
 interface Missions extends Record<StoredField, Record<string, boolean>> {
@@ -393,7 +392,7 @@ window.plugin.missions = {
           content.parentNode!.removeChild(content);
           delete this.tabHeaders[id];
           delete this.tabMarkers[id];
-          (($(this.tabs) as UiTabs).tabs('refresh').find('.ui-tabs-nav') as UiTabs).sortable('refresh');
+          ($(this.tabs) as UiTabs).tabs('refresh');
         }.bind(this),
         false
       );
@@ -402,7 +401,6 @@ window.plugin.missions = {
       content.id = 'mission_pane_' + id;
       const tabs = $(this.tabs) as UiTabs;
       tabs.tabs('refresh');
-      (tabs.find('.ui-tabs-nav') as UiTabs).sortable('refresh');
       tabs.tabs('option', 'active', -1);
       if (IITC.utils.isSmartphone()) {
         window.show('plugin-missions');
@@ -1455,23 +1453,21 @@ window.plugin.missions = {
       this.tabHeaders = {};
       this.tabMarkers = {};
 
-      (
-        ($(this.tabs) as UiTabs)
-          .tabs({
-            activate: function (this: Missions, event: Event, ui: { newTab?: JQuery }) {
-              if (!ui.newTab) return;
+      ($(this.tabs) as UiTabs).tabs({
+        activate: (event: Event, ui: { newTab?: JQuery }) => {
+          if (!ui.newTab) return;
 
-              const header = $(ui.newTab)[0];
-              const id = header.dataset['mission_id'] as string;
-              this.highlightMissionLayers(this.tabMarkers[id]);
-            }.bind(this),
-          })
-          .find('.ui-tabs-nav') as UiTabs
-      ).sortable({
-        axis: 'x',
-        stop: function (this: Missions) {
-          ($(this.tabs) as UiTabs).tabs('refresh');
+          const id = ui.newTab[0].dataset.mission_id as string;
+          this.highlightMissionLayers(this.tabMarkers[id]);
         },
+      });
+      // the tabs are put in order by dragging, after a press of a while, so that the bar still scrolls
+      new Sortable(this.tabBar, {
+        direction: 'horizontal',
+        animation: 100,
+        delay: 200,
+        delayOnTouchOnly: true,
+        onEnd: () => ($(this.tabs) as UiTabs).tabs('refresh'),
       });
 
       window.app.addPane('plugin-missions', 'Missions', 'route');
