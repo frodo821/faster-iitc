@@ -53,6 +53,7 @@
   "window.REFRESH_GAME_SCORE:number",
   "window.RESO_NRG:object",
   "window.RegionScoreboardSetup:function function/0",
+  "window.Sortable:function function/2 prototype[_appendGhost,_delayedDragTouchMoveHandler,_disableDelayedDrag,_disableDelayedDragEvents,_dragStarted,_emulateDragOver,_getDirection,_hideClone,_ignoreWhileAnimating,_isOutsideThisEl,_nulling,_offMoveEvents,_offUpEvents,_onDragOver,_onDragStart,_onDrop,_onTapStart,_onTouchMove,_prepareDragStart,_showClone,_triggerDragStart,closest,constructor,destroy,handleEvent,option,save,sort,toArray]",
   "window.TEAM_CODENAMES:object",
   "window.TEAM_CODES:object",
   "window.TEAM_CODE_ENL:string",
