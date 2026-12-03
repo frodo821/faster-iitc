@@ -4,10 +4,53 @@
 // @version        0.3.4
 // @description    Show correct maps for China user by applying offset tweaks.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+interface LatLngLiteral {
+  lat: number;
+  lng: number;
+}
 
-var changelog = [
+/** A position the layers have checked: whether it is out of China, and where Chinese maps show it. */
+type CheckedLatLng = L.LatLng & { _notChina?: boolean; _gcj?: LatLngLiteral | false | undefined };
+
+interface FixChinaMapOffset {
+  /** whether a position is in the area Google maps distort; undefined outside the box around China */
+  isInChina(lat: number, lon: number): boolean | undefined;
+  wgs_gcj(wgs: LatLngLiteral): LatLngLiteral;
+}
+
+/** The tile layers and Google maps, with the methods the plugin gives them. */
+interface FixedLayer {
+  options: L.GridLayerOptions & { needFixChinaOffset?: boolean; type?: string };
+  _inChina: boolean | undefined;
+  _inChinaLastChecked: L.LatLngExpression;
+  _inChinaValidRadius: number;
+  _isInChina(latlng: CheckedLatLng): boolean | undefined;
+  _fixChinaOffset(latlng: CheckedLatLng): L.LatLng;
+  _map: L.Map;
+  _mutant?: { setCenter(latlng: LatLngLiteral): void };
+}
+
+// the methods of L.GridLayer the plugin wraps, which @types/leaflet leaves out
+interface GridLayerInternals {
+  _getTiledPixelBounds(center: L.LatLng): L.Bounds;
+  _setZoomTransform(level: object, center: L.LatLng, zoom: number): void;
+}
+
+/** L.GridLayer.GoogleMutant, the class of the Google maps, as a Leaflet class. */
+interface GoogleMutantClass {
+  prototype: { _update(this: FixedLayer, center?: L.LatLng): void };
+  mergeOptions(options: object): GoogleMutantClass;
+  include(props: object): GoogleMutantClass;
+  addInitHook(fn: (this: FixedLayer) => void): GoogleMutantClass;
+}
+
+declare global {
+  interface IITCPlugins {
+    fixChinaMapOffset: FixChinaMapOffset;
+  }
+}
+
+const changelog = [
   {
     version: '0.3.4',
     changes: ['Refactoring: fix eslint'],
@@ -23,7 +66,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var fixChinaMapOffset = {};
+const fixChinaMapOffset = {} as FixChinaMapOffset;
 window.plugin.fixChinaMapOffset = fixChinaMapOffset;
 
 // This plugin is intended to fix offset problem of Google maps in China.
@@ -81,7 +124,7 @@ window.plugin.fixChinaMapOffset = fixChinaMapOffset;
 // https://github.com/Artoria2e5/PRCoords
 // (more info: https://github.com/iitc-project/ingress-intel-total-conversion/pull/1188)
 
-var insane_is_in_china = (function () {
+const insane_is_in_china = (function () {
   // adapted from https://github.com/Artoria2e5/PRCoords/blob/master/js/misc/insane_is_in_china.js
   'use strict';
 
@@ -94,7 +137,7 @@ var insane_is_in_china = (function () {
 
   /* eslint-disable */
   // lon, lat
-  var POINTS = [
+  const POINTS = [
     // start hkmo
     114.433722, 22.064310,
     114.009458, 22.182105,
@@ -169,17 +212,17 @@ var insane_is_in_china = (function () {
   ];
   /* eslint-enable */
 
-  var lats = POINTS.filter(function (_, idx) {
+  const lats = POINTS.filter(function (_, idx) {
     return idx % 2 === 1;
   });
-  var lons = POINTS.filter(function (_, idx) {
+  const lons = POINTS.filter(function (_, idx) {
     return idx % 2 === 0;
   });
-  var XYs = lats.map(function (_, i) {
+  const XYs = lats.map(function (_, i) {
     return { x: lats[i], y: lons[i] };
   });
 
-  function isInChina(lat, lon) {
+  function isInChina(lat: number, lon: number) {
     // Yank out South China Sea as it's not distorted.
     if (lat >= 17.754 && lat <= 55.8271 && lon >= 72.004 && lon <= 137.8347) {
       return window.pnpoly(XYs, { x: lat, y: lon });
@@ -191,23 +234,23 @@ var insane_is_in_china = (function () {
 
 fixChinaMapOffset.isInChina = insane_is_in_china.isInChina;
 
-var PRCoords = (function () {
+const PRCoords = (function () {
   // adapted from https://github.com/Artoria2e5/PRCoords/blob/master/js/PRCoords.js
   'use strict';
 
   // Krasovsky 1940 ellipsoid
   // @const
-  var GCJ_A = 6378245;
+  const GCJ_A = 6378245;
   // eslint-disable-next-line no-loss-of-precision
-  var GCJ_EE = 0.00669342162296594323; // f = 1/298.3; e^2 = 2*f - f**2
+  const GCJ_EE = 0.00669342162296594323; // f = 1/298.3; e^2 = 2*f - f**2
 
-  function wgs_gcj(wgs) {
-    var x = wgs.lng - 105, // mod: lon->lng
+  function wgs_gcj(wgs: LatLngLiteral): LatLngLiteral {
+    const x = wgs.lng - 105, // mod: lon->lng
       y = wgs.lat - 35;
 
     // These distortion functions accept (x = lon - 105, y = lat - 35).
     // They return distortions in terms of arc lengths, in meters.
-    var dLat_m =
+    const dLat_m =
       -100 +
       2 * x +
       3 * y +
@@ -222,7 +265,7 @@ var PRCoords = (function () {
         32 * Math.sin((y / 30) * Math.PI)) *
         20) /
         3;
-    var dLon_m =
+    const dLon_m =
       300 +
       x +
       2 * y +
@@ -238,12 +281,12 @@ var PRCoords = (function () {
         20) /
         3;
 
-    var radLat = (wgs.lat / 180) * Math.PI;
-    var magic = 1 - GCJ_EE * Math.pow(Math.sin(radLat), 2); // just a common expr
+    const radLat = (wgs.lat / 180) * Math.PI;
+    const magic = 1 - GCJ_EE * Math.pow(Math.sin(radLat), 2); // just a common expr
 
     // Arc lengths per degree, on the wrong ellipsoid
-    var lat_deg_arclen = ((Math.PI / 180) * (GCJ_A * (1 - GCJ_EE))) / Math.pow(magic, 1.5);
-    var lon_deg_arclen = (Math.PI / 180) * ((GCJ_A * Math.cos(radLat)) / Math.sqrt(magic));
+    const lat_deg_arclen = ((Math.PI / 180) * (GCJ_A * (1 - GCJ_EE))) / Math.pow(magic, 1.5);
+    const lon_deg_arclen = (Math.PI / 180) * ((GCJ_A * Math.cos(radLat)) / Math.sqrt(magic));
 
     return {
       lat: wgs.lat + dLat_m / lat_deg_arclen,
@@ -257,14 +300,15 @@ var PRCoords = (function () {
 fixChinaMapOffset.wgs_gcj = PRCoords.wgs_gcj;
 
 // redefine L.TileLayer methods
-var fixChinaOffset = {
-  _inChina: false,
+// methods, not shorthand: they keep their source as plain functions
+const fixChinaOffset = {
+  _inChina: false as boolean | undefined,
 
-  _inChinaLastChecked: [0, 0],
+  _inChinaLastChecked: [0, 0] as L.LatLngExpression,
 
   _inChinaValidRadius: 100000,
 
-  _isInChina: function (latlng) {
+  _isInChina: function (this: FixedLayer, latlng: CheckedLatLng) {
     if (latlng._notChina) {
       return false;
     } // do not check twice same latlng
@@ -278,7 +322,7 @@ var fixChinaOffset = {
     return this._inChina;
   },
 
-  _fixChinaOffset: function (latlng) {
+  _fixChinaOffset: function (this: FixedLayer, latlng: CheckedLatLng) {
     if (!this.options.needFixChinaOffset) {
       return latlng;
     }
@@ -286,33 +330,34 @@ var fixChinaOffset = {
       // do not calculate twice same latlng
       latlng._gcj = this._isInChina(latlng) && fixChinaMapOffset.wgs_gcj(latlng);
     }
-    return latlng._gcj || latlng;
+    // a literal stands for a LatLng: Leaflet reads lat and lng only
+    return (latlng._gcj as L.LatLng) || latlng;
   },
 
-  _getTiledPixelBounds: function (center) {
+  _getTiledPixelBounds: function (this: FixedLayer, center: L.LatLng) {
     center = this._fixChinaOffset(center);
-    return L.GridLayer.prototype._getTiledPixelBounds.call(this, center);
+    return (L.GridLayer.prototype as unknown as GridLayerInternals)._getTiledPixelBounds.call(this, center);
   },
 
-  _setZoomTransform: function (level, center, zoom) {
+  _setZoomTransform: function (this: FixedLayer, level: object, center: L.LatLng, zoom: number) {
     center = this._fixChinaOffset(center);
-    return L.GridLayer.prototype._setZoomTransform.call(this, level, center, zoom);
+    return (L.GridLayer.prototype as unknown as GridLayerInternals)._setZoomTransform.call(this, level, center, zoom);
   },
 };
 
 // redefine L.GridLayer.GoogleMutant methods
-function fixGoogleMutant(_update, style) {
-  return function (wgs) {
+function fixGoogleMutant(_update: GoogleMutantClass['prototype']['_update'], style: CSSStyleDeclaration) {
+  return function (this: FixedLayer, wgs?: CheckedLatLng) {
     wgs = wgs || this._map.getCenter();
     _update.call(this, wgs);
-    var o = this.options;
+    const o = this.options;
     if (this._mutant && o.type !== 'satellite') {
       if (this._isInChina(wgs)) {
         wgs._gcj = wgs._gcj || fixChinaMapOffset.wgs_gcj(wgs);
         if (o.type === 'hybrid') {
-          var zoom = this._map.getZoom();
-          var offset = this._map.project(wgs, zoom).subtract(this._map.project(wgs._gcj, zoom));
-          style.transform = L.Util.template('translate3d({x}px, {y}px, 0px)', offset);
+          const zoom = this._map.getZoom();
+          const offset = this._map.project(wgs, zoom).subtract(this._map.project(wgs._gcj, zoom));
+          style.transform = L.Util.template('translate3d({x}px, {y}px, 0px)', offset as unknown as Record<string, number>);
         } else {
           this._mutant.setCenter(wgs._gcj);
         }
@@ -326,17 +371,18 @@ function setup() {
   L.TileLayer.include(fixChinaOffset);
 
   // GoogleMutant needs additional support
-  var styleEl = document.createElement('style');
-  var css = document.body.appendChild(styleEl).sheet;
-  var cssrule = css.cssRules[css.insertRule('.google-mutant .leaflet-tile img:nth-child(2) {}')];
+  const styleEl = document.createElement('style');
+  const css = document.body.appendChild(styleEl).sheet!;
+  const cssrule = css.cssRules[css.insertRule('.google-mutant .leaflet-tile img:nth-child(2) {}')] as CSSStyleRule;
 
-  L.GridLayer.GoogleMutant.mergeOptions({ className: 'google-mutant' })
+  (L.GridLayer.GoogleMutant as unknown as GoogleMutantClass)
+    .mergeOptions({ className: 'google-mutant' })
     .include(fixChinaOffset)
     .include({
-      _update: fixGoogleMutant(L.GridLayer.GoogleMutant.prototype._update, cssrule.style),
+      _update: fixGoogleMutant((L.GridLayer.GoogleMutant as unknown as GoogleMutantClass).prototype._update, cssrule.style),
     })
     .addInitHook(function () {
-      var o = this.options;
+      const o = this.options;
       o.needFixChinaOffset = o.type !== 'satellite' && o.type !== 'hybrid';
     });
 }
