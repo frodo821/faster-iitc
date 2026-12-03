@@ -4,10 +4,111 @@
 // @version        0.9.4
 // @description    Machina investigation tools - 2 new layers to see possible Machina spread and portal detail links to display Machina cluster information and to navigate to parent or seed Machina portal
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { DialogBox } from '../core/code/dialog';
+import type { LinkData, LinkLayer } from '../core/code/map_renderer';
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/** A portal found up a Machina chain. */
+interface ParentPortal {
+  guid: string;
+  lat: number;
+  lng: number;
+}
+
+/** A link from a portal of a cluster. */
+interface ClusterLink {
+  childGuid: string;
+  linkTime: number;
+  length: number;
+}
+
+/** A portal of a cluster, as far from the seed as depth links. */
+interface ClusterPortal {
+  guid: string;
+  depth: number;
+  latlng: L.LatLng;
+  level: number;
+  name: string;
+  children: ClusterLink[];
+}
+
+type Cluster = Record<string, ClusterPortal>;
+
+/** A circle of L.Geodesic, which turf can unite. */
+type GeodesicCircle = L.Circle & { toGeoJSON(): GeoJSON.Feature };
+
+/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. */
+interface GeodesicLeaflet {
+  geodesicCircle: new (latlng: L.LatLngExpression, radius: number, options?: L.CircleMarkerOptions) => GeodesicCircle;
+}
+
+/** What the plugin uses of turf, which it includes (external/turf-union.js). */
+interface Turf {
+  union(a: GeoJSON.GeoJsonObject, b: GeoJSON.GeoJsonObject): GeoJSON.GeoJsonObject;
+}
+
+interface MachinaTools {
+  /** The circles of the level-up link radius, by portal guid. */
+  portalCircles: Record<string, L.Circle>;
+  /** The open cluster dialogs, by the guid of their seed. */
+  _clusterDialogs: Record<string, DialogBox>;
+  _conflictAreaInfoDialog?: DialogBox;
+  _clustersInfoDialog?: DialogBox;
+  /** The longest links seen from the portals of each level. */
+  _maxLinks: number[];
+  optConflictZone: L.PathOptions & { clickable: boolean; parts: number };
+  optCircle: L.PathOptions & { clickable: boolean };
+  conflictArea?: GeoJSON.GeoJsonObject;
+  conflictAreaLast?: L.GeoJSON;
+  recordZones: boolean;
+  recordButton: L.Control;
+  displayLayer: L.LayerGroup;
+  conflictLayer: L.LayerGroup;
+  linkLengthsLayer: L.LayerGroup;
+  circleDisplayLayer: L.LayerGroup;
+  findParent(portalGuid: string): ParentPortal | undefined;
+  goToParent(portalGuid: string): void;
+  findSeed(portalGuid: string): ParentPortal | undefined;
+  goToSeed(portalGuid: string): void;
+  getOLatLng(link: LinkData): L.LatLng;
+  getDLatLng(link: LinkData): L.LatLng;
+  getLinkLength(link: LinkData): number;
+  gatherMachinaPortalDetail(portalGuid: string, depth: number): ClusterPortal | undefined;
+  gatherCluster(seed: { guid: string } | undefined): Cluster | undefined;
+  linkMaxLengthsHtml(linkLengths: number[], offset?: number): JQuery;
+  clusterDisplayNode(clusterPortals: Cluster): JQuery;
+  displayCluster(portalGuid: string): void;
+  onPortalDetailsUpdated(data: { portalData: { team: string } }): void;
+  zoomLevelHasPortals(): boolean;
+  updateConflictArea(): void;
+  addPortalCircle(guid: string, circle: L.Circle): void;
+  drawExclusion(guid: string, level: number, latlng: L.LatLng, placeholder?: boolean): void;
+  addConflictZone(guid: string, zone: GeodesicCircle): void;
+  drawPortalExclusion(portal: PortalMarker): void;
+  removePortalExclusion(guid: string): void;
+  portalAdded(data: { portal: PortalMarker }): void;
+  portalRemoved(data: { portal: PortalMarker }): void;
+  zoomEnded(): void;
+  guessLevelByRange(linkLength: number): number;
+  drawLinkExclusion(link: LinkLayer): void;
+  linkAdded(data: { link: LinkLayer }): void;
+  showConflictAreaInfoDialog(): void;
+  loadConflictAreas(): void;
+  clearConflictArea(): void;
+  resetConflictArea(): void;
+  mapDataRefreshEnd(): void;
+  showClustersDialog(): void;
+  refreshLinkLengths(): void;
+  removeLinkLengths(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    machinaTools: MachinaTools;
+  }
+}
+
+const changelog = [
   {
     version: '0.9.4',
     changes: ['Refactoring: use IITC.portal, IITC.map and IITC.utils APIs instead of legacy globals'],
@@ -36,7 +137,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var machinaTools = {};
+const machinaTools = {} as MachinaTools;
 window.plugin.machinaTools = machinaTools;
 
 // Provides a circle object storage array for adding and
@@ -64,62 +165,61 @@ machinaTools.optCircle = {
   interactive: false,
 };
 
-machinaTools.findParent = function (portalGuid) {
+machinaTools.findParent = function (portalGuid: string) {
   // Get the portal's data.
-  var parent = undefined;
+  let parent: ParentPortal | undefined = undefined;
 
   if (portalGuid !== 'undefined') {
-    var linkGuids = IITC.portal.getLinks(portalGuid);
-    $.each(linkGuids.in, function (i, lguid) {
-      var l = window.links[lguid];
-      var ld = l.options.data;
+    const linkGuids = IITC.portal.getLinks(portalGuid);
+    for (const lguid of linkGuids.in) {
+      const l: LinkLayer = window.links[lguid];
+      const ld = l.options.data;
 
       if (ld.dGuid === portalGuid) {
-        parent = {};
+        parent = {} as ParentPortal;
         parent.guid = ld.oGuid;
         parent.lat = ld.oLatE6 / 1e6;
         parent.lng = ld.oLngE6 / 1e6;
 
-        return false;
+        break;
       }
-    });
+    }
   }
 
   return parent;
 };
 
-machinaTools.goToParent = function (portalGuid) {
-  var parent;
-
-  parent = machinaTools.findParent(portalGuid);
+machinaTools.goToParent = function (portalGuid: string) {
+  const parent = machinaTools.findParent(portalGuid);
 
   if (parent !== undefined) {
     IITC.portal.zoomToAndShow(parent.guid, [parent.lat, parent.lng]);
   } else {
+    const html = document.createElement('div');
+    html.id = 'no-machina-parent';
+    html.textContent = 'No Parent found.';
     window.dialog({
-      html: $('<div id="no-machina-parent">No Parent found.</div>'),
+      html: html,
       title: 'Machina Tools',
       id: 'no-machina-parent',
     });
   }
 };
 
-machinaTools.findSeed = function (portalGuid) {
-  var parent = undefined;
-  var portal = window.portals[portalGuid];
+machinaTools.findSeed = function (portalGuid: string | undefined) {
+  let parent: ParentPortal | undefined = undefined;
+  const portal: PortalMarker | undefined = window.portals[portalGuid as string];
 
   if (portal !== undefined) {
     // Since we could be the seed, if there's no
     // parent, then we have to return the portal.
-    parent = {};
-    parent.guid = portalGuid;
+    parent = {} as ParentPortal;
+    parent.guid = portalGuid as string;
     parent.lat = portal.options.data.latE6 / 1e6;
     parent.lng = portal.options.data.lngE6 / 1e6;
 
     while (portalGuid !== undefined) {
-      var newParent;
-
-      newParent = machinaTools.findParent(portalGuid);
+      const newParent = machinaTools.findParent(portalGuid);
 
       if (newParent !== undefined) {
         parent = newParent;
@@ -133,45 +233,43 @@ machinaTools.findSeed = function (portalGuid) {
   return parent;
 };
 
-machinaTools.goToSeed = function (portalGuid) {
-  var seed;
-
-  seed = machinaTools.findSeed(portalGuid);
+machinaTools.goToSeed = function (portalGuid: string) {
+  const seed = machinaTools.findSeed(portalGuid);
 
   if (seed !== undefined) {
     IITC.portal.zoomToAndShow(seed.guid, [seed.lat, seed.lng]);
   }
 };
 
-function toLatLng(latE6, lngE6) {
+function toLatLng(latE6: number, lngE6: number) {
   return new L.LatLng(latE6 / 1e6, lngE6 / 1e6);
 }
 
-machinaTools.getOLatLng = function (link) {
+machinaTools.getOLatLng = function (link: LinkData) {
   return toLatLng(link.oLatE6, link.oLngE6);
 };
 
-machinaTools.getDLatLng = function (link) {
+machinaTools.getDLatLng = function (link: LinkData) {
   return toLatLng(link.dLatE6, link.dLngE6);
 };
 
-machinaTools.getLinkLength = function (link) {
+machinaTools.getLinkLength = function (link: LinkData) {
   return machinaTools.getOLatLng(link).distanceTo(toLatLng(link.dLatE6, link.dLngE6));
 };
 
-machinaTools.gatherMachinaPortalDetail = function (portalGuid, depth) {
-  var portal = window.portals[portalGuid];
+machinaTools.gatherMachinaPortalDetail = function (portalGuid: string, depth: number) {
+  const portal: PortalMarker | undefined = window.portals[portalGuid];
   if (portal) {
     return {
       guid: portalGuid,
       depth: depth,
       latlng: toLatLng(portal.options.data.latE6, portal.options.data.lngE6),
-      level: Math.max(portal.options.level, ...(portal.options.data.resonators || []).map((r) => r.level)),
-      name: portal.options.data.title,
+      level: Math.max(portal.options.level, ...(portal.options.data.resonators || []).map((r) => r!.level as number)),
+      name: portal.options.data.title as string,
       children: IITC.portal
         .getLinks(portalGuid)
         .out.map((lGuid) => {
-          var l = window.links[lGuid];
+          const l: LinkLayer = window.links[lGuid];
           return {
             childGuid: l.options.data.dGuid,
             linkTime: l.options.timestamp,
@@ -198,22 +296,22 @@ machinaTools.gatherMachinaPortalDetail = function (portalGuid, depth) {
  *   }
  * </pre>
  */
-machinaTools.gatherCluster = function (seed) {
-  var rcPortals = undefined;
+machinaTools.gatherCluster = function (seed: { guid: string } | undefined) {
+  let rcPortals: Cluster | undefined = undefined;
   if (seed !== undefined) {
     rcPortals = {};
     // Remember the seed.
-    var curPortal = { guid: seed.guid, depth: 0 };
+    let curPortal: { guid: string; depth: number } | undefined = { guid: seed.guid, depth: 0 };
 
-    var processingQueue = [];
+    const processingQueue: { guid: string; depth: number }[] = [];
     while (curPortal) {
-      var machinaPortalDetail = machinaTools.gatherMachinaPortalDetail(curPortal.guid, curPortal.depth);
+      const machinaPortalDetail = machinaTools.gatherMachinaPortalDetail(curPortal.guid, curPortal.depth);
       if (machinaPortalDetail) {
         rcPortals[curPortal.guid] = machinaPortalDetail;
         machinaPortalDetail.children.forEach((element) => {
           processingQueue.push({
             guid: element.childGuid,
-            depth: curPortal.depth + 1,
+            depth: curPortal!.depth + 1,
           });
         });
       }
@@ -226,17 +324,17 @@ machinaTools.gatherCluster = function (seed) {
   return rcPortals;
 };
 
-function getDisplayPortalName(portal) {
+function getDisplayPortalName(portal: ClusterPortal) {
   return portal.name || '[Click to load...]';
 }
 
-function appendPortalLine(rc, portal) {
+function appendPortalLine(rc: JQuery, portal: ClusterPortal) {
   rc.append('Portal: ');
-  var portalName = getDisplayPortalName(portal);
-  var portalLink = $('<a>', {
+  const portalName = getDisplayPortalName(portal);
+  const portalLink = $('<a>', {
     title: portalName,
     html: portalName,
-    click: (e) => {
+    click: (e: JQuery.ClickEvent) => {
       IITC.portal.display.renderDetails(portal.guid);
       e.stopPropagation();
     },
@@ -246,22 +344,22 @@ function appendPortalLine(rc, portal) {
   rc.append('<br/>');
 }
 
-function createChildListItem(parent, childData, childPortal) {
-  var childListItem = $('<li>');
+function createChildListItem(parent: ClusterPortal, childData: ClusterLink, childPortal: ClusterPortal) {
+  const childListItem = $('<li>');
   childListItem.append(new Date(childData.linkTime).toUTCString());
   childListItem.append(' link to ');
-  var childName = getDisplayPortalName(childPortal);
-  var childLink = $('<a>', {
+  const childName = getDisplayPortalName(childPortal);
+  const childLink = $('<a>', {
     title: childName,
     html: childName,
-    click: (e) => {
+    click: (e: JQuery.ClickEvent) => {
       IITC.portal.display.renderDetails(childData.childGuid);
       e.stopPropagation();
     },
   });
   childListItem.append(childLink);
 
-  var lengthDescription;
+  let lengthDescription;
   if (childData.length < 100000) {
     lengthDescription = window.digits(Math.round(childData.length)) + 'm';
   } else {
@@ -275,7 +373,7 @@ function createChildListItem(parent, childData, childPortal) {
   return childListItem;
 }
 
-function getLinkLengths(clusterPortals, initialValue = Array(9).fill(0)) {
+function getLinkLengths(clusterPortals: Cluster, initialValue: number[] = Array(9).fill(0)) {
   return Object.values(clusterPortals)
     .filter((p) => !!p.children)
     .reduce((previousValue, currentValue) => {
@@ -284,10 +382,10 @@ function getLinkLengths(clusterPortals, initialValue = Array(9).fill(0)) {
     }, initialValue);
 }
 
-function renderLinkLen(len, i, offset) {
-  var index = i + offset;
-  var lenElement = $('<div>', { class: 'machina-link-length' }).text(`L${index}: ${window.formatDistance(len)}`);
-  var maxRange = window.LINK_RANGE_MAC[index];
+function renderLinkLen(len: number, i: number, offset: number) {
+  const index = i + offset;
+  const lenElement = $('<div>', { class: 'machina-link-length' }).text(`L${index}: ${window.formatDistance(len)}`);
+  const maxRange = window.LINK_RANGE_MAC[index];
   if (len > maxRange) {
     lenElement.addClass('exceeded');
     lenElement.attr('data-popover', 'Link length exceeded expected range - ' + window.formatDistance(maxRange));
@@ -297,22 +395,22 @@ function renderLinkLen(len, i, offset) {
   return lenElement;
 }
 
-machinaTools.linkMaxLengthsHtml = function (linkLengths, offset = 0) {
+machinaTools.linkMaxLengthsHtml = function (linkLengths: number[], offset = 0) {
   return $('<div>', { class: 'machina-link-lengths' }).append(linkLengths.map((elem, index) => renderLinkLen(elem, index, offset)));
 };
 
-machinaTools.clusterDisplayNode = function (clusterPortals) {
-  var rc = $('<div>');
-  for (var guid in clusterPortals) {
-    var portal = clusterPortals[guid];
+machinaTools.clusterDisplayNode = function (clusterPortals: Cluster) {
+  const rc = $('<div>');
+  for (const guid in clusterPortals) {
+    const portal = clusterPortals[guid];
     appendPortalLine(rc, portal);
     if (portal.children.length > 0) {
-      var childList = $('<ul>');
+      const childList = $('<ul>');
       rc.append(childList);
       portal.children.forEach((childData) => {
-        var childPortal = clusterPortals[childData.childGuid];
+        const childPortal = clusterPortals[childData.childGuid];
         if (childPortal !== undefined) {
-          var childListItem = createChildListItem(portal, childData, childPortal);
+          const childListItem = createChildListItem(portal, childData, childPortal);
           childList.append(childListItem);
         } else {
           childList.append($('<li>', { html: `${new Date(childData.linkTime).toUTCString()} link to UNKNOWN` }));
@@ -326,12 +424,12 @@ machinaTools.clusterDisplayNode = function (clusterPortals) {
   return rc;
 };
 
-function doDisplayClusterInfo(seed) {
-  var guid = undefined;
-  var html = $('<div>', { id: 'machina-cluster' });
+function doDisplayClusterInfo(seed: ParentPortal | undefined) {
+  let guid: string | undefined = undefined;
+  const html = $('<div>', { id: 'machina-cluster' });
   if (seed) {
     guid = seed.guid;
-    var cluster = machinaTools.gatherCluster(seed);
+    const cluster = machinaTools.gatherCluster(seed) as Cluster;
     html.append(machinaTools.linkMaxLengthsHtml(getLinkLengths(cluster)));
     html.append(machinaTools.clusterDisplayNode(cluster));
     html.append('<br/><pre>' + JSON.stringify(cluster, null, 4) + '</pre>');
@@ -341,46 +439,44 @@ function doDisplayClusterInfo(seed) {
 
   guid = String(guid);
   if (machinaTools._clusterDialogs[guid]) {
-    machinaTools._clusterDialogs[guid].html(html);
+    machinaTools._clusterDialogs[guid].html(html as unknown as string);
   } else {
     machinaTools._clusterDialogs[guid] = window.dialog({
       html: html,
       title: 'Machina Cluster',
       id: 'machina-cluster-' + guid.replaceAll('.', '_'),
       width: 'auto',
-      closeCallback: () => delete machinaTools._clusterDialogs[guid],
+      closeCallback: () => delete machinaTools._clusterDialogs[guid as string],
     });
   }
 }
 
-machinaTools.displayCluster = function (portalGuid) {
-  var seed = machinaTools.findSeed(portalGuid);
+machinaTools.displayCluster = function (portalGuid: string) {
+  const seed = machinaTools.findSeed(portalGuid);
   doDisplayClusterInfo(seed);
 };
 
-function createInfoLink(text, title, clickCallback) {
-  var aside = $('<aside>');
+function createInfoLink(text: string, title: string, clickCallback: () => void) {
+  const aside = $('<aside>');
   $('<a>', { 'data-popover': title, click: clickCallback, html: text }).appendTo(aside);
   return aside;
 }
 
-machinaTools.onPortalDetailsUpdated = function (data) {
-  var portalData;
-
+machinaTools.onPortalDetailsUpdated = function (data: { portalData: { team: string } }) {
   // If the portal was cleared then exit.
   if (window.selectedPortal === null) return;
 
-  portalData = data.portalData;
+  const portalData = data.portalData;
 
   if (portalData.team === window.TEAM_CODE_MAC) {
-    var linkdetails = $('.linkdetails');
+    const linkdetails = $('.linkdetails');
     linkdetails.append(createInfoLink('Find Parent', 'Find Machina Parent', () => machinaTools.goToParent(window.selectedPortal)));
     linkdetails.append(createInfoLink('Find Seed', 'Find Machina Seed', () => machinaTools.goToSeed(window.selectedPortal)));
     linkdetails.append(createInfoLink('Cluster Details', 'Display Machina Cluster', () => machinaTools.displayCluster(window.selectedPortal)));
 
     // Add this portal's conflict zone to the conflict area
-    machinaTools.drawPortalExclusion(window.portals[window.selectedPortal]);
-    refreshDialogs(window.selectedPortal);
+    machinaTools.drawPortalExclusion(window.portals[window.selectedPortal as string]);
+    refreshDialogs(window.selectedPortal as string);
   }
 };
 
@@ -399,40 +495,40 @@ machinaTools.updateConflictArea = function () {
   machinaTools.conflictAreaLast.setStyle(machinaTools.optConflictZone);
 };
 
-machinaTools.addPortalCircle = function (guid, circle) {
+machinaTools.addPortalCircle = function (guid: string, circle: L.Circle) {
   machinaTools.removePortalExclusion(guid);
   circle.addTo(machinaTools.circleDisplayLayer);
   // Store a reference to the circle to allow removal.
   machinaTools.portalCircles[guid] = circle;
 };
 
-machinaTools.drawExclusion = function (guid, level, latlng, placeholder) {
-  var range = window.LINK_RANGE_MAC[level + 1];
+machinaTools.drawExclusion = function (guid: string, level: number, latlng: L.LatLng, placeholder?: boolean) {
+  const range = window.LINK_RANGE_MAC[level + 1];
 
   // add circles only when handling real portals
   if (isDisplayLayerEnabled() && !placeholder) {
-    machinaTools.addPortalCircle(guid, new L.Circle(latlng, range, machinaTools.optCircle));
+    machinaTools.addPortalCircle(guid, new L.Circle(latlng, range, machinaTools.optCircle as unknown as L.CircleOptions));
   }
 
   if (isConflictLayerEnabled()) {
-    var zone = new L.geodesicCircle(latlng, range, machinaTools.optConflictZone);
+    const zone = new (L as unknown as GeodesicLeaflet).geodesicCircle(latlng, range, machinaTools.optConflictZone);
     machinaTools.addConflictZone(guid, zone);
     machinaTools.updateConflictArea();
   }
 };
 
-machinaTools.addConflictZone = function (guid, zone) {
+machinaTools.addConflictZone = function (guid: string, zone: GeodesicCircle) {
   if (!machinaTools.conflictArea) {
     machinaTools.conflictArea = zone.toGeoJSON();
   } else {
-    machinaTools.conflictArea = window.turf.union(machinaTools.conflictArea, zone.toGeoJSON());
+    machinaTools.conflictArea = (window.turf as Turf).union(machinaTools.conflictArea, zone.toGeoJSON());
   }
 };
 
 /**
  * Draw the level-up link radius for a specific portal.
  */
-machinaTools.drawPortalExclusion = function (portal) {
+machinaTools.drawPortalExclusion = function (portal: PortalMarker) {
   // Gather the location of the portal, and generate a 20m
   // radius red circle centered on the lat/lng of the portal.
   if (portal.options.team === window.TEAM_MAC) {
@@ -443,8 +539,8 @@ machinaTools.drawPortalExclusion = function (portal) {
 /**
  * Removes the level-up link radius for a specific portal.
  */
-machinaTools.removePortalExclusion = function (guid) {
-  var previousLayer = machinaTools.portalCircles[guid];
+machinaTools.removePortalExclusion = function (guid: string) {
+  const previousLayer = machinaTools.portalCircles[guid];
   if (previousLayer) {
     // Remove the circle from the layer.
     machinaTools.circleDisplayLayer.removeLayer(previousLayer);
@@ -458,7 +554,7 @@ machinaTools.removePortalExclusion = function (guid) {
 /**
  * Reacts to a portal being added or removed.
  */
-machinaTools.portalAdded = function (data) {
+machinaTools.portalAdded = function (data: { portal: PortalMarker }) {
   // Draw the circle if the team of the portal is Machina.
   machinaTools.drawPortalExclusion(data.portal);
 };
@@ -466,16 +562,26 @@ machinaTools.portalAdded = function (data) {
 /**
  * Reacts to a portal being removed.
  */
-machinaTools.portalRemoved = function (data) {
+machinaTools.portalRemoved = function (data: { portal: PortalMarker }) {
   // Remove all circles if they exist, since the team may have changed.
   machinaTools.removePortalExclusion(data.portal.options.guid);
 };
 
-function toggleLayerChooser(name, enable) {
+function toggleLayerChooser(name: string, enable: boolean) {
+  const labels = [...document.querySelectorAll('.leaflet-control-layers-list span')]
+    .filter((span) => span.textContent.includes(name))
+    .map((span) => span.parentElement)
+    .filter((label) => label?.matches('label')) as HTMLElement[];
   if (enable) {
-    $(`.leaflet-control-layers-list span:contains("${name}")`).parent('label').removeClass('disabled').removeAttr('data-popover');
+    labels.forEach((label) => {
+      label.classList.remove('disabled');
+      label.removeAttribute('data-popover');
+    });
   } else {
-    $(`.leaflet-control-layers-list span:contains("${name}")`).parent('label').addClass('disabled').attr('data-popover', 'Zoom in to show those.');
+    labels.forEach((label) => {
+      label.classList.add('disabled');
+      label.setAttribute('data-popover', 'Zoom in to show those.');
+    });
   }
 }
 
@@ -498,8 +604,8 @@ machinaTools.zoomEnded = function () {
   }
 };
 
-machinaTools.guessLevelByRange = function (linkLength) {
-  for (var level = 0; level <= 8; ++level) {
+machinaTools.guessLevelByRange = function (linkLength: number) {
+  for (let level = 0; level <= 8; ++level) {
     if (window.LINK_RANGE_MAC[level] >= linkLength) {
       return level;
     }
@@ -507,29 +613,31 @@ machinaTools.guessLevelByRange = function (linkLength) {
   return 0;
 };
 
-machinaTools.drawLinkExclusion = function (link) {
+machinaTools.drawLinkExclusion = function (link: LinkLayer) {
   if (link.options.team === window.TEAM_MAC) {
-    var linkData = link.options.data;
+    const linkData = link.options.data;
     // add destination portal - 1 level
     machinaTools.drawExclusion(linkData.dGuid, 1, machinaTools.getDLatLng(linkData), true);
 
     // add origin portal - level based on link length
-    var linkLength = machinaTools.getLinkLength(linkData);
-    var level = machinaTools.guessLevelByRange(linkLength);
+    const linkLength = machinaTools.getLinkLength(linkData);
+    const level = machinaTools.guessLevelByRange(linkLength);
     machinaTools.drawExclusion(linkData.oGuid, level, machinaTools.getOLatLng(linkData), true);
   }
 };
 
-machinaTools.linkAdded = function (data) {
+machinaTools.linkAdded = function (data: { link: LinkLayer }) {
   machinaTools.drawLinkExclusion(data.link);
 };
 
-function humanFileSize(size) {
-  var i = size === 0 ? 0 : Math.floor(Math.log(size) / Math.log(1024));
-  return (size / Math.pow(1024, i)).toFixed(2) * 1 + ' ' + ['B', 'kiB', 'MiB', 'GiB', 'TiB'][i];
+function humanFileSize(size: number) {
+  const i = size === 0 ? 0 : Math.floor(Math.log(size) / Math.log(1024));
+  return ((size / Math.pow(1024, i)).toFixed(2) as unknown as number) * 1 + ' ' + ['B', 'kiB', 'MiB', 'GiB', 'TiB'][i];
 }
 
-var typeSizes = {
+// the memory a value takes, roughly, by its type
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any value of the GeoJSON
+const typeSizes: Record<string, (item: any) => number> = {
   undefined: () => 0,
   boolean: () => 4,
   number: () => 8,
@@ -537,30 +645,30 @@ var typeSizes = {
   object: (item) => (!item ? 0 : Object.keys(item).reduce((total, key) => (Array.isArray(item) ? 0 : sizeOf(key)) + sizeOf(item[key]) + total, 0)),
 };
 
-function sizeOf(value) {
+function sizeOf(value: unknown) {
   return typeSizes[typeof value](value);
 }
 
 function createAreaInfoDialogContent() {
-  var html = $('<div>');
+  const html = $('<div>');
   if (machinaTools.conflictAreaLast && machinaTools.conflictAreaLast.getLayers().length > 0) {
-    var ul = $('<ul>');
+    const ul = $('<ul>');
     ul.appendTo(html);
 
-    var conflictAreaLayers = machinaTools.conflictAreaLast.getLayers();
-    let conflictLayer = conflictAreaLayers[0];
+    const conflictAreaLayers = machinaTools.conflictAreaLast.getLayers();
+    const conflictLayer = conflictAreaLayers[0] as L.Layer & { feature: GeoJSON.Feature };
     ul.append($('<li>', { html: `Cluster area size: ${humanFileSize(sizeOf(conflictLayer.feature))}` }));
 
-    var unitedAreas = 0;
-    var totalPoints = 0;
+    let unitedAreas = 0;
+    let totalPoints = 0;
 
-    var conflictLayerGeometry = conflictLayer.feature.geometry;
+    const conflictLayerGeometry = conflictLayer.feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
     if (conflictLayerGeometry.type === 'Polygon') {
       unitedAreas = 1;
       totalPoints = conflictLayerGeometry.coordinates[0].length;
     } else if (conflictLayerGeometry.type === 'MultiPolygon') {
       unitedAreas = conflictLayerGeometry.coordinates.length;
-      totalPoints = conflictLayerGeometry.coordinates.flatMap((v) => v).flatMap((v) => v).length;
+      totalPoints = (conflictLayerGeometry.coordinates as GeoJSON.Position[][][]).flatMap((v) => v).flatMap((v) => v).length;
     }
     ul.append($('<li>', { html: `Continuous areas: ${unitedAreas}` }));
     ul.append($('<li>', { html: `Total area points: ${totalPoints}` }));
@@ -570,20 +678,20 @@ function createAreaInfoDialogContent() {
   return html;
 }
 
-function refreshDialogs(guid) {
+function refreshDialogs(guid?: string) {
   if (guid && window.portals[guid] && window.portals[guid].options.team === window.TEAM_MAC) {
-    var seed = machinaTools.findSeed(guid);
+    const seed = machinaTools.findSeed(guid);
     if (seed && machinaTools._clusterDialogs[seed.guid]) {
       doDisplayClusterInfo(seed);
     }
   }
 
   if (machinaTools._conflictAreaInfoDialog) {
-    machinaTools._conflictAreaInfoDialog.html(createAreaInfoDialogContent());
+    machinaTools._conflictAreaInfoDialog.html(createAreaInfoDialogContent() as unknown as string);
   }
 
   if (machinaTools._clustersInfoDialog) {
-    machinaTools._clustersInfoDialog.html(createClustersInfoDialog());
+    machinaTools._clustersInfoDialog.html(createClustersInfoDialog() as unknown as string);
   }
 
   machinaTools.refreshLinkLengths();
@@ -614,8 +722,8 @@ function isConflictLayerEnabled() {
 
 machinaTools.loadConflictAreas = function () {
   if (isConflictLayerEnabled() || isDisplayLayerEnabled()) {
-    Object.values(window.portals).forEach(machinaTools.drawPortalExclusion);
-    Object.values(window.links).forEach(machinaTools.drawLinkExclusion);
+    (Object.values(window.portals) as PortalMarker[]).forEach(machinaTools.drawPortalExclusion);
+    (Object.values(window.links) as LinkLayer[]).forEach(machinaTools.drawLinkExclusion);
 
     machinaTools.updateConflictArea();
   }
@@ -637,8 +745,8 @@ machinaTools.mapDataRefreshEnd = function () {
   refreshDialogs();
 };
 
-function appendChildrenList(appendTo, leaf, clusterPortals) {
-  var childList = $('<div>', { class: 'childrenList' });
+function appendChildrenList(appendTo: JQuery, leaf: ClusterPortal, clusterPortals: Cluster) {
+  const childList = $('<div>', { class: 'childrenList' });
   appendTo.addClass('collapsible');
   appendTo.on('click', (e) => {
     childList.slideToggle('slow');
@@ -650,9 +758,9 @@ function appendChildrenList(appendTo, leaf, clusterPortals) {
   } else {
     leaf.children.forEach((childData) => {
       appendTo.append(childList);
-      var childPortal = clusterPortals[childData.childGuid];
+      const childPortal = clusterPortals[childData.childGuid];
       if (childPortal !== undefined) {
-        var childListItem = createChildListItem(leaf, childData, childPortal);
+        const childListItem = createChildListItem(leaf, childData, childPortal);
         childListItem.css('border-left-color', `hsl(${Math.trunc((childData.linkTime / (60 * 60 * 1000)) % 360)},100%,50%)`);
         childListItem.addClass('striped');
         appendChildrenList(childListItem, childPortal, clusterPortals);
@@ -665,20 +773,20 @@ function appendChildrenList(appendTo, leaf, clusterPortals) {
 }
 
 function createClustersInfoDialog() {
-  var html = $('<div>');
-  var seeds = [];
-  var linkLengths;
-  var htmlLines = Object.values(window.portals)
+  const html = $('<div>');
+  const seeds: ParentPortal[] = [];
+  let linkLengths: number[] | undefined;
+  const htmlLines = (Object.values(window.portals) as PortalMarker[])
     .filter((p) => p.options.team === window.TEAM_MAC && window.map.getBounds().contains(p.getLatLng()))
     .map((p) => {
-      var seedData = machinaTools.findSeed(p.options.guid);
+      const seedData = machinaTools.findSeed(p.options.guid) as ParentPortal;
       if (!seeds.find((s) => s.guid === seedData.guid)) {
         seeds.push(seedData);
-        var clusterPortals = machinaTools.gatherCluster(seedData);
+        const clusterPortals = machinaTools.gatherCluster(seedData) as Cluster;
         linkLengths = getLinkLengths(clusterPortals, linkLengths);
-        var seed = clusterPortals[seedData.guid];
+        const seed = clusterPortals[seedData.guid];
         if (seed) {
-          var portalSection = $('<div>');
+          const portalSection = $('<div>');
           appendPortalLine(portalSection, seed);
           appendChildrenList(portalSection, seed, clusterPortals);
           return portalSection;
@@ -686,9 +794,9 @@ function createClustersInfoDialog() {
       }
     })
     .filter((v) => !!v);
-  if (htmlLines.length && linkLengths.length) {
-    html.append(machinaTools.linkMaxLengthsHtml(linkLengths));
-    html.append(htmlLines);
+  if (htmlLines.length && (linkLengths as number[]).length) {
+    html.append(machinaTools.linkMaxLengthsHtml(linkLengths as number[]));
+    html.append(htmlLines as JQuery[]);
   } else {
     html.append('No Clusters found.');
   }
@@ -708,13 +816,13 @@ machinaTools.showClustersDialog = function () {
   });
 };
 
-function saveLinkBoxPosition(pos) {
+function saveLinkBoxPosition(pos: { top: number; left: number }) {
   window.localStorage['MACHINA_MAX_LINKS_BOX_POSITION'] = JSON.stringify(pos);
 }
 
 function loadLinkBoxPosition() {
-  var storedPosition = window.localStorage['MACHINA_MAX_LINKS_BOX_POSITION'];
-  var parsedData = {};
+  const storedPosition = window.localStorage['MACHINA_MAX_LINKS_BOX_POSITION'];
+  let parsedData: { top?: number; left?: number } = {};
   if (storedPosition) {
     parsedData = JSON.parse(storedPosition);
   }
@@ -728,40 +836,40 @@ machinaTools.refreshLinkLengths = function () {
   if (window.map.hasLayer(machinaTools.linkLengthsLayer)) {
     machinaTools.removeLinkLengths();
     machinaTools._maxLinks[0] = 0;
-    machinaTools._maxLinks = Object.values(window.links)
+    machinaTools._maxLinks = (Object.values(window.links) as LinkLayer[])
       .filter((l) => {
         const ll = new L.LatLng(l.options.data.oLatE6 / 1e6, l.options.data.oLngE6 / 1e6);
         return l.options.team === window.TEAM_MAC && window.map.getBounds().contains(ll);
       })
       .reduce((previousValue, link) => {
-        var origin = window.portals[link.options.data.oGuid];
+        const origin: PortalMarker | undefined = window.portals[link.options.data.oGuid];
         if (origin && origin.options.data.resCount === 8) {
-          var level = origin.options.level;
-          var points = link.getLatLngs();
-          var linkLength = points[0].distanceTo(points[1]);
+          const level = origin.options.level;
+          const points = link.getLatLngs() as L.LatLng[];
+          const linkLength = points[0].distanceTo(points[1]);
           previousValue[level] = Math.max(previousValue[level], linkLength);
         }
         return previousValue;
       }, machinaTools._maxLinks);
-    var html = machinaTools.linkMaxLengthsHtml(machinaTools._maxLinks.slice(1), 1);
+    const html = machinaTools.linkMaxLengthsHtml(machinaTools._maxLinks.slice(1), 1);
     html.prop('id', 'machina-links-overlay-drag-handle');
     if (machinaTools._maxLinks[0] > 0) {
       $('<div>', { class: 'warning', 'data-popover': 'Data incomplete - some origin portals not loaded' }).text('🔴').appendTo(html);
     }
 
     if (IITC.utils.isSmartphone()) {
-      var LinksView = L.Control.extend({
+      const LinksView = L.Control.extend({
         options: { position: 'topright' },
         onAdd: () => html[0],
       });
-      var ctrl = new LinksView();
+      const ctrl = new LinksView();
       ctrl.addTo(window.map);
     } else {
       $('body').append(html);
-      var boxPosition = loadLinkBoxPosition();
+      const boxPosition = loadLinkBoxPosition();
       html.css({ top: boxPosition.top, left: boxPosition.left });
-      html.draggable({
-        stop: (event, ui) => {
+      (html as JQuery & { draggable(options: object): JQuery }).draggable({
+        stop: (event: Event, ui: { position: { top: number; left: number } }) => {
           saveLinkBoxPosition(ui.position);
         },
       });
@@ -775,7 +883,7 @@ machinaTools.removeLinkLengths = function () {
 
 function setupLayers() {
   // This layer is added to the layer chooser, to be toggled on/off
-  machinaTools.displayLayer = new L.LayerGroup([], { minZoom: 15 });
+  machinaTools.displayLayer = new L.LayerGroup([], { minZoom: 15 } as L.LayerOptions);
   machinaTools.conflictLayer = new L.LayerGroup();
   machinaTools.linkLengthsLayer = new L.LayerGroup([]);
 
@@ -835,12 +943,12 @@ function setupToolBoxLinks() {
 function setupControlButtons() {
   machinaTools.recordZones = localStorage['machina-tools_record-zones'] === 'true';
 
-  var RecordSwitch = L.Control.extend({
+  const RecordSwitch = L.Control.extend({
     options: {
       position: 'topleft',
     },
     onAdd: function () {
-      var button = document.createElement('a');
+      const button = document.createElement('a');
       button.innerHTML = '<svg class="rec-button"><circle></circle></svg>';
       button.className = 'leaflet-bar-part';
       if (machinaTools.recordZones) {
@@ -850,7 +958,7 @@ function setupControlButtons() {
         'click',
         () => {
           machinaTools.recordZones = !machinaTools.recordZones;
-          localStorage['machina-tools_record-zones'] = machinaTools.recordZones;
+          localStorage['machina-tools_record-zones'] = machinaTools.recordZones as unknown as string;
           if (machinaTools.recordZones) {
             if (!machinaTools.conflictArea) {
               machinaTools.loadConflictAreas();
@@ -865,7 +973,7 @@ function setupControlButtons() {
       button.dataset.popover = 'Record Machina Conflict Zones';
       button.setAttribute('aria-label', 'Record Machina Conflict Zones');
 
-      var container = document.createElement('div');
+      const container = document.createElement('div');
       container.className = 'leaflet-control-machina-record leaflet-bar';
       container.appendChild(button);
       return container;
@@ -878,7 +986,10 @@ function setupControlButtons() {
 }
 
 function setupCSS() {
-  $('<style>').prop('type', 'text/css').html('@include_string:machina-tools.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:machina-tools.css@';
+  document.head.append(style);
 }
 
 function setupUI() {
@@ -887,7 +998,7 @@ function setupUI() {
   setupControlButtons();
 }
 
-var setup = function () {
+const setup = function () {
   loadExternals(); // initialize turf-union and others
   setupLayers();
   setupHooks();
@@ -897,7 +1008,7 @@ var setup = function () {
 function loadExternals() {
   try {
     // eslint-disable-next-line
-   '@include_raw:external/turf-union.js@';
+    ('@include_raw:external/turf-union.js@');
   } catch (e) {
     console.error('loading externals failed');
     throw e;
