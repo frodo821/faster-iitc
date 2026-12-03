@@ -37,21 +37,25 @@ android {
         debug {
             storeFile file("../keystore/debug.keystore")
         }
-        release {
-            if (System.getenv("CI")) {
-                storeFile file("../keystore/android.jks")
-                storePassword System.getenv("KEYSTORE_PASS")
-                keyAlias System.getenv("ALIAS_NAME")
-                keyPassword System.getenv("ALIAS_PASS")
-            } else {
-                // We use keystore.properties file for signing data.
-                def keystoreProperties = new Properties()
-                keystoreProperties.load(new FileInputStream(rootProject.file("keystore.properties")))
+        // only with a key: from the environment in CI (KEYSTORE_PASS and the rest), else from keystore.properties.
+        // Without one, beta and release builds come out unsigned (app-<type>-unsigned.apk)
+        if (System.getenv("CI") ? System.getenv("KEYSTORE_PASS") : rootProject.file("keystore.properties").exists()) {
+            release {
+                if (System.getenv("CI")) {
+                    storeFile file("../keystore/android.jks")
+                    storePassword System.getenv("KEYSTORE_PASS")
+                    keyAlias System.getenv("ALIAS_NAME")
+                    keyPassword System.getenv("ALIAS_PASS")
+                } else {
+                    // We use keystore.properties file for signing data.
+                    def keystoreProperties = new Properties()
+                    keystoreProperties.load(new FileInputStream(rootProject.file("keystore.properties")))
 
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
-                storeFile file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
+                    keyAlias keystoreProperties['keyAlias']
+                    keyPassword keystoreProperties['keyPassword']
+                    storeFile file(keystoreProperties['storeFile'])
+                    storePassword keystoreProperties['storePassword']
+                }
             }
         }
     }
@@ -68,13 +72,13 @@ android {
             versionNameSuffix "-beta-$BUILD_DATE"
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            signingConfig signingConfigs.findByName('release')
             buildConfigField "boolean", "ENABLE_CHECK_APP_UPDATES", System.getenv("ENABLE_CHECK_APP_UPDATES") == "true" ? "true" : "false"
         }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            signingConfig signingConfigs.findByName('release')
             buildConfigField "boolean", "ENABLE_CHECK_APP_UPDATES", System.getenv("ENABLE_CHECK_APP_UPDATES") == "true" ? "true" : "false"
         }
     }

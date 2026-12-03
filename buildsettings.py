@@ -77,6 +77,13 @@ builds = {  # every build entry extends common defaults
         'post_build': ['build_mobile.py'],
     },
 
+    # what the release workflow of this fork publishes: the scripts, and the mobile app built for release
+    # (signed when the signing key is given, see mobile/app/build.gradle; unsigned otherwise)
+    'release': {
+        'post_build': ['build_mobile.py'],
+        'gradle_buildtype': 'release',
+    },
+
 
     # publish your own fork of the project, and host it on your own web site
     # 'myfork': {

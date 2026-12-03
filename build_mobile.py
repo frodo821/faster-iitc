@@ -66,7 +66,12 @@ def exec_gradle(source, dist_ext):
     if exit_code != 0:
         raise UserWarning(f'gradlew returned {exit_code}')
 
-    return source / 'app/build/outputs' / build_folder_name / buildtype / build_file_name
+    output = source / 'app/build/outputs' / build_folder_name / buildtype / build_file_name
+    unsigned = output.with_name(f'app-{buildtype}-unsigned.{dist_ext}')
+    # with no signing key, gradle leaves the apk unsigned, and names it so
+    if not output.exists() and unsigned.exists():
+        return unsigned
+    return output
 
 
 def build_mobile(source, scripts_dir, out_dir=None, out_name=None):

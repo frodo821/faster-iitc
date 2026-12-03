@@ -1,0 +1,62 @@
+name: Release
+
+# A release of the scripts and of the mobile app, unsigned: sign the apk with your own key before installing it
+# (apksigner sign --ks <keystore> IITC_Mobile-<version>-unsigned.apk).
+# Runs for a pushed tag v*, or by hand for a tag, which is created at the commit run on when it does not exist.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release, like v0.43.2-fast.1'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::tag must look like v0.43.2-fast.1, got: $TAG"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: npm install
+      - name: Build the scripts and the app (no signing key given, so the apk is unsigned)
+        run: ./build.py release
+      - name: Package
+        working-directory: build/release
+        run: |
+          VERSION="${TAG#v}"
+          mv IITC_Mobile-release.apk "IITC_Mobile-${VERSION}-unsigned.apk"
+          zip -qr "IITC-${VERSION}.zip" total-conversion-build.user.js plugins
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(build/release/*.zip build/release/*-unsigned.apk build/release/total-conversion-build.user.js)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
