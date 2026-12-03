@@ -4,10 +4,9 @@
 // @version        0.2.4
 // @description    Use the portal fill color to denote if the portal is either at and above, or at and below your level.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -26,21 +25,21 @@ var changelog = [
   },
 ];
 
-function belowMyLevel(data) {
+function belowMyLevel(data: HighlightData) {
   colorLevel(true, data);
 }
 
-function aboveMyLevel(data) {
+function aboveMyLevel(data: HighlightData) {
   colorLevel(false, data);
 }
 
-function colorLevel(below, data) {
-  var portal_level = data.portal.options.level;
+function colorLevel(below: boolean, data: HighlightData) {
+  const portal_level = data.portal.options.level;
 
   // as portal levels can never be higher than L8, clamp the player level to this for highlight purposes
-  var player_level = Math.min(window.PLAYER.level, 8);
+  const player_level = Math.min(window.PLAYER.level, 8);
 
-  var opacity = 0.6;
+  const opacity = 0.6;
   if ((below && portal_level <= player_level) || (!below && portal_level >= player_level)) {
     data.portal.setStyle({ fillColor: 'red', fillOpacity: opacity });
   }

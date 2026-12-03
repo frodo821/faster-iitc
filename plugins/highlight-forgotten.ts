@@ -6,10 +6,9 @@
 //                 Shades of red from one week to one month, then tinted to purple for longer.
 //                 May also highlight captured portals that are stuck and fail to decay every 24 hours.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -28,14 +27,14 @@ var changelog = [
   },
 ];
 
-function highlightInactivePortals(data) {
+function highlightInactivePortals(data: HighlightData) {
   if (data.portal.options.timestamp > 0) {
-    var daysUnmodified = (new Date().getTime() - data.portal.options.timestamp) / (24 * 60 * 60 * 1000);
+    const daysUnmodified = (new Date().getTime() - data.portal.options.timestamp) / (24 * 60 * 60 * 1000);
     if (daysUnmodified >= 7) {
-      var fill_opacity = Math.min(1, ((daysUnmodified - 7) / 24) * 0.85 + 0.15);
-      var blue = Math.max(0, Math.min(255, Math.round(((daysUnmodified - 31) / 62) * 255)));
-      var colour = 'rgb(255,0,' + blue + ')';
-      var params = { fillColor: colour, fillOpacity: fill_opacity };
+      const fill_opacity = Math.min(1, ((daysUnmodified - 7) / 24) * 0.85 + 0.15);
+      const blue = Math.max(0, Math.min(255, Math.round(((daysUnmodified - 31) / 62) * 255)));
+      const colour = 'rgb(255,0,' + blue + ')';
+      const params = { fillColor: colour, fillOpacity: fill_opacity };
       data.portal.setStyle(params);
     }
   }

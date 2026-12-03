@@ -4,10 +4,9 @@
 // @version        0.2.4
 // @description    Show all portals as neutral, as if uncaptured. Great for creating plans.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -26,8 +25,8 @@ var changelog = [
   },
 ];
 
-function hideOwnership(data) {
-  var params = IITC.portal.marker.getStyleOptions({ team: window.TEAM_NONE, level: 0 });
+function hideOwnership(data: HighlightData) {
+  const params = IITC.portal.marker.getStyleOptions({ team: window.TEAM_NONE, level: 0 });
   data.portal.setStyle(params);
 }
 

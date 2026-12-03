@@ -4,10 +4,9 @@
 // @version        0.2.4
 // @description    Use the portal fill color to denote the portal level by using the game level colors.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -26,10 +25,10 @@ var changelog = [
   },
 ];
 
-function highlightLevelColor(data) {
-  var portal_level = data.portal.options.data.level;
+function highlightLevelColor(data: HighlightData) {
+  const portal_level = data.portal.options.data.level;
   if (portal_level !== undefined) {
-    var opacity = 0.6;
+    const opacity = 0.6;
     data.portal.setStyle({ fillColor: window.COLORS_LVL[portal_level], fillOpacity: opacity });
   }
 }

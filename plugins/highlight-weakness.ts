@@ -4,10 +4,9 @@
 // @version        0.8.4
 // @description    Use the fill color of the portals to denote if the portal is weak. Stronger red indicates recharge required, missing resonators, or both.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+const changelog = [
   {
     version: '0.8.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -26,20 +25,20 @@ var changelog = [
   },
 ];
 
-function weaknessHighlight(data) {
+function weaknessHighlight(data: HighlightData) {
   if (data.portal.options.data.resCount !== undefined && data.portal.options.data.health !== undefined && data.portal.options.team !== window.TEAM_NONE) {
-    var res_count = data.portal.options.data.resCount;
-    var portal_health = data.portal.options.data.health;
+    const res_count = data.portal.options.data.resCount;
+    const portal_health = data.portal.options.data.health;
 
-    var strength = (res_count / 8) * (portal_health / 100);
+    const strength = (res_count / 8) * (portal_health / 100);
     if (strength < 1) {
-      var fill_opacity = (1 - strength) * 0.85 + 0.15;
-      var color = 'red';
-      var params = { fillColor: color, fillOpacity: fill_opacity };
+      const fill_opacity = (1 - strength) * 0.85 + 0.15;
+      const color = 'red';
+      const params: L.PathOptions = { fillColor: color, fillOpacity: fill_opacity };
 
       // Hole per missing resonator
       if (res_count < 8) {
-        var dash = new Array(8 - res_count + 1).join('1,4,') + '100,0';
+        const dash = new Array(8 - res_count + 1).join('1,4,') + '100,0';
         params.dashArray = dash;
       }
 

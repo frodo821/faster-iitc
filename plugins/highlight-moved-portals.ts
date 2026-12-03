@@ -4,10 +4,21 @@
 // @version        0.1.3
 // @description    Highlights portals with links with different location data
 
-/* exported setup, changelog --eslint */
-/* global IITC, L */
+import type { HighlightData } from '../core/code/portal_highlighter';
+import type { LinkLayer } from '../core/code/map_renderer';
 
-var changelog = [
+interface MovedPortals {
+  styles: L.PathOptions;
+  highlightMovedPortals: (data: HighlightData) => void;
+}
+
+declare global {
+  interface IITCPlugins {
+    portalHighlighterMovedPortals: MovedPortals;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -20,7 +31,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var movedPortals = {};
+const movedPortals = {} as MovedPortals;
 window.plugin.portalHighlighterMovedPortals = movedPortals;
 
 // exposed objects
@@ -29,34 +40,34 @@ movedPortals.styles = {
   fillColor: '#FF0000',
 };
 
-var getLinkData = (lguid) => {
-  return window.links[lguid].options.data;
+const getLinkData = (lguid: string) => {
+  return (window.links[lguid] as LinkLayer).options.data;
 };
 
-var toLatLng = (latE6, lngE6) => {
+const toLatLng = (latE6: number, lngE6: number) => {
   return new L.LatLng(latE6 / 1e6, lngE6 / 1e6);
 };
 
-var getDLatLng = (lguid) => {
-  var linkData = getLinkData(lguid);
+const getDLatLng = (lguid: string) => {
+  const linkData = getLinkData(lguid);
   return toLatLng(linkData.dLatE6, linkData.dLngE6);
 };
 
-var getOLatLng = (lguid) => {
-  var linkData = getLinkData(lguid);
+const getOLatLng = (lguid: string) => {
+  const linkData = getLinkData(lguid);
   return toLatLng(linkData.oLatE6, linkData.oLngE6);
 };
 
 movedPortals.highlightMovedPortals = (data) => {
-  var portalData = data.portal.options.data;
-  var latLng = toLatLng(portalData.latE6, portalData.lngE6);
+  const portalData = data.portal.options.data;
+  const latLng = toLatLng(portalData.latE6, portalData.lngE6);
 
-  var portalLinks = IITC.portal.getLinks(data.portal.options.guid);
+  const portalLinks = IITC.portal.getLinks(data.portal.options.guid);
   if (portalLinks.in.some((lguid) => !getDLatLng(lguid).equals(latLng)) || portalLinks.out.some((lguid) => !getOLatLng(lguid).equals(latLng))) {
     data.portal.setStyle(movedPortals.styles);
   }
 };
 
-var setup = () => {
+const setup = () => {
   IITC.portal.highlighter.add('Moved portals', movedPortals.highlightMovedPortals);
 };

@@ -4,10 +4,24 @@
 // @version        0.3.4
 // @description    Use the portal fill color to denote the portal has been visited, captured, scout controlled
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+interface PortalsHistory {
+  /**
+   * The styles: `common`, `marked`, `semiMarked` and `commonOther` are templates; on setup the others are made from
+   * them (`visited`, `captured`, `visitTarget`, `captureTarget`, `scoutControlled`, `scoutControllTarget`, and
+   * `otherVC`, `otherNotVC`, `otherScout`, `otherNotScout` for the remaining portals)
+   */
+  styles: Record<string, L.PathOptions>;
+}
+
+declare global {
+  interface IITCPlugins {
+    portalHighlighterPortalsHistory: PortalsHistory;
+  }
+}
+
+const changelog = [
   {
     version: '0.3.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -27,7 +41,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var portalsHistory = {};
+const portalsHistory = {} as PortalsHistory;
 window.plugin.portalHighlighterPortalsHistory = portalsHistory;
 
 // exposed objects
@@ -46,65 +60,71 @@ portalsHistory.styles = {
   },
 };
 
-function highlightPortalsHistoryVisited(data) {
-  var history = data.portal.options.data.history;
+// whether a style sets nothing, counting what it inherits from its template (as $.isEmptyObject did)
+function isEmptyStyle(style: L.PathOptions) {
+  for (const name in style) return false;
+  return true;
+}
+
+function highlightPortalsHistoryVisited(data: HighlightData) {
+  const history = data.portal.options.data.history;
   if (!history) {
     return;
   }
-  var s = portalsHistory.styles;
+  const s = portalsHistory.styles;
   if (history.captured) {
     data.portal.setStyle(s.captured);
   } else if (history.visited) {
     data.portal.setStyle(s.visited);
-  } else if (!$.isEmptyObject(s.otherVC)) {
+  } else if (!isEmptyStyle(s.otherVC)) {
     data.portal.setStyle(s.otherVC);
   }
 }
 
-function highlightPortalsHistoryNotVisited(data) {
-  var history = data.portal.options.data.history;
+function highlightPortalsHistoryNotVisited(data: HighlightData) {
+  const history = data.portal.options.data.history;
   if (!history) {
     return;
   }
-  var s = portalsHistory.styles;
+  const s = portalsHistory.styles;
   if (!history.visited) {
     data.portal.setStyle(s.visitTarget);
   } else if (!history.captured) {
     data.portal.setStyle(s.captureTarget);
-  } else if (!$.isEmptyObject(s.otherNotVC)) {
+  } else if (!isEmptyStyle(s.otherNotVC)) {
     data.portal.setStyle(s.otherNotVC);
   }
 }
 
-function highlightPortalsHistoryScoutControlled(data) {
-  var history = data.portal.options.data.history;
+function highlightPortalsHistoryScoutControlled(data: HighlightData) {
+  const history = data.portal.options.data.history;
   if (!history) {
     return;
   }
-  var s = portalsHistory.styles;
+  const s = portalsHistory.styles;
   if (history.scoutControlled) {
     data.portal.setStyle(s.scoutControlled);
-  } else if (!$.isEmptyObject(s.otherScout)) {
+  } else if (!isEmptyStyle(s.otherScout)) {
     data.portal.setStyle(s.otherScout);
   }
 }
 
-function highlightPortalsHistoryNotScoutControlled(data) {
-  var history = data.portal.options.data.history;
+function highlightPortalsHistoryNotScoutControlled(data: HighlightData) {
+  const history = data.portal.options.data.history;
   if (!history) {
     return;
   }
-  var s = portalsHistory.styles;
+  const s = portalsHistory.styles;
   if (!history.scoutControlled) {
     data.portal.setStyle(s.scoutControllTarget);
-  } else if (!$.isEmptyObject(s.otherNotScout)) {
+  } else if (!isEmptyStyle(s.otherNotScout)) {
     data.portal.setStyle(s.otherNotScout);
   }
 }
 
 // Creating styles based on a given template
-function inherit(parentName, childNames) {
-  var styles = portalsHistory.styles;
+function inherit(parentName: string, childNames: string[]) {
+  const styles = portalsHistory.styles;
   childNames.forEach(function (name) {
     // Extension of _styles_ with a new _name_ object, created based on _parentName_ object.
     styles[name] = L.extend(L.Util.create(styles[parentName]), styles[name]);

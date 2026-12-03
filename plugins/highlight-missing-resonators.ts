@@ -4,10 +4,19 @@
 // @version        0.2.5
 // @description    Use the portal fill color to denote if the portal is missing resonators.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+interface HighlightMissingResonators {
+  styles: { common: L.PathOptions; [name: string]: L.PathOptions };
+}
+
+declare global {
+  interface IITCPlugins {
+    highlightMissingResonators: HighlightMissingResonators;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.5',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -27,7 +36,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var highlightMissingResonators = {};
+const highlightMissingResonators = {} as HighlightMissingResonators;
 window.plugin.highlightMissingResonators = highlightMissingResonators;
 
 highlightMissingResonators.styles = {
@@ -36,16 +45,16 @@ highlightMissingResonators.styles = {
   },
 };
 
-function missingResonators(data) {
+function missingResonators(data: HighlightData) {
   if (data.portal.options.team !== window.TEAM_NONE) {
-    var res_count = data.portal.options.data.resCount;
+    const res_count = data.portal.options.data.resCount;
 
     if (res_count !== undefined && res_count < 8) {
-      var fill_opacity = ((8 - res_count) / 8) * 0.85 + 0.15;
+      const fill_opacity = ((8 - res_count) / 8) * 0.85 + 0.15;
       // Hole per missing resonator
-      var dash = new Array(8 - res_count + 1).join('1,4,') + '100,0';
+      const dash = new Array(8 - res_count + 1).join('1,4,') + '100,0';
 
-      var params = L.extend({}, highlightMissingResonators.styles.common, { fillOpacity: fill_opacity, dashArray: dash });
+      const params = L.extend({}, highlightMissingResonators.styles.common, { fillOpacity: fill_opacity, dashArray: dash });
 
       data.portal.setStyle(params);
     }

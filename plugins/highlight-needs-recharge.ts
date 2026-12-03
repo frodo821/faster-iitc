@@ -5,10 +5,22 @@
 // @description    Use the portal fill color to denote if the portal needs recharging and how much.
 //                 Yellow: above 85%. Orange: above 70%. Red: above 15%. Magenta: below 15%.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { HighlightData } from '../core/code/portal_highlighter';
 
-var changelog = [
+interface HighlightNeedsRecharge {
+  /** the health limits, highest first: a portal gets the style of the first one below its health */
+  conditions: number[];
+  /** `common`, and the style of each condition as `cond<limit>` */
+  styles: Record<string, L.PathOptions>;
+}
+
+declare global {
+  interface IITCPlugins {
+    highlightNeedsRecharge: HighlightNeedsRecharge;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: use IITC.portal API instead of legacy globals'],
@@ -28,7 +40,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var highlightNeedsRecharge = {};
+const highlightNeedsRecharge = {} as HighlightNeedsRecharge;
 window.plugin.highlightNeedsRecharge = highlightNeedsRecharge;
 
 highlightNeedsRecharge.conditions = [85, 70, 60, 45, 30, 15, 0];
@@ -65,12 +77,12 @@ highlightNeedsRecharge.styles = {
   },
 };
 
-function needsRecharge(data) {
-  var d = data.portal.options.data;
-  var health = d.health;
+function needsRecharge(data: HighlightData) {
+  const d = data.portal.options.data;
+  const health = d.health;
 
   if (health !== undefined && data.portal.options.team !== window.TEAM_NONE && health < 100) {
-    var params = L.extend(
+    const params = L.extend(
       {},
       highlightNeedsRecharge.styles.common,
       highlightNeedsRecharge.styles[
