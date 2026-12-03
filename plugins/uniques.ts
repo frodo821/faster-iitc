@@ -4,10 +4,87 @@
 // @version        0.2.8
 // @description    Allow manual entry of portals visited/captured. Use the 'highlighter-uniques' plugin to show the uniques on the map, and 'sync' to share between multiple browsers or desktop/mobile. It will try and guess which portals you have captured from COMM/portal details, but this will not catch every case.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { ChatDataAvailableData } from '../core/code/comm';
+import type { PortalDetailsUpdatedData } from '../core/code/portal_display';
+import type { HighlightData } from '../core/code/portal_highlighter';
+import type { PortalMarker } from '../core/code/portal_marker';
+import type { PortalsListField } from './portals-list';
 
-var changelog = [
+/** What the agent did at a portal, as stored by GUID. */
+export interface UniqueInfo {
+  visited: boolean;
+  captured: boolean;
+}
+
+/** A change of the map pushed by this client (isLocal) or another one; sync passes none these days. */
+export interface UniquesSyncEvent {
+  isLocal: boolean;
+  property: string;
+}
+
+/** The fields kept in localStorage, under the keys of FIELDS. */
+export type UniquesStoredField = 'uniques' | 'updateQueue' | 'updatingQueue';
+
+/** A waypoint of a mission, as the missions plugin gives it. */
+interface MissionWaypoint {
+  portal?: { guid?: string };
+  objectiveNum: number;
+}
+
+interface Mission {
+  guid: string;
+  title: string;
+  waypoints?: Array<MissionWaypoint | null>;
+}
+
+export interface Uniques {
+  (): void;
+  SYNC_DELAY: number;
+  FIELDS: Record<UniquesStoredField, string>;
+  uniques: Record<string, UniqueInfo>;
+  updateQueue: Record<string, boolean>;
+  updatingQueue: Record<string, boolean>;
+  enableSync: boolean;
+  disabledMessage: string | null;
+  contentHTML: string | null;
+  isHighlightActive: boolean;
+  syncTimer?: ReturnType<typeof setTimeout> | null;
+  onPortalDetailsUpdated(data: PortalDetailsUpdatedData): void;
+  onPublicChatDataAvailable(data: ChatDataAvailableData): void;
+  updateCheckedAndHighlight(guid: string): void;
+  setPortalVisited(guid: string): void;
+  setPortalCaptured(guid: string): void;
+  /** of the selected portal without a guid */
+  updateVisited(visited: boolean, guid?: string): void;
+  /** of the selected portal without a guid */
+  updateCaptured(captured: boolean, guid?: string): void;
+  sync(guid: string): void;
+  syncQueue(): void;
+  registerFieldForSyncing(): void;
+  syncCallback(pluginName: string, fieldName: string, e?: UniquesSyncEvent | null, fullUpdated?: boolean): void;
+  syncInitialed(pluginName: string, fieldName: string): void;
+  /** names other than those of FIELDS are ignored */
+  storeLocal(name: string): void;
+  loadLocal(name: string): void;
+  highlighter: {
+    highlight(data: HighlightData): void;
+    setSelected(active: boolean): void;
+  };
+  setupCSS(): void;
+  setupContent(): void;
+  setupPortalsList(): void;
+  onMissionChanged(data: { local?: boolean; mid: string }): void;
+  onMissionLoaded(data: { mission: Mission }): void;
+  checkMissionWaypoints(mission: Mission): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    uniques: Uniques;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.8',
     changes: ['Register with the Sync plugin regardless of plugin load order', 'Keep its own portal GUID cache, as the core one was removed'],
@@ -27,7 +104,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.uniques = function () {};
+window.plugin.uniques = function () {} as Uniques;
 
 // delay in ms
 window.plugin.uniques.SYNC_DELAY = 5000;
@@ -52,11 +129,13 @@ window.plugin.uniques.isHighlightActive = false;
 
 window.plugin.uniques.onPortalDetailsUpdated = function (data) {
   if (typeof Storage === 'undefined') {
-    $('#portaldetails > .imgpreview').after(window.plugin.uniques.disabledMessage);
+    if (window.plugin.uniques.disabledMessage) {
+      document.querySelector('#portaldetails > .imgpreview')?.insertAdjacentHTML('afterend', window.plugin.uniques.disabledMessage);
+    }
     return;
   }
 
-  var guid = window.selectedPortal,
+  const guid = window.selectedPortal,
     details = data.portalDetails,
     nickname = window.PLAYER.nickname;
   if (details) {
@@ -65,24 +144,26 @@ window.plugin.uniques.onPortalDetailsUpdated = function (data) {
       window.plugin.uniques.updateCaptured(true);
       // no further logic required
     } else {
-      function installedByPlayer(entity) {
+      function installedByPlayer(entity: { owner: string } | null) {
         return entity && entity.owner === nickname;
       }
 
-      if (details.resonators.some(installedByPlayer) || details.mods.some(installedByPlayer)) {
+      if (details.resonators!.some(installedByPlayer) || details.mods!.some(installedByPlayer)) {
         window.plugin.uniques.updateVisited(true);
       }
     }
   }
 
-  $('#portaldetails > .imgpreview').after(window.plugin.uniques.contentHTML);
+  if (window.plugin.uniques.contentHTML) {
+    document.querySelector('#portaldetails > .imgpreview')?.insertAdjacentHTML('afterend', window.plugin.uniques.contentHTML);
+  }
   window.plugin.uniques.updateCheckedAndHighlight(guid);
 };
 
 window.plugin.uniques.onPublicChatDataAvailable = function (data) {
-  var nick = window.PLAYER.nickname;
+  const nick = window.PLAYER.nickname;
   data.result.forEach(function (msg) {
-    var plext = msg[2].plext,
+    const plext = msg[2].plext,
       markup = plext.markup;
 
     if (
@@ -98,8 +179,8 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
       markup[4][0] === 'PORTAL'
     ) {
       // search for "x deployed an Ly Resonator on z"
-      var portal = markup[4][1];
-      var guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const portal = markup[4][1];
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     } else if (
       plext.plextType === 'SYSTEM_BROADCAST' &&
@@ -112,7 +193,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
     ) {
       // search for "x deployed a Resonator on z"
       const portal = markup[2][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     } else if (
       plext.plextType === 'SYSTEM_BROADCAST' &&
@@ -125,7 +206,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
     ) {
       // search for "x captured y"
       const portal = markup[2][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalCaptured(guid);
     } else if (
       plext.plextType === 'SYSTEM_BROADCAST' &&
@@ -141,7 +222,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
     ) {
       // search for "x linked y to z"
       const portal = markup[2][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     } else if (
       plext.plextType === 'SYSTEM_NARROWCAST' &&
@@ -158,7 +239,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
     ) {
       // search for "Your Lx Resonator on y was destroyed by z"
       const portal = markup[3][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     } else if (
       plext.plextType === 'SYSTEM_NARROWCAST' &&
@@ -174,7 +255,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
     ) {
       // search for "Your Lx Resonator on y has decayed"
       const portal = markup[3][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     } else if (
       plext.plextType === 'SYSTEM_NARROWCAST' &&
@@ -189,7 +270,7 @@ window.plugin.uniques.onPublicChatDataAvailable = function (data) {
       // search for "Your Portal x neutralized by y"
       // search for "Your Portal x is under attack by y"
       const portal = markup[1][1];
-      const guid = findPortalGuidByPositionE6(portal.latE6, portal.lngE6);
+      const guid = findPortalGuidByPositionE6(portal.latE6!, portal.lngE6!);
       if (guid) window.plugin.uniques.setPortalVisited(guid);
     }
   });
@@ -199,11 +280,13 @@ window.plugin.uniques.updateCheckedAndHighlight = function (guid) {
   window.runHooks('pluginUniquesUpdateUniques', { guid: guid });
 
   if (guid === window.selectedPortal) {
-    var uniqueInfo = window.plugin.uniques.uniques[guid],
+    const uniqueInfo = window.plugin.uniques.uniques[guid],
       visited = (uniqueInfo && uniqueInfo.visited) || false,
       captured = (uniqueInfo && uniqueInfo.captured) || false;
-    $('#visited').prop('checked', visited);
-    $('#captured').prop('checked', captured);
+    const visitedBox = document.getElementById('visited') as HTMLInputElement | null;
+    if (visitedBox) visitedBox.checked = visited;
+    const capturedBox = document.getElementById('captured') as HTMLInputElement | null;
+    if (capturedBox) capturedBox.checked = captured;
   }
 
   if (window.plugin.uniques.isHighlightActive) {
@@ -214,7 +297,7 @@ window.plugin.uniques.updateCheckedAndHighlight = function (guid) {
 };
 
 window.plugin.uniques.setPortalVisited = function (guid) {
-  var uniqueInfo = window.plugin.uniques.uniques[guid];
+  const uniqueInfo = window.plugin.uniques.uniques[guid];
   if (uniqueInfo) {
     if (uniqueInfo.visited) return;
 
@@ -231,7 +314,7 @@ window.plugin.uniques.setPortalVisited = function (guid) {
 };
 
 window.plugin.uniques.setPortalCaptured = function (guid) {
-  var uniqueInfo = window.plugin.uniques.uniques[guid];
+  const uniqueInfo = window.plugin.uniques.uniques[guid];
   if (uniqueInfo) {
     if (uniqueInfo.visited && uniqueInfo.captured) return;
 
@@ -249,9 +332,9 @@ window.plugin.uniques.setPortalCaptured = function (guid) {
 };
 
 window.plugin.uniques.updateVisited = function (visited, guid) {
-  if (guid === undefined) guid = window.selectedPortal;
+  if (guid === undefined) guid = window.selectedPortal as string;
 
-  var uniqueInfo = window.plugin.uniques.uniques[guid];
+  let uniqueInfo = window.plugin.uniques.uniques[guid];
   if (!uniqueInfo) {
     window.plugin.uniques.uniques[guid] = uniqueInfo = {
       visited: false,
@@ -274,9 +357,9 @@ window.plugin.uniques.updateVisited = function (visited, guid) {
 };
 
 window.plugin.uniques.updateCaptured = function (captured, guid) {
-  if (guid === undefined) guid = window.selectedPortal;
+  if (guid === undefined) guid = window.selectedPortal as string;
 
-  var uniqueInfo = window.plugin.uniques.uniques[guid];
+  let uniqueInfo = window.plugin.uniques.uniques[guid];
   if (!uniqueInfo) {
     window.plugin.uniques.uniques[guid] = uniqueInfo = {
       visited: false,
@@ -310,12 +393,12 @@ window.plugin.uniques.sync = function (guid) {
 window.plugin.uniques.syncQueue = function () {
   if (!window.plugin.uniques.enableSync) return;
 
-  clearTimeout(window.plugin.uniques.syncTimer);
+  clearTimeout(window.plugin.uniques.syncTimer as ReturnType<typeof setTimeout> | undefined);
 
   window.plugin.uniques.syncTimer = setTimeout(function () {
     window.plugin.uniques.syncTimer = null;
 
-    $.extend(window.plugin.uniques.updatingQueue, window.plugin.uniques.updateQueue);
+    Object.assign(window.plugin.uniques.updatingQueue, window.plugin.uniques.updateQueue);
     window.plugin.uniques.updateQueue = {};
     window.plugin.uniques.storeLocal('updatingQueue');
     window.plugin.uniques.storeLocal('updateQueue');
@@ -379,24 +462,24 @@ window.plugin.uniques.syncInitialed = function (pluginName, fieldName) {
 };
 
 window.plugin.uniques.storeLocal = function (name) {
-  var key = window.plugin.uniques.FIELDS[name];
+  const key = window.plugin.uniques.FIELDS[name as UniquesStoredField];
   if (key === undefined) return;
 
-  var value = window.plugin.uniques[name];
+  const value = window.plugin.uniques[name as UniquesStoredField];
 
   if (typeof value !== 'undefined' && value !== null) {
-    localStorage[key] = JSON.stringify(window.plugin.uniques[name]);
+    localStorage[key] = JSON.stringify(window.plugin.uniques[name as UniquesStoredField]);
   } else {
     localStorage.removeItem(key);
   }
 };
 
 window.plugin.uniques.loadLocal = function (name) {
-  var key = window.plugin.uniques.FIELDS[name];
+  const key = window.plugin.uniques.FIELDS[name as UniquesStoredField];
   if (key === undefined) return;
 
   if (localStorage[key] !== undefined) {
-    window.plugin.uniques[name] = JSON.parse(localStorage[key]);
+    window.plugin.uniques[name as UniquesStoredField] = JSON.parse(localStorage[key]);
   }
 };
 
@@ -405,10 +488,10 @@ window.plugin.uniques.loadLocal = function (name) {
 /** ************************************************************************************************************************************************************/
 window.plugin.uniques.highlighter = {
   highlight: function (data) {
-    var guid = data.portal.options.ent[0];
-    var uniqueInfo = window.plugin.uniques.uniques[guid];
+    const guid = data.portal.options.ent[0];
+    const uniqueInfo = window.plugin.uniques.uniques[guid];
 
-    var style = {};
+    const style: L.PathOptions = {};
 
     if (uniqueInfo) {
       if (uniqueInfo.captured) {
@@ -437,43 +520,45 @@ window.plugin.uniques.highlighter = {
 };
 
 window.plugin.uniques.setupCSS = function () {
-  $('<style>').prop('type', 'text/css').html('@include_string:uniques.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.innerHTML = '@include_string:uniques.css@';
+  document.head.append(style);
 };
 
 window.plugin.uniques.setupContent = function () {
   window.plugin.uniques.contentHTML =
     '<div id="uniques-container">' +
-    '<label><input type="checkbox" id="visited" onclick="window.plugin.uniques.updateVisited($(this).prop(\'checked\'))"> Visited</label>' +
-    '<label><input type="checkbox" id="captured" onclick="window.plugin.uniques.updateCaptured($(this).prop(\'checked\'))"> Captured</label>' +
+    '<label><input type="checkbox" id="visited" onclick="window.plugin.uniques.updateVisited(this.checked)"> Visited</label>' +
+    '<label><input type="checkbox" id="captured" onclick="window.plugin.uniques.updateCaptured(this.checked)"> Captured</label>' +
     '</div>';
   window.plugin.uniques.disabledMessage =
     '<div id="uniques-container" class="help" data-popover="Your browser does not support localStorage">Plugin Uniques disabled</div>';
 };
 
 window.plugin.uniques.setupPortalsList = function () {
-  window.addHook('pluginUniquesUpdateUniques', function (data) {
-    var info = window.plugin.uniques.uniques[data.guid];
+  window.addHook('pluginUniquesUpdateUniques', function (data: { guid: string }) {
+    let info = window.plugin.uniques.uniques[data.guid];
     if (!info) info = { visited: false, captured: false };
 
-    $(`[data-list-uniques="${data.guid}"].visited`).prop('checked', !!info.visited);
-    $(`[data-list-uniques="${data.guid}"].captured`).prop('checked', !!info.captured);
+    document.querySelectorAll<HTMLInputElement>(`[data-list-uniques="${data.guid}"].visited`).forEach((box) => (box.checked = !!info.visited));
+    document.querySelectorAll<HTMLInputElement>(`[data-list-uniques="${data.guid}"].captured`).forEach((box) => (box.checked = !!info.captured));
   });
 
   window.addHook('pluginUniquesRefreshAll', function () {
-    $('[data-list-uniques]').each(function (i, element) {
-      var guid = element.getAttribute('data-list-uniques');
+    document.querySelectorAll<HTMLInputElement>('[data-list-uniques]').forEach(function (element) {
+      const guid = element.getAttribute('data-list-uniques')!;
 
-      var info = window.plugin.uniques.uniques[guid];
+      let info = window.plugin.uniques.uniques[guid];
       if (!info) info = { visited: false, captured: false };
 
-      var e = $(element);
-      if (e.hasClass('visited')) e.prop('checked', !!info.visited);
-      if (e.hasClass('captured')) e.prop('checked', !!info.captured);
+      if (element.classList.contains('visited')) element.checked = !!info.visited;
+      if (element.classList.contains('captured')) element.checked = !!info.captured;
     });
   });
 
-  function uniqueValue(guid) {
-    var info = window.plugin.uniques.uniques[guid];
+  function uniqueValue(guid: string) {
+    const info = window.plugin.uniques.uniques[guid];
     if (!info) return 0;
 
     if (info.visited && info.captured) return 2;
@@ -487,59 +572,56 @@ window.plugin.uniques.setupPortalsList = function () {
       return portal.options.guid;
     },
     sort: function (guidA, guidB) {
-      return uniqueValue(guidA) - uniqueValue(guidB);
+      // undefined for a portal visited only: NaN, as ever
+      return uniqueValue(guidA)! - uniqueValue(guidB)!;
     },
     format: function (cell, portal, guid) {
-      var info = window.plugin.uniques.uniques[guid];
+      let info = window.plugin.uniques.uniques[guid];
       if (!info) info = { visited: false, captured: false };
 
-      $(cell).addClass('portal-list-uniques');
+      cell.classList.add('portal-list-uniques');
 
       // for some reason, jQuery removes event listeners when the list is sorted. Therefore we use DOM's addEventListener
-      $('<input>')
-        .prop({
-          type: 'checkbox',
-          className: 'visited',
-          title: 'Portal visited?',
-          checked: !!info.visited,
-        })
-        .attr('data-list-uniques', guid)
-        .appendTo(cell)[0]
-        .addEventListener(
-          'change',
-          function (ev) {
-            window.plugin.uniques.updateVisited(this.checked, guid);
-            ev.preventDefault();
-            return false;
-          },
-          false
-        );
-      $('<input>')
-        .prop({
-          type: 'checkbox',
-          className: 'captured',
-          title: 'Portal captured?',
-          checked: !!info.captured,
-        })
-        .attr('data-list-uniques', guid)
-        .appendTo(cell)[0]
-        .addEventListener(
-          'change',
-          function (ev) {
-            window.plugin.uniques.updateCaptured(this.checked, guid);
-            ev.preventDefault();
-            return false;
-          },
-          false
-        );
+      const visited = document.createElement('input');
+      visited.type = 'checkbox';
+      visited.className = 'visited';
+      visited.title = 'Portal visited?';
+      visited.checked = !!info.visited;
+      visited.setAttribute('data-list-uniques', guid);
+      cell.append(visited);
+      visited.addEventListener(
+        'change',
+        function (ev) {
+          window.plugin.uniques.updateVisited(this.checked, guid);
+          ev.preventDefault();
+          return false;
+        },
+        false
+      );
+      const captured = document.createElement('input');
+      captured.type = 'checkbox';
+      captured.className = 'captured';
+      captured.title = 'Portal captured?';
+      captured.checked = !!info.captured;
+      captured.setAttribute('data-list-uniques', guid);
+      cell.append(captured);
+      captured.addEventListener(
+        'change',
+        function (ev) {
+          window.plugin.uniques.updateCaptured(this.checked, guid);
+          ev.preventDefault();
+          return false;
+        },
+        false
+      );
     },
-  });
+  } satisfies PortalsListField<string>);
 };
 
 window.plugin.uniques.onMissionChanged = function (data) {
   if (!data.local) return;
 
-  var mission = window.plugin.missions && window.plugin.missions.getMissionCache(data.mid, false);
+  const mission: Mission | undefined = window.plugin.missions && window.plugin.missions.getMissionCache(data.mid, false);
   if (!mission) return;
 
   window.plugin.uniques.checkMissionWaypoints(mission);
@@ -558,7 +640,7 @@ window.plugin.uniques.checkMissionWaypoints = function (mission) {
 
   if (!mission.waypoints) return;
 
-  function isValidWaypoint(wp) {
+  function isValidWaypoint(wp: MissionWaypoint | null): wp is MissionWaypoint & { portal: { guid: string } } {
     // might be hidden or field trip card
     if (!(wp && wp.portal && wp.portal.guid)) return false;
 
@@ -567,8 +649,8 @@ window.plugin.uniques.checkMissionWaypoints = function (mission) {
 
     return true;
   }
-  function isVisited(wp) {
-    var guid = wp.portal.guid,
+  function isVisited(wp: MissionWaypoint & { portal: { guid: string } }) {
+    const guid = wp.portal.guid,
       uniqueInfo = window.plugin.uniques.uniques[guid],
       visited = (uniqueInfo && uniqueInfo.visited) || false;
 
@@ -594,7 +676,7 @@ window.plugin.uniques.checkMissionWaypoints = function (mission) {
   });
 };
 
-var setup = function () {
+const setup = function () {
   // HOOKS:
   // - pluginUniquesUpdateUniques
   // - pluginUniquesRefreshAll
@@ -612,19 +694,20 @@ var setup = function () {
   window.addHook('plugin-missions-mission-changed', window.plugin.uniques.onMissionChanged);
   window.addHook('plugin-missions-loaded-mission', window.plugin.uniques.onMissionLoaded);
 
-  if (window.plugin.portalslist) {
+  // the plugin may not be there
+  if ((window.plugin as Partial<IITCPlugins>).portalslist) {
     window.plugin.uniques.setupPortalsList();
   }
 };
 
-const storeGUID = (hookData) => {
+const storeGUID = (hookData: { portal: PortalMarker }) => {
   pushPortalGuidPositionCache(hookData.portal.options.guid, hookData.portal.options.data.latE6, hookData.portal.options.data.lngE6);
 };
 
-var cache = {};
-var cache_level = 0;
-var GC_LIMIT = 15000; // run garbage collector when cache has more that LIMIT items
-var GC_KEEP = 10000; // how much items to keep
+const cache: Record<string, [guid: string, time: number]> = {};
+let cache_level = 0;
+const GC_LIMIT = 15000; // run garbage collector when cache has more that LIMIT items
+const GC_KEEP = 10000; // how much items to keep
 
 /**
  * Pushes a portal GUID and its position into a cache.
@@ -635,13 +718,13 @@ var GC_KEEP = 10000; // how much items to keep
  * @param {number} latE6 - The latitude in E6 format.
  * @param {number} lngE6 - The longitude in E6 format.
  */
-const pushPortalGuidPositionCache = function (guid, latE6, lngE6) {
+const pushPortalGuidPositionCache = function (guid: string, latE6: number, lngE6: number) {
   cache[latE6 + ',' + lngE6] = [guid, Date.now()];
   cache_level += 1;
 
   if (cache_level > GC_LIMIT) {
     Object.keys(cache) // get all latlngs
-      .map(function (latlng) {
+      .map(function (latlng): [string, number] {
         return [latlng, cache[latlng][1]];
       }) // map them to [latlng, timestamp]
       .sort(function (a, b) {
@@ -665,8 +748,8 @@ const pushPortalGuidPositionCache = function (guid, latE6, lngE6) {
  * @param {number} lngE6 - The longitude in E6 format.
  * @returns {string|null} The GUID of the portal at the specified location, or null if not found.
  */
-const findPortalGuidByPositionE6 = function (latE6, lngE6) {
-  var item = cache[latE6 + ',' + lngE6];
+const findPortalGuidByPositionE6 = function (latE6: number, lngE6: number) {
+  const item = cache[latE6 + ',' + lngE6];
   if (item) return item[0];
 
   return IITC.portal.findGuidByPositionE6(latE6, lngE6);
