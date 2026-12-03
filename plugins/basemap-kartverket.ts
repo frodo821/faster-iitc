@@ -4,10 +4,44 @@
 // @version        0.3.2
 // @description    Add Kartverket.no map layers.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+/** A layer of Kartverket.no: `L.TileLayer.Kartverket`. */
+interface KartverketLayer extends L.TileLayer {
+  baseUrl: string;
+  /** old layer names, and the layer of cache.kartverket.no that replaces each */
+  mappings: Record<string, string>;
+  /** the layers of cache.kartverket.no, and their titles */
+  layers: Record<string, string>;
+  options: L.TileLayerOptions & { layer?: string };
+  _name: string;
+}
 
-var changelog = [
+interface KartverketConstructor {
+  new (layer: string, options?: L.TileLayerOptions): KartverketLayer;
+  prototype: KartverketLayer;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as L.Class.extend
+  extend(props: any): any;
+}
+
+interface KartverketFactory {
+  (layer: string, options?: L.TileLayerOptions): KartverketLayer;
+  getLayers(): Record<string, string>;
+}
+
+declare module 'leaflet' {
+  /* eslint-disable no-var, @typescript-eslint/no-namespace -- what the plugin adds to Leaflet */
+  namespace TileLayer {
+    var Kartverket: KartverketConstructor;
+  }
+  namespace tileLayer {
+    var kartverket: KartverketFactory;
+  }
+  /* eslint-enable no-var, @typescript-eslint/no-namespace */
+}
+
+// the constructor body of Leaflet classes, which @types/leaflet leaves out
+type TileLayerInternals = { initialize(this: L.TileLayer, url: string, options?: L.TileLayerOptions): void };
+
+const changelog = [
   {
     version: '0.3.2',
     changes: ['Report the layer as light or dark for theme switching'],
@@ -30,7 +64,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var mapKartverket = {};
+const mapKartverket = {} as { setup(): void };
 
 mapKartverket.setup = function () {
   L.TileLayer.Kartverket = L.TileLayer.extend({
@@ -69,7 +103,7 @@ mapKartverket.setup = function () {
       toporaster: 'Kartverket Topo (raster)',
     },
 
-    initialize: function (layer, options) {
+    initialize: function (this: KartverketLayer, layer: string, options?: L.TileLayerOptions) {
       if (typeof this.layers[layer] === 'undefined') {
         if (this.mappings[layer]) {
           layer = this.mappings[layer];
@@ -78,21 +112,21 @@ mapKartverket.setup = function () {
         }
       }
 
-      L.TileLayer.prototype.initialize.call(this, this.baseUrl, options);
+      (L.TileLayer.prototype as unknown as TileLayerInternals).initialize.call(this, this.baseUrl, options);
       this.options.layer = layer;
       this._name = this.layers[layer] || layer;
     },
-  });
+  }) as unknown as KartverketConstructor;
 
-  L.tileLayer.kartverket = function (layer, options) {
+  L.tileLayer.kartverket = function (layer: string, options?: L.TileLayerOptions) {
     return new L.TileLayer.Kartverket(layer, options);
-  };
+  } as KartverketFactory;
 
   L.tileLayer.kartverket.getLayers = function () {
     return L.extend({}, L.TileLayer.Kartverket.prototype.layers);
   };
 
-  var l, layer;
+  let l, layer;
   for (layer in L.tileLayer.kartverket.getLayers()) {
     l = L.tileLayer.kartverket(layer);
     window.layerChooser.addBaseLayer(l, l._name, { isDark: false });

@@ -4,14 +4,18 @@
 // @version        0.1.7
 // @description    Add the native OpenStreetMap.org map tiles as an optional layer.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+interface MapOpenStreetMap {
+  /** the layers to add, on setup */
+  LAYERS: Array<{ name: string; url: string; options: L.TileLayerOptions }>;
+}
 
-// use own namespace for plugin
-var mapOpenStreetMap = {};
-window.plugin.mapOpenStreetMap = mapOpenStreetMap;
+declare global {
+  interface IITCPlugins {
+    mapOpenStreetMap: MapOpenStreetMap;
+  }
+}
 
-var changelog = [
+const changelog = [
   {
     version: '0.1.7',
     changes: ['Report the layer as light or dark for theme switching'],
@@ -34,10 +38,14 @@ var changelog = [
   },
 ];
 
+// use own namespace for plugin
+const mapOpenStreetMap = {} as MapOpenStreetMap;
+window.plugin.mapOpenStreetMap = mapOpenStreetMap;
+
 // https://wiki.openstreetmap.org/wiki/Raster_tile_providers
 
 // Common options
-var osmOpt = {
+const osmOpt = {
   attribution: 'Map data © OpenStreetMap contributors',
   maxNativeZoom: 18,
   maxZoom: 21,
@@ -65,8 +73,8 @@ function setup() {
   // OpenStreetMap tiles - we shouldn't use these by default - https://wiki.openstreetmap.org/wiki/Tile_usage_policy
   // "Heavy use (e.g. distributing an app that uses tiles from openstreetmap.org) is forbidden without prior permission from the System Administrators"
 
-  for (var entry of mapOpenStreetMap.LAYERS) {
-    var layer = new L.TileLayer(entry.url, entry.options);
+  for (const entry of mapOpenStreetMap.LAYERS) {
+    const layer = new L.TileLayer(entry.url, entry.options);
     window.layerChooser.addBaseLayer(layer, entry.name, { isDark: false });
   }
 }

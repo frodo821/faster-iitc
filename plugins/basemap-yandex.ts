@@ -4,10 +4,20 @@
 // @version        0.3.5
 // @description    Add Yandex.com (Russian/Русский) map layers
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+/** The options of a layer of the Yandex plugin (plugins/external/Yandex.js) that this plugin sets. */
+interface YandexOptions extends L.LayerOptions {
+  type: string;
+  isDark: boolean;
+  /** the parameters of the API script, which loads with the first layer */
+  apiParams?: Record<string, string>;
+}
 
-var changelog = [
+declare module 'leaflet' {
+  /** the factory of the Yandex layers, which the included plugin adds */
+  function yandex(options: YandexOptions): L.Layer;
+}
+
+const changelog = [
   {
     version: '0.3.5',
     changes: ['Report the layer as light or dark for theme switching'],
@@ -27,7 +37,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var mapYandex = {};
+const mapYandex = {} as { types: Record<string, YandexOptions> };
 
 mapYandex.types = {
   map: {
@@ -63,10 +73,10 @@ function setup() {
 
   // the API script loads once, with the parameters of the first layer: the key of the user when there is one,
   // as the API loads without a key too
-  const apikey = IITC.options.get('api-keys.yandex').trim();
-  const apiParams = apikey ? { apikey } : {};
-  for (var name in mapYandex.types) {
-    var options = L.extend({ apiParams }, mapYandex.types[name]);
+  const apikey = (IITC.options.get('api-keys.yandex') as string).trim();
+  const apiParams: Record<string, string> = apikey ? { apikey } : {};
+  for (const name in mapYandex.types) {
+    const options = L.extend({ apiParams }, mapYandex.types[name]);
     window.layerChooser.addBaseLayer(L.yandex(options), 'Yandex ' + name, { isDark: options.isDark });
   }
 }
@@ -77,7 +87,6 @@ function setupYandexLeaflet() {
     '@include_raw:external/Yandex.js@'; // eslint-disable-line
 
     '@include_raw:external/Yandex.addon.LoadApi.js@'; // eslint-disable-line
-
   } catch (e) {
     console.error('Yandex.js loading failed');
     throw e;

@@ -4,8 +4,22 @@
 // @version        0.3.0
 // @description    Add the Stamen map layers, hosted by Stadia Maps.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+/** The options of a Stamen layer: of the tile layer, and the fields its address is filled in with. */
+interface StamenOptions extends L.TileLayerOptions {
+  /** extension of the tiles */
+  type?: string;
+  isDark?: boolean;
+}
+
+interface MapStamen {
+  apiKey: string;
+  tileServer: string;
+  attribution: string;
+  watercolorAttribution: string;
+  options: StamenOptions;
+  /** the layers, by name: what each changes of the options */
+  sets: Record<string, StamenOptions>;
+}
 
 const changelog = [
   {
@@ -34,7 +48,7 @@ const changelog = [
 ];
 
 // use own namespace for plugin
-const mapStamen = {};
+const mapStamen = {} as MapStamen;
 
 // Stadia Maps hosts the Stamen styles and serves them to registered accounts only
 // https://docs.stadiamaps.com/authentication
@@ -87,10 +101,10 @@ mapStamen.sets = {
 };
 
 function setup() {
-  const layers = [];
+  const layers: L.TileLayer[] = [];
   // address of the tiles, with the key of the user or else the one IITC comes with
   const url = () => {
-    const key = IITC.options.get('api-keys.stadia').trim() || mapStamen.apiKey;
+    const key = (IITC.options.get('api-keys.stadia') as string).trim() || mapStamen.apiKey;
     return key ? `${mapStamen.tileServer}?api_key=${encodeURIComponent(key)}` : mapStamen.tileServer;
   };
 
@@ -111,7 +125,7 @@ function setup() {
 
   for (const [name, set] of Object.entries(mapStamen.sets)) {
     const layer = `stamen_${name.replace(/ /g, '_').toLowerCase()}`;
-    const options = { ...mapStamen.options, ...set, layer };
+    const options: StamenOptions & { layer: string } = { ...mapStamen.options, ...set, layer };
     const tileLayer = L.tileLayer(url(), options);
     layers.push(tileLayer);
     window.layerChooser.addBaseLayer(tileLayer, `Stamen ${name}`, { isDark: options.isDark });

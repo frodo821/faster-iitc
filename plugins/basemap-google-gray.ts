@@ -4,10 +4,7 @@
 // @version        0.1.9
 // @description    Add a simplified gray Version of Google map tiles as an optional layer.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
-
-var changelog = [
+const changelog = [
   {
     version: '0.1.9',
     changes: ['Report the layer as light or dark for theme switching'],
@@ -28,10 +25,10 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var grayGMaps = {};
+const grayGMaps = {} as { addLayer(): void };
 
 grayGMaps.addLayer = function () {
-  var grayGMapsOptions = {
+  const grayGMapsOptions = {
     maxZoom: 21,
     styles: [
       { featureType: 'landscape.natural', stylers: [{ visibility: 'simplified' }, { saturation: -100 }, { lightness: -80 }, { gamma: 2.44 }] },
@@ -47,7 +44,7 @@ grayGMaps.addLayer = function () {
     ],
   };
 
-  var grayGMaps = new L.GridLayer.GoogleMutant(grayGMapsOptions);
+  const grayGMaps = new L.GridLayer.GoogleMutant(grayGMapsOptions);
 
   window.layerChooser.addBaseLayer(grayGMaps, 'Google Gray', { isDark: false });
 };
