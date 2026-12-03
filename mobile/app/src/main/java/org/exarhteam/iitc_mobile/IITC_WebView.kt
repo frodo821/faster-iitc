@@ -236,7 +236,7 @@ class IITC_WebView : WebView {
 
         // The map always runs under the status bar; the bottom edge is covered by the bottom bar
         // (or the debug panel) unless fullscreen has hidden the bar
-        val bottomBarShown = mIitc.navigationHelper != null && mIitc.navigationHelper.isActionBarShowing
+        val bottomBarShown = mIitc.navigationHelper != null && mIitc.navigationHelper.isActionBarShowing()
         val topCss = Math.round(mSafeAreaTopPx / density)
         val rightCss = Math.round(mSafeAreaRightPx / density)
         val bottomCss = if (isDebugging || bottomBarShown) 0 else Math.round(mSafeAreaBottomPx / density)
