@@ -116,7 +116,9 @@ describe('debug-console', () => {
     expect(IITC.chat.keepScrollPosition.callCount).to.equal(6);
   });
 
-  it('keeps 2000 rows', () => {
+  it('keeps 2000 rows', function () {
+    // 2003 rows rendered in jsdom take a while
+    this.timeout(20000);
     setup();
     for (let i = 0; i < 2003; i++) window.plugin.debug.console.log(i);
     const all = rows();
