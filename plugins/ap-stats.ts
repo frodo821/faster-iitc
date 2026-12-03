@@ -4,10 +4,37 @@
 // @version        0.4.7
 // @description    Displays the per-team AP gains available in the current view.
 
-/* global IITC -- eslint */
-/* exported setup, changelog --eslint */
+import type { FieldLayer, LinkLayer } from '../core/code/map_renderer';
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+interface TeamAp {
+  AP: number;
+  destroyPortals: number;
+  capturePortals: number;
+  finishPortals: number;
+  destroyLinks: number;
+  destroyFields: number;
+  reclaimPortals: number;
+}
+
+interface CompAPStats {
+  (): void;
+  timer?: ReturnType<typeof setTimeout>;
+  setupCallback(): void;
+  mapDataRefreshEnd(): void;
+  requestFinished(): void;
+  updateNoPortals(hasFinished?: boolean): void;
+  update(hasFinished: boolean): void;
+  compAPStats(): { res: TeamAp; enl: TeamAp };
+}
+
+declare global {
+  interface IITCPlugins {
+    compAPStats: CompAPStats;
+  }
+}
+
+const changelog = [
   {
     version: '0.4.7',
     changes: ['Refactoring: use IITC.map API instead of legacy globals'],
@@ -31,12 +58,14 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.compAPStats = function () {};
+window.plugin.compAPStats = function () {} as CompAPStats;
 
 window.plugin.compAPStats.setupCallback = function () {
   // add a new div to the bottom of the sidebar and style it
-  $('#sidebar').append('<div id="available_ap_display"></div>');
-  $('#available_ap_display').css({ color: '#ffce00', 'font-size': '90%', padding: '4px 2px' });
+  const display = document.createElement('div');
+  display.id = 'available_ap_display';
+  Object.assign(display.style, { color: '#ffce00', fontSize: '90%', padding: '4px 2px' });
+  document.getElementById('sidebar')?.append(display);
 
   // do an initial calc for sidebar sizing purposes
   window.plugin.compAPStats.update(false);
@@ -66,20 +95,21 @@ window.plugin.compAPStats.requestFinished = function () {
 };
 
 window.plugin.compAPStats.updateNoPortals = function () {
-  $('#available_ap_display').html('Available AP in this area: <div style="color:red">Zoom closer to get all portals loaded.<div>');
+  const display = document.getElementById('available_ap_display');
+  if (display) display.innerHTML = 'Available AP in this area: <div style="color:red">Zoom closer to get all portals loaded.<div>';
 };
 
-window.plugin.compAPStats.update = function (hasFinished) {
+window.plugin.compAPStats.update = function (hasFinished: boolean) {
   if (!IITC.map.tiles.getDataZoomParameters().hasPortals) {
     window.plugin.compAPStats.updateNoPortals(hasFinished);
     return;
   }
 
-  var result = window.plugin.compAPStats.compAPStats();
-  var loading = hasFinished ? '' : 'Loading...';
+  const result = window.plugin.compAPStats.compAPStats();
+  const loading = hasFinished ? '' : 'Loading...';
 
-  var formatRow = function (team, data) {
-    var title =
+  const formatRow = function (team: string, data: TeamAp) {
+    const title =
       `Destroy and capture ${data.destroyPortals} portals\n` +
       `Destroy ${data.destroyLinks} links and ${data.destroyFields} fields\n` +
       `Capture ${data.capturePortals} neutral portals, complete ${data.finishPortals} portals\n` +
@@ -88,38 +118,41 @@ window.plugin.compAPStats.update = function (hasFinished) {
     return `<tr><td>${team}</td><td style="text-align:right" data-popover="${title}">${window.digits(data.AP)}</td></tr>`;
   };
 
-  $('#available_ap_display').html(
-    `Available AP in this area: ${loading}<table>${formatRow('Enlightened', result.enl)}${formatRow('Resistance', result.res)}</table>`
-  );
+  const display = document.getElementById('available_ap_display');
+  if (display) {
+    display.innerHTML = `Available AP in this area: ${loading}<table>${formatRow('Enlightened', result.enl)}${formatRow('Resistance', result.res)}</table>`;
+  }
 };
 
 window.plugin.compAPStats.compAPStats = function () {
-  var result = {
+  const result = {
     res: { AP: 0, destroyPortals: 0, capturePortals: 0, finishPortals: 0, destroyLinks: 0, destroyFields: 0, reclaimPortals: 0 },
     enl: { AP: 0, destroyPortals: 0, capturePortals: 0, finishPortals: 0, destroyLinks: 0, destroyFields: 0, reclaimPortals: 0 },
   };
 
-  var displayBounds = window.map.getBounds();
+  const displayBounds = window.map.getBounds();
 
   // AP to fully deploy a neutral portal
-  var PORTAL_FULL_DEPLOY_AP = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
+  const PORTAL_FULL_DEPLOY_AP = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
 
   // Grab every portal in the viewable area and compute individual AP stats
   // (fields and links are counted separately below)
-  $.each(window.portals, function (ind, portal) {
-    var data = portal.options.data;
+  for (const ind in window.portals) {
+    const portal: PortalMarker = window.portals[ind];
+    const data = portal.options.data;
 
     // eliminate offscreen portals
-    if (!displayBounds.contains(portal.getLatLng())) return true; // $.each 'continue'
+    if (!displayBounds.contains(portal.getLatLng())) continue;
 
     // AP to complete a portal - assuming it's already captured (so no CAPTURE_PORTAL)
-    var completePortalAp = 0;
-    if ('resCount' in data && data.resCount < 8) {
-      completePortalAp = (8 - data.resCount) * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
+    let completePortalAp = 0;
+    const resCount = data.resCount;
+    if (resCount !== undefined && resCount < 8) {
+      completePortalAp = (8 - resCount) * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
     }
 
     // AP to destroy this portal
-    var destroyAp = (data.resCount || 0) * window.DESTROY_RESONATOR;
+    const destroyAp = (data.resCount || 0) * window.DESTROY_RESONATOR;
     if (portal.options.team === window.TEAM_ENL) {
       result.res.AP += destroyAp + PORTAL_FULL_DEPLOY_AP;
       result.res.destroyPortals++;
@@ -152,12 +185,13 @@ window.plugin.compAPStats.compAPStats = function () {
       result.enl.capturePortals++;
       result.res.capturePortals++;
     }
-  });
+  }
 
   // now every link that starts/ends at a point on screen
-  $.each(window.links, function (guid, link) {
+  for (const guid in window.links) {
+    const link: LinkLayer = window.links[guid];
     // only consider links that start/end on-screen
-    var points = link.getLatLngs();
+    const points = link.getLatLngs() as L.LatLng[];
     if (displayBounds.contains(points[0]) || displayBounds.contains(points[1])) {
       if (link.options.team !== window.TEAM_RES) {
         // res gets points if the link is not their own team.
@@ -172,12 +206,13 @@ window.plugin.compAPStats.compAPStats = function () {
         result.enl.destroyLinks++;
       }
     }
-  });
+  }
 
   // and now all fields that have a vertex on screen
-  $.each(window.fields, function (guid, field) {
-    // only consider fields with at least one vertex on screen
-    var points = field.getLatLngs();
+  for (const guid in window.fields) {
+    const field: FieldLayer = window.fields[guid];
+    // only consider fields with at least one vertex on screen; geodesic polygons give their corners flat
+    const points = field.getLatLngs() as L.LatLng[];
     if (displayBounds.contains(points[0]) || displayBounds.contains(points[1]) || displayBounds.contains(points[2])) {
       // Although there were no reports about machina fields yet, we'll stick to the same new logic as for links.
       // If at some day machina dares to build fields, this will then work, too.
@@ -190,11 +225,11 @@ window.plugin.compAPStats.compAPStats = function () {
         result.enl.destroyFields++;
       }
     }
-  });
+  }
 
   return result;
 };
 
-var setup = function () {
+const setup = function () {
   window.plugin.compAPStats.setupCallback();
 };

@@ -45,8 +45,8 @@ interface EntityOptions<Data> {
 interface EntityShape<Data> extends L.Polyline {
   options: L.PolylineOptions & EntityOptions<Data>;
 }
-type LinkLayer = EntityShape<LinkData>;
-type FieldLayer = EntityShape<FieldData>;
+export type LinkLayer = EntityShape<LinkData>;
+export type FieldLayer = EntityShape<FieldData>;
 
 /** L.Geodesic, loaded from core/external: not in the typings of Leaflet. Vector layers stand for renderers. */
 interface GeodesicLeaflet {
