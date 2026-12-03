@@ -4,10 +4,35 @@
 // @category       Info
 // @description    Display a scoreboard about all visible portals with statistics about both teams,like average portal level,link & field counts etc.
 
-/* global IITC -- eslint */
-/* exported setup, changelog --eslint */
+import type { FieldLayer, LinkLayer } from '../core/code/map_renderer';
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/** The counts of a team, numbers as counted, then the text shown for them. */
+interface TeamScore {
+  placeHolders: number;
+  total: number | string;
+  level8: number | string;
+  levels: number | string;
+  maxLevel: number | string;
+  health: number | string;
+}
+
+interface TeamCounts {
+  enl: number;
+  res: number;
+  mac: number;
+}
+
+// the plugin keeps nothing there; the namespace is for others to find
+type Scoreboard = Record<string, unknown>;
+
+declare global {
+  interface IITCPlugins {
+    scoreboard: Scoreboard;
+  }
+}
+
+const changelog = [
   {
     version: '0.4.2',
     changes: ['Use a Material Symbols icon for the mobile pane'],
@@ -33,11 +58,11 @@ var changelog = [
 // A plug in by Costaspap and harisbitsakou
 
 // use own namespace for plugin
-var scoreboard = {};
+const scoreboard: Scoreboard = {};
 window.plugin.scoreboard = scoreboard;
 
-function getPortalsInfo(portals, bounds) {
-  function init() {
+function getPortalsInfo(portals: PortalMarker[], bounds: L.LatLngBounds) {
+  function init(): TeamScore {
     return {
       placeHolders: 0,
       total: 0,
@@ -47,33 +72,34 @@ function getPortalsInfo(portals, bounds) {
       health: 0,
     };
   }
-  var score = window.TEAM_NAMES.map(() => init());
+  const score = window.TEAM_NAMES.map(() => init());
   portals = portals.filter(function (portal) {
     // only consider portals in view
     return bounds.contains(portal.getLatLng());
   });
   portals.forEach(function (portal) {
-    var info = portal.options;
-    var teamN = info.team;
-    var team = score[teamN];
+    const info = portal.options;
+    const teamN = info.team;
+    const team = score[teamN];
     if (!info.data.title) {
       team.placeHolders++;
       return;
     }
-    team.health += info.data.health;
-    team.levels += info.level;
+    // numbers until they are shown
+    (team.health as number) += info.data.health!;
+    (team.levels as number) += info.level;
     if (info.level === 8) {
-      team.level8++;
+      (team.level8 as number)++;
     }
-    team.maxLevel = Math.max(team.maxLevel, info.level);
-    team.total++;
+    team.maxLevel = Math.max(team.maxLevel as number, info.level);
+    (team.total as number)++;
   });
 
   if (portals.length) {
     [window.TEAM_RES, window.TEAM_ENL, window.TEAM_MAC].forEach(function (teamN) {
-      var team = score[teamN];
-      team.health = team.total ? (team.health / team.total).toFixed(1) + '%' : '-';
-      team.levels = team.total ? (team.levels / team.total).toFixed(1) : '-';
+      const team = score[teamN];
+      team.health = team.total ? ((team.health as number) / (team.total as number)).toFixed(1) + '%' : '-';
+      team.levels = team.total ? ((team.levels as number) / (team.total as number)).toFixed(1) : '-';
       team.level8 = team.level8 || '-';
       team.maxLevel = team.maxLevel || '-';
       team.total = team.placeHolders ? team.total + ' + ' + team.placeHolders : team.total;
@@ -86,16 +112,16 @@ function getPortalsInfo(portals, bounds) {
   }
 }
 
-function getEntitiesCount(entities, bounds) {
+function getEntitiesCount(entities: (LinkLayer | FieldLayer)[], bounds: L.LatLngBounds): TeamCounts {
   // only consider entities that start/end on-screen
   // todo: consider entities that have intersections with map bounds
-  var total = entities.filter(function (ent) {
-    return ent.getLatLngs().some(function (point) {
+  const total = entities.filter(function (ent) {
+    return (ent.getLatLngs() as L.LatLng[]).some(function (point) {
       return bounds.contains(point);
     });
   });
 
-  var counts = total.reduce((n, l) => {
+  const counts = total.reduce((n: number[], l) => {
     n[l.options.team] = (n[l.options.team] || 0) + 1;
     return n;
   }, []);
@@ -106,8 +132,8 @@ function getEntitiesCount(entities, bounds) {
   };
 }
 
-function makeTable(portals, linksCount, fieldsCount) {
-  var html = '';
+function makeTable(portals: { enl: TeamScore; res: TeamScore; mac: TeamScore }, linksCount: TeamCounts, fieldsCount: TeamCounts) {
+  let html = '';
   html +=
     '<table>' +
     '<colgroup><col><col class="enl"><col class="res"><col class="mac"></colgroup>' +
@@ -128,6 +154,7 @@ function makeTable(portals, linksCount, fieldsCount) {
     ['Fields', fieldsCount.enl, fieldsCount.res, fieldsCount.mac],
   ];
 
+  // the rows and their cells as arrays, which join with commas
   html += lines.map((line) => {
     const cells = line.map((cell) => `<td>${cell}</td>`);
     return `<tr>${cells}</tr>`;
@@ -138,17 +165,17 @@ function makeTable(portals, linksCount, fieldsCount) {
 }
 
 function displayScoreboard() {
-  function toArr(entities) {
+  function toArr<T>(entities: Record<string, T>): T[] {
     return Object.keys(entities).map(function (guid) {
       return entities[guid];
     });
   }
-  var bounds = window.map.getBounds();
-  var portals = getPortalsInfo(toArr(window.portals), bounds);
-  var html = '';
+  const bounds = window.map.getBounds();
+  const portals = getPortalsInfo(toArr<PortalMarker>(window.portals), bounds);
+  let html = '';
   if (portals) {
-    var linksCount = getEntitiesCount(toArr(window.links), bounds);
-    var fieldsCount = getEntitiesCount(toArr(window.fields), bounds);
+    const linksCount = getEntitiesCount(toArr<LinkLayer>(window.links), bounds);
+    const fieldsCount = getEntitiesCount(toArr<FieldLayer>(window.fields), bounds);
     html += makeTable(portals, linksCount, fieldsCount);
   } else {
     html += '<p>Nothing to show!<p>';
@@ -160,7 +187,11 @@ function displayScoreboard() {
 
   html = '<div id="scoreboard">' + html + '</div>';
   if (window.useAppPanes()) {
-    $(html).addClass('mobile').appendTo(document.body);
+    const parsed = document.createElement('div');
+    parsed.innerHTML = html;
+    const board = parsed.firstElementChild!;
+    board.classList.add('mobile');
+    document.body.append(board);
   } else {
     window.dialog({
       html: html,
@@ -175,11 +206,11 @@ function displayScoreboard() {
 function setup() {
   if (window.useAppPanes()) {
     window.app.addPane('plugin-Scoreboard', 'Scoreboard', 'scoreboard');
-    window.addHook('paneChanged', function (pane) {
+    window.addHook('paneChanged', function (pane: string) {
       if (pane === 'plugin-Scoreboard') {
         displayScoreboard();
       } else {
-        $('#scoreboard').remove();
+        document.getElementById('scoreboard')?.remove();
       }
     });
   } else {
@@ -190,9 +221,9 @@ function setup() {
     });
   }
 
-  $('<style>')
-    .html(
-      '\
+  const style = document.createElement('style');
+  style.textContent =
+    '\
     #scoreboard table { margin-top: 5px; border-collapse: collapse; width: 100%; background-color: #1b415e }\
     #scoreboard tr { border-bottom: 1px solid #0b314e; color: white; }\
     #scoreboard td, #scoreboard th { padding: 3px 10px; text-align: left; }\
@@ -201,7 +232,6 @@ function setup() {
     #scoreboard col.mac { background-color: #7f3333; }\
     #scoreboard .disclaimer { margin-top: 10px; color: yellow; }\
     #scoreboard.mobile { position: absolute; top: 0; width: 100%; }\
-    '
-    )
-    .appendTo('head');
+    ';
+  document.head.append(style);
 }

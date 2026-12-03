@@ -4,10 +4,39 @@
 // @version        0.6.5
 // @description    Calculate how to link the portals to create a reasonably tidy set of links/fields. Enable from the layer chooser. (former `Max Links`)
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/** plugins/external/delaunay.js: the triangles, as the indices of their corners, three by three. */
+interface DelaunayLib {
+  triangulate(vertices: [number, number][], key?: number): number[];
+}
+
+// the library the build includes in loadDelaunay declares it there
+declare const Delaunay: DelaunayLib;
+
+// a portal marker, with its position on the map in pixels
+type LocatedPortal = PortalMarker & { _point: L.Point };
+
+type LocationFilter = (portal: PortalMarker) => boolean;
+
+interface TidyLinks {
+  MAX_PORTALS_TO_LINK: number;
+  STROKE_STYLE: L.PolylineOptions;
+  Delaunay: DelaunayLib;
+  layer: L.LayerGroup & { getCenter(): L.LatLng };
+  getLocations(limit?: number): PortalMarker[][];
+  draw(locations: PortalMarker[], layer: L.LayerGroup): void;
+  setOverflow(isOveflowed: boolean): void;
+  update(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    tidyLinks: TidyLinks;
+  }
+}
+
+const changelog = [
   {
     version: '0.6.5',
     changes: ['Refactoring: remove an unused constant'],
@@ -28,7 +57,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var tidyLinks = {};
+const tidyLinks = {} as TidyLinks;
 window.plugin.tidyLinks = tidyLinks;
 
 tidyLinks.MAX_PORTALS_TO_LINK = 200; // N.B.: this limit is not about performance
@@ -42,13 +71,14 @@ tidyLinks.STROKE_STYLE = {
   interactive: false,
 };
 
-var map;
+let map: L.Map;
 
 tidyLinks.getLocations = function (limit) {
-  var filters = window.plugin.drawTools && window.plugin.drawTools.getLocationFilters && window.plugin.drawTools.getLocationFilters();
+  let filters: LocationFilter[] | undefined =
+    window.plugin.drawTools && window.plugin.drawTools.getLocationFilters && window.plugin.drawTools.getLocationFilters();
   // fallback to map bounds if no drawn polygon (or no drawtools)
   if (!filters || !filters.length) {
-    var bounds = map.getBounds();
+    const bounds = map.getBounds();
     filters = [
       function (p) {
         return bounds.contains(p.getLatLng());
@@ -56,18 +86,18 @@ tidyLinks.getLocations = function (limit) {
     ];
   }
 
-  var locationsArray = [];
-  var counter = 0;
+  const locationsArray: PortalMarker[][] = [];
+  let counter = 0;
   filters.forEach(function (filter) {
-    var points = [];
-    for (var guid in window.portals) {
+    const points: PortalMarker[] = [];
+    for (const guid in window.portals) {
       if (limit) {
         counter++;
         if (counter > limit) {
           return;
         }
       }
-      var location = window.portals[guid];
+      const location: PortalMarker = window.portals[guid];
       if (filter(location)) {
         points.push(location);
       }
@@ -79,16 +109,16 @@ tidyLinks.getLocations = function (limit) {
 };
 
 tidyLinks.draw = function (locations, layer) {
-  var triangles = tidyLinks.Delaunay.triangulate(
+  const triangles = tidyLinks.Delaunay.triangulate(
     locations.map(function (location) {
-      return [location._point.x, location._point.y];
+      return [(location as LocatedPortal)._point.x, (location as LocatedPortal)._point.y];
     })
   );
 
-  var drawnLinks = {};
+  const drawnLinks: Record<number, Record<number, boolean>> = {};
 
   // draw a link, but only if it hasn't already been drawn
-  function drawLink(a, b) {
+  function drawLink(a: number, b: number) {
     // order the points, so a pair of coordinates in any order is handled in one direction only
     if (a > b) {
       b = [a, (a = b)][0]; // swap
@@ -102,13 +132,13 @@ tidyLinks.draw = function (locations, layer) {
     if (!(b in drawnLinks[a])) {
       // no line from a to b yet
       drawnLinks[a][b] = true;
-      var aLL = locations[a].getLatLng();
-      var bLL = locations[b].getLatLng();
+      const aLL = locations[a].getLatLng();
+      const bLL = locations[b].getLatLng();
       L.polyline([aLL, bLL], tidyLinks.STROKE_STYLE).addTo(layer);
     }
   }
-  for (var i = 0; i < triangles.length; ) {
-    var a = triangles[i++],
+  for (let i = 0; i < triangles.length;) {
+    const a = triangles[i++],
       b = triangles[i++],
       c = triangles[i++];
     drawLink(a, b);
@@ -122,7 +152,7 @@ tidyLinks.setOverflow = function (isOveflowed) {
 };
 
 tidyLinks.update = function () {
-  var locationsArray = tidyLinks.getLocations();
+  const locationsArray = tidyLinks.getLocations();
   if (locationsArray.length) {
     tidyLinks.layer.clearLayers();
     locationsArray.forEach(function (locations) {
@@ -153,7 +183,7 @@ function setup() {
     .bindTooltip('Tidy Links: too many portals!', {
       className: 'tidy-links-error',
       direction: 'center',
-    });
+    }) as TidyLinks['layer'];
   tidyLinks.layer.getCenter = function () {
     // for tooltip position
     return map.getCenter();
@@ -161,9 +191,9 @@ function setup() {
 
   window.layerChooser.addOverlay(tidyLinks.layer, 'Tidy Links', { default: false });
 
-  $('<style>')
-    .html(
-      '\
+  const style = document.createElement('style');
+  style.textContent =
+    '\
     .tidy-links-error {\
       color: #F88;\
       font-size: 20px;\
@@ -174,9 +204,8 @@ function setup() {
       width: 300px;\
       border: none;\
     }\
-  '
-    )
-    .appendTo('head');
+  ';
+  document.head.append(style);
 }
 
 function loadDelaunay() {
@@ -186,7 +215,7 @@ function loadDelaunay() {
     '@include_raw:external/delaunay.js@';
 
     if (typeof window.Delaunay === 'undefined') {
-      window.Delaunay = Delaunay; // eslint-disable-line no-undef
+      window.Delaunay = Delaunay;
     }
 
     return window.Delaunay;

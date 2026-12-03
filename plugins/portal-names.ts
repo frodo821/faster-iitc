@@ -4,10 +4,30 @@
 // @version        0.2.5
 // @description    Show portal names on the map.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+interface PortalNames {
+  (): void;
+  NAME_WIDTH: number;
+  NAME_HEIGHT: number;
+  labelLayers: Record<string, L.Marker>;
+  labelLayerGroup: L.LayerGroup | null;
+  timer?: ReturnType<typeof setTimeout>;
+  setupCSS(): void;
+  removeLabel(guid: string): void;
+  addLabel(guid: string, latLng: L.LatLngExpression): void;
+  clearAllPortalLabels(): void;
+  updatePortalLabels(): void;
+  delayedUpdatePortalLabels(wait: number): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    portalNames: PortalNames;
+  }
+}
+
+const changelog = [
   { version: '0.2.5', changes: ['Refactoring: update Leaflet API usage'] },
   {
     version: '0.2.4',
@@ -24,7 +44,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.portalNames = function () {};
+window.plugin.portalNames = function () {} as PortalNames;
 
 window.plugin.portalNames.NAME_WIDTH = 80;
 window.plugin.portalNames.NAME_HEIGHT = 23;
@@ -33,44 +53,43 @@ window.plugin.portalNames.labelLayers = {};
 window.plugin.portalNames.labelLayerGroup = null;
 
 window.plugin.portalNames.setupCSS = function () {
-  $('<style>')
-    .prop('type', 'text/css')
-    .html(
-      '' +
-        '.plugin-portal-names{' +
-        'color:#FFFFBB;' +
-        'font-size:11px;line-height:12px;' +
-        'text-align:center;padding: 2px;' + // padding needed so shadow doesn't clip
-        'overflow:hidden;' +
-        // could try this if one-line names are used
-        //    +'white-space: nowrap;text-overflow:ellipsis;'
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent =
+    '' +
+    '.plugin-portal-names{' +
+    'color:#FFFFBB;' +
+    'font-size:11px;line-height:12px;' +
+    'text-align:center;padding: 2px;' + // padding needed so shadow doesn't clip
+    'overflow:hidden;' +
+    // could try this if one-line names are used
+    //    +'white-space: nowrap;text-overflow:ellipsis;'
 
-        // webkit-only multiline ellipsis
-        'display: -webkit-box;' +
-        '-webkit-line-clamp: 2;' +
-        '-webkit-box-orient: vertical;' +
-        'text-shadow: 0 0 1px black, 0 0 1em black, 0 0 0.2em black;' +
-        'pointer-events:none;' +
-        '}'
-    )
-    .appendTo('head');
+    // webkit-only multiline ellipsis
+    'display: -webkit-box;' +
+    '-webkit-line-clamp: 2;' +
+    '-webkit-box-orient: vertical;' +
+    'text-shadow: 0 0 1px black, 0 0 1em black, 0 0 0.2em black;' +
+    'pointer-events:none;' +
+    '}';
+  document.head.append(style);
 };
 
 window.plugin.portalNames.removeLabel = function (guid) {
-  var previousLayer = window.plugin.portalNames.labelLayers[guid];
+  const previousLayer = window.plugin.portalNames.labelLayers[guid];
   if (previousLayer) {
-    window.plugin.portalNames.labelLayerGroup.removeLayer(previousLayer);
+    window.plugin.portalNames.labelLayerGroup!.removeLayer(previousLayer);
     delete window.plugin.portalNames.labelLayers[guid];
   }
 };
 
 window.plugin.portalNames.addLabel = function (guid, latLng) {
-  var previousLayer = window.plugin.portalNames.labelLayers[guid];
+  const previousLayer = window.plugin.portalNames.labelLayers[guid];
   if (!previousLayer) {
-    var d = window.portals[guid].options.data;
-    var portalName = d.title;
+    const d = (window.portals[guid] as PortalMarker).options.data;
+    const portalName = d.title;
 
-    var label = new L.Marker(latLng, {
+    const label = new L.Marker(latLng, {
       icon: new L.DivIcon({
         className: 'plugin-portal-names',
         iconAnchor: [window.plugin.portalNames.NAME_WIDTH / 2, 0],
@@ -79,28 +98,28 @@ window.plugin.portalNames.addLabel = function (guid, latLng) {
       }),
       guid: guid,
       interactive: false,
-    });
+    } as L.MarkerOptions);
     window.plugin.portalNames.labelLayers[guid] = label;
-    label.addTo(window.plugin.portalNames.labelLayerGroup);
+    label.addTo(window.plugin.portalNames.labelLayerGroup!);
   }
 };
 
 window.plugin.portalNames.clearAllPortalLabels = function () {
-  for (var guid in window.plugin.portalNames.labelLayers) {
+  for (const guid in window.plugin.portalNames.labelLayers) {
     window.plugin.portalNames.removeLabel(guid);
   }
 };
 
 window.plugin.portalNames.updatePortalLabels = function () {
   // as this is called every time layers are toggled, there's no point in doing it when the leyer is off
-  if (!window.map.hasLayer(window.plugin.portalNames.labelLayerGroup)) {
+  if (!window.map.hasLayer(window.plugin.portalNames.labelLayerGroup!)) {
     return;
   }
 
-  var portalPoints = {};
+  const portalPoints: Record<string, L.Point> = {};
 
   for (const guid in window.portals) {
-    var p = window.portals[guid];
+    const p: PortalMarker & { _map?: L.Map } = window.portals[guid];
     if (p._map && p.options.data.title) {
       // only consider portals added to the map and with a title
       const point = window.map.project(p.getLatLng());
@@ -109,37 +128,41 @@ window.plugin.portalNames.updatePortalLabels = function () {
   }
 
   // for efficient testing of intersection, group portals into buckets based on the label size
-  var buckets = {};
+  const buckets: Record<string, Record<string, boolean>> = {};
   for (const guid in portalPoints) {
     const point = portalPoints[guid];
 
-    var bucketId = new L.Point([Math.floor(point.x / (window.plugin.portalNames.NAME_WIDTH * 2)), Math.floor(point.y / window.plugin.portalNames.NAME_HEIGHT)]);
+    // Leaflet takes the coordinates as an array too, which its types leave out
+    const bucketId = new (L.Point as unknown as new (xy: [number, number]) => L.Point)([
+      Math.floor(point.x / (window.plugin.portalNames.NAME_WIDTH * 2)),
+      Math.floor(point.y / window.plugin.portalNames.NAME_HEIGHT),
+    ]);
     // the guid is added to four buckets. this way, when testing for overlap we don't need to test
     // all 8 buckets surrounding the one around the particular portal, only the bucket it is in itself
-    var bucketIds = [bucketId, bucketId.add([1, 0]), bucketId.add([0, 1]), bucketId.add([1, 1])];
-    for (var i in bucketIds) {
-      var b = bucketIds[i].toString();
+    const bucketIds = [bucketId, bucketId.add([1, 0]), bucketId.add([0, 1]), bucketId.add([1, 1])];
+    for (const i in bucketIds) {
+      const b = bucketIds[i].toString();
       if (!buckets[b]) buckets[b] = {};
       buckets[b][guid] = true;
     }
   }
 
-  var coveredPortals = {};
+  const coveredPortals: Record<string, boolean> = {};
 
   for (const bucket in buckets) {
-    var bucketGuids = buckets[bucket];
+    const bucketGuids = buckets[bucket];
     for (const guid in bucketGuids) {
-      var point = portalPoints[guid];
+      const point = portalPoints[guid];
       // the bounds used for testing are twice as wide as the portal name marker. this is so that there's no left/right
       // overlap between two different portals text
-      var largeBounds = new L.Bounds(
+      const largeBounds = new L.Bounds(
         point.subtract([window.plugin.portalNames.NAME_WIDTH, 0]),
         point.add([window.plugin.portalNames.NAME_WIDTH, window.plugin.portalNames.NAME_HEIGHT])
       );
 
-      for (var otherGuid in bucketGuids) {
+      for (const otherGuid in bucketGuids) {
         if (guid !== otherGuid) {
-          var otherPoint = portalPoints[otherGuid];
+          const otherPoint = portalPoints[otherGuid];
 
           if (largeBounds.contains(otherPoint)) {
             // another portal is within the rectangle for this one's name - so no name for this one
@@ -179,7 +202,7 @@ window.plugin.portalNames.delayedUpdatePortalLabels = function (wait) {
   }
 };
 
-var setup = function () {
+const setup = function () {
   window.plugin.portalNames.setupCSS();
 
   window.plugin.portalNames.labelLayerGroup = new L.LayerGroup();
