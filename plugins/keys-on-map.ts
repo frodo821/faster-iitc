@@ -97,7 +97,7 @@ window.plugin.keysOnMap.renderKey = function (guid, latLng) {
         className: 'plugin-keys-on-map-key',
         iconAnchor: [6, 7],
         iconSize: [12, 10],
-        html: keyCount,
+        html: String(keyCount),
       }),
       guid: guid,
       interactive: false,

@@ -829,7 +829,7 @@ window.plugin.missions = {
       })
       .map(function (waypoint) {
         const position = new L.LatLng(waypoint.portal!.latE6 / 1e6, waypoint.portal!.lngE6 / 1e6);
-        const distance = position.distanceTo(window.plugin.distanceToPortal.currentLoc);
+        const distance = position.distanceTo(window.plugin.distanceToPortal.currentLoc as L.LatLng);
         return {
           waypoint: waypoint,
           distance: distance,

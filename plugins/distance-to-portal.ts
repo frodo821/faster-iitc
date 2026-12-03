@@ -166,7 +166,8 @@ window.plugin.distanceToPortal.setup = function () {
 
   window.addHook('portalDetailsUpdated', window.plugin.distanceToPortal.addDistance);
 
-  if (window.plugin.portalslist) {
+  // portals list may not be installed
+  if ((window.plugin as Partial<IITCPlugins>).portalslist) {
     window.plugin.distanceToPortal.setupPortalsList();
   }
 };

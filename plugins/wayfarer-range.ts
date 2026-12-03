@@ -98,7 +98,7 @@ window.plugin.wayfarerrange.draw = function (guid) {
 
 window.plugin.wayfarerrange.drawMarker = function (layerId) {
   // Use the marker's internal Leaflet ID to retrieve it
-  const marker: L.Marker | undefined = window.plugin.drawTools.drawnItems.getLayer(layerId);
+  const marker = window.plugin.drawTools.drawnItems.getLayer(layerId) as L.Marker | undefined;
   if (!marker) {
     return;
   }

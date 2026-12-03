@@ -94,6 +94,8 @@ describe('distance-to-portal', () => {
     });
 
     it('stores the location as the marker is dragged, and removes the marker on the next call', () => {
+      // no portal selected: other specs may have taken window.portals away
+      window.portals = {};
       distanceToPortal.setup();
       distanceToPortal.setLocation();
       const marker = distanceToPortal.currentLocMarker;

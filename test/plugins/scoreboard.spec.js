@@ -77,8 +77,10 @@ describe('scoreboard', () => {
   it('adds a toolbox button that opens the scoreboard in a dialog, and its style', () => {
     setup();
     expect(action).to.include({ label: 'Scoreboard', title: 'Display a dynamic scoreboard in the current view' });
-    expect(document.head.querySelector('style').textContent).to.match(/^\s+#scoreboard table \{ margin-top: 5px;/);
-    expect(document.head.querySelector('style').textContent).to.include('#scoreboard.mobile { position: absolute; top: 0; width: 100%; }');
+    // the last style: other specs may have left theirs
+    const style = [...document.head.querySelectorAll('style')].at(-1);
+    expect(style.textContent).to.match(/^\s+#scoreboard table \{ margin-top: 5px;/);
+    expect(style.textContent).to.include('#scoreboard.mobile { position: absolute; top: 0; width: 100%; }');
 
     action.action();
     expect(window.dialog.calledOnce).to.be.true;

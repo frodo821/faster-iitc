@@ -8,12 +8,18 @@ import { runPlugin } from './_run-plugin.js';
 describe('keys-on-map', () => {
   let keysOnMap;
 
+  // the keys plugin, as loaded by its own spec, is put back after
+  let savedKeys;
   before(() => {
+    savedKeys = window.plugin.keys;
     runPlugin('keys-on-map');
     keysOnMap = window.plugin.keysOnMap;
   });
 
-  after(() => delete window.plugin.keys);
+  after(() => {
+    if (savedKeys) window.plugin.keys = savedKeys;
+    else delete window.plugin.keys;
+  });
   afterEach(() => sinon.restore());
 
   it('adds its stylesheet', () => {

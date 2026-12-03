@@ -97,7 +97,7 @@ window.plugin.doneLinks.checkAllLinks = function () {
 window.plugin.doneLinks.testLink = function (link) {
   if (window.plugin.doneLinks.linkLayerGuids[link.options.guid]) return;
 
-  const drawnLayers: Record<string, L.Layer> = window.plugin.drawTools.drawnItems._layers;
+  const drawnLayers = (window.plugin.drawTools.drawnItems as unknown as { _layers: Record<string, L.Layer> })._layers;
   for (const i in drawnLayers) {
     // leaflet don't support breaking out of the loop
     const layer = drawnLayers[i];

@@ -339,7 +339,8 @@ const setup = function () {
   window.addHook('portalDetailsUpdated', window.plugin.keys.addToSidebar);
   window.plugin.keys.registerFieldForSyncing();
 
-  if (window.plugin.portalslist) {
+  // portals list may not be installed
+  if ((window.plugin as Partial<IITCPlugins>).portalslist) {
     window.plugin.keys.setupPortalsList();
   }
 };
