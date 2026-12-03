@@ -4,9 +4,14 @@
 // @version        0.1.3
 // @description    Remove 'Artifacts', 'Beacons' and 'Frackers' from layerChooser (still keeping them on map)
 
-/* exported setup, changelog --eslint */
+declare global {
+  interface IITCPlugins {
+    /** the layers removed from the layer chooser, by name */
+    remove: { names: string[] };
+  }
+}
 
-var changelog = [
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: fix eslint'],
@@ -22,7 +27,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var removeExtraLayers = {};
+const removeExtraLayers = {} as IITCPlugins['remove'];
 window.plugin.remove = removeExtraLayers;
 
 removeExtraLayers.names = ['Artifacts', 'Beacons', 'Frackers'];

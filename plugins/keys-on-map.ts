@@ -4,10 +4,32 @@
 // @version        0.3.5
 // @description    Show the manually entered key counts from the 'keys' plugin on the map.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+interface KeysOnMap {
+  (): void;
+  /** the key markers, by portal guid */
+  keyLayers: Record<string, L.Marker>;
+  /** the layer of the key markers, from setup on */
+  keyLayerGroup: L.LayerGroup;
+  messageShown?: boolean;
+  portalAdded(data: { portal: PortalMarker }): void;
+  keyUpdate(data: { guid: string }): void;
+  refreshAllKeys(): void;
+  renderKey(guid: string, latLng: L.LatLng): void;
+  removeKey(guid: string): void;
+  disableMessage(): void;
+  setupCSS(): void;
+  setupLayer(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    keysOnMap: KeysOnMap;
+  }
+}
+
+const changelog = [
   { version: '0.3.5', changes: ['Refactoring: update Leaflet API usage'] },
   {
     version: '0.3.4',
@@ -24,7 +46,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.keysOnMap = function () {};
+window.plugin.keysOnMap = function () {} as KeysOnMap;
 
 window.plugin.keysOnMap.keyLayers = {};
 
@@ -36,11 +58,11 @@ window.plugin.keysOnMap.portalAdded = function (data) {
     return;
   }
 
-  data.portal.on('add', function () {
+  data.portal.on('add', function (this: PortalMarker) {
     window.plugin.keysOnMap.renderKey(this.options.guid, this.getLatLng());
   });
 
-  data.portal.on('remove', function () {
+  data.portal.on('remove', function (this: PortalMarker) {
     window.plugin.keysOnMap.removeKey(this.options.guid);
   });
 };
@@ -51,26 +73,26 @@ window.plugin.keysOnMap.keyUpdate = function (data) {
     window.plugin.keysOnMap.disableMessage();
     return;
   }
-  var portal = window.portals[data.guid];
+  const portal: PortalMarker | undefined = window.portals[data.guid];
   if (!portal) return;
-  var latLng = portal.getLatLng();
+  const latLng = portal.getLatLng();
 
   window.plugin.keysOnMap.renderKey(data.guid, latLng);
 };
 
 window.plugin.keysOnMap.refreshAllKeys = function () {
   window.plugin.keysOnMap.keyLayerGroup.clearLayers();
-  $.each(window.plugin.keys.keys, function (key) {
+  for (const key in window.plugin.keys.keys) {
     window.plugin.keysOnMap.keyUpdate({ guid: key });
-  });
+  }
 };
 
 window.plugin.keysOnMap.renderKey = function (guid, latLng) {
   window.plugin.keysOnMap.removeKey(guid);
 
-  var keyCount = window.plugin.keys.keys[guid];
+  const keyCount = window.plugin.keys.keys[guid];
   if (keyCount > 0) {
-    var key = new L.Marker(latLng, {
+    const key = new L.Marker(latLng, {
       icon: new L.DivIcon({
         className: 'plugin-keys-on-map-key',
         iconAnchor: [6, 7],
@@ -79,7 +101,7 @@ window.plugin.keysOnMap.renderKey = function (guid, latLng) {
       }),
       guid: guid,
       interactive: false,
-    });
+    } as L.MarkerOptions);
 
     window.plugin.keysOnMap.keyLayers[guid] = key;
     key.addTo(window.plugin.keysOnMap.keyLayerGroup);
@@ -87,7 +109,7 @@ window.plugin.keysOnMap.renderKey = function (guid, latLng) {
 };
 
 window.plugin.keysOnMap.removeKey = function (guid) {
-  var previousLayer = window.plugin.keysOnMap.keyLayers[guid];
+  const previousLayer = window.plugin.keysOnMap.keyLayers[guid];
   if (previousLayer) {
     window.plugin.keysOnMap.keyLayerGroup.removeLayer(previousLayer);
     delete window.plugin.keysOnMap.keyLayers[guid];
@@ -102,10 +124,10 @@ window.plugin.keysOnMap.disableMessage = function () {
 };
 
 window.plugin.keysOnMap.setupCSS = function () {
-  $('<style>')
-    .prop('type', 'text/css')
-    .html(
-      '.plugin-keys-on-map-key {\
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent =
+    '.plugin-keys-on-map-key {\
             font-size: 10px;\
             color: #FFFFBB;\
             font-family: monospace;\
@@ -113,9 +135,8 @@ window.plugin.keysOnMap.setupCSS = function () {
             text-shadow: 0 0 1px black, 0 0 1em black, 0 0 0.2em black;\
             pointer-events: none;\
             -webkit-text-size-adjust:none;\
-          }'
-    )
-    .appendTo('head');
+          }';
+  document.head.append(style);
 };
 
 window.plugin.keysOnMap.setupLayer = function () {
@@ -123,7 +144,7 @@ window.plugin.keysOnMap.setupLayer = function () {
   window.layerChooser.addOverlay(window.plugin.keysOnMap.keyLayerGroup, 'Keys', { default: false });
 };
 
-var setup = function () {
+const setup = function () {
   window.plugin.keysOnMap.setupCSS();
   window.plugin.keysOnMap.setupLayer();
 

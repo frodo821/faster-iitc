@@ -4,9 +4,22 @@
 // @version        0.1.3
 // @description    Add own icons and names for ornaments
 
-/* exported setup, changelog --eslint */
+import type { OrnamentIcon } from '../core/code/ornaments';
 
-var changelog = [
+interface OrnamentIcons {
+  (): void;
+  /** where the definitions of ornament icons come from */
+  jsonUrl: string;
+  setIcons(externalIconDefinitions: Record<string, OrnamentIcon>): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    ornamentIcons: OrnamentIcons;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: fix eslint'],
@@ -84,7 +97,7 @@ var changelog = [
 **********************/
 
 // use own namespace for plugin
-window.plugin.ornamentIcons = function () {};
+window.plugin.ornamentIcons = function () {} as OrnamentIcons;
 
 window.plugin.ornamentIcons.jsonUrl = 'https://iitc.app/extras/ornaments/definitions.json';
 

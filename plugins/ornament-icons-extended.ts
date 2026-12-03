@@ -4,9 +4,22 @@
 // @version        0.1.3
 // @description    Additonal icons and names for beacons
 
-/* exported setup, changelog --eslint */
+import type { OrnamentIcon } from '../core/code/ornaments';
 
-var changelog = [
+interface OrnamentIconsExt {
+  (): void;
+  /** where the definitions of ornament icons come from */
+  jsonUrl: string;
+  setIcons(externalIconDefinitions: Record<string, OrnamentIcon>): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    ornamentIconsExt: OrnamentIconsExt;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: fix eslint'],
@@ -24,7 +37,7 @@ var changelog = [
 // peNIA, peNEMESIS, peVIALUX, peVIANOIR, peAEIGSNOVA, etc.
 
 // use own namespace for plugin
-window.plugin.ornamentIconsExt = function () {};
+window.plugin.ornamentIconsExt = function () {} as OrnamentIconsExt;
 
 window.plugin.ornamentIconsExt.jsonUrl = 'https://iitc.app/extras/ornaments/definitions_ext.json';
 
