@@ -61,7 +61,8 @@ export interface Uniques {
   sync(guid: string): void;
   syncQueue(): void;
   registerFieldForSyncing(): void;
-  syncCallback(pluginName: string, fieldName: string, e?: UniquesSyncEvent | null, fullUpdated?: boolean): void;
+  /** called without arguments too, after each load */
+  syncCallback(pluginName?: string, fieldName?: string, e?: UniquesSyncEvent | null, fullUpdated?: boolean): void;
   syncInitialed(pluginName: string, fieldName: string): void;
   /** names other than those of FIELDS are ignored */
   storeLocal(name: string): void;
