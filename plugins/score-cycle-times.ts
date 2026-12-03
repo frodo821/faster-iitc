@@ -4,9 +4,24 @@
 // @version        0.2.3
 // @description    Show the times used for the septicycle and checkpoints for regional scoreboards.
 
-/* exported setup, changelog --eslint */
+interface ScoreCycleTimes {
+  /** length of a checkpoint, in ms */
+  CHECKPOINT: number;
+  /** length of a cycle, in ms */
+  CYCLE: number;
+  locale: Intl.LocalesArgument;
+  dateTimeFormat: Intl.DateTimeFormatOptions;
+  formatRow(label: string, time: number): string;
+  update(): void;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    scoreCycleTimes: ScoreCycleTimes;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.3',
     changes: ['Refactoring: fix eslint'],
@@ -22,7 +37,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var scoreCycleTimes = {};
+const scoreCycleTimes = {} as ScoreCycleTimes;
 window.plugin.scoreCycleTimes = scoreCycleTimes;
 
 scoreCycleTimes.CHECKPOINT = 5 * 60 * 60 * 1000; // 5 hours per checkpoint
@@ -37,7 +52,7 @@ scoreCycleTimes.dateTimeFormat = {
 };
 
 scoreCycleTimes.formatRow = function (label, time) {
-  var dateTime = new Date(time).toLocaleString(scoreCycleTimes.locale, scoreCycleTimes.dateTimeFormat);
+  const dateTime = new Date(time).toLocaleString(scoreCycleTimes.locale, scoreCycleTimes.dateTimeFormat);
   return '<tr><td>' + label + '</td><td>' + dateTime + '</td></tr>';
 };
 
@@ -48,15 +63,15 @@ scoreCycleTimes.update = function () {
   // when regional scoreboards were introduced, the first cycle would have started at 2014-01-15 10:00 UTC - but it was
   // a few checkpoints in when scores were first added
 
-  var now = Date.now();
+  const now = Date.now();
 
-  var cycleStart = Math.floor(now / scoreCycleTimes.CYCLE) * scoreCycleTimes.CYCLE;
-  var cycleEnd = cycleStart + scoreCycleTimes.CYCLE;
+  const cycleStart = Math.floor(now / scoreCycleTimes.CYCLE) * scoreCycleTimes.CYCLE;
+  const cycleEnd = cycleStart + scoreCycleTimes.CYCLE;
 
-  var checkpointStart = Math.floor(now / scoreCycleTimes.CHECKPOINT) * scoreCycleTimes.CHECKPOINT;
-  var checkpointEnd = checkpointStart + scoreCycleTimes.CHECKPOINT;
+  const checkpointStart = Math.floor(now / scoreCycleTimes.CHECKPOINT) * scoreCycleTimes.CHECKPOINT;
+  const checkpointEnd = checkpointStart + scoreCycleTimes.CHECKPOINT;
 
-  var html =
+  const html =
     '<table>' +
     scoreCycleTimes.formatRow('Cycle start', cycleStart) +
     scoreCycleTimes.formatRow('Previous checkpoint', checkpointStart) +
@@ -64,14 +79,19 @@ scoreCycleTimes.update = function () {
     scoreCycleTimes.formatRow('Cycle end', cycleEnd) +
     '</table>';
 
-  $('#score_cycle_times_display').html(html);
+  const display = document.getElementById('score_cycle_times_display');
+  if (display) display.innerHTML = html;
 
   setTimeout(scoreCycleTimes.update, checkpointEnd - now);
 };
 
 function setup() {
-  $('#sidebar').append('<div id="score_cycle_times_display"></div>');
-  $('<style>').html('#score_cycle_times_display { color: #ffce00; }').appendTo('head');
+  const display = document.createElement('div');
+  display.id = 'score_cycle_times_display';
+  document.getElementById('sidebar')?.append(display);
+  const style = document.createElement('style');
+  style.textContent = '#score_cycle_times_display { color: #ffce00; }';
+  document.head.append(style);
 
   scoreCycleTimes.update();
 }

@@ -4,9 +4,32 @@
 // @version        0.1.3
 // @description    Cache the details of recently viewed portals and use this to populate the map when possible
 
-/* exported setup, changelog --eslint */
+import type { GameEntity } from '../core/code/map_renderer';
 
-var changelog = [
+interface CachedPortal {
+  /** when the details loaded, in ms */
+  loadtime: number;
+  ent: GameEntity;
+}
+
+interface CachePortalDetailsOnMap {
+  (): void;
+  /** how long details are kept, in seconds */
+  MAX_AGE: number;
+  /** the details by portal guid, from setup on */
+  cache: Record<string, CachedPortal>;
+  portalDetailLoaded(data: { success: boolean; guid: string; ent: GameEntity }): void;
+  entityInject(data: { callback: (ents: GameEntity[], details: string) => void }): void;
+  setup(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    cachePortalDetailsOnMap: CachePortalDetailsOnMap;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: fix eslint'],
@@ -22,7 +45,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.cachePortalDetailsOnMap = function () {};
+window.plugin.cachePortalDetailsOnMap = function () {} as CachePortalDetailsOnMap;
 
 window.plugin.cachePortalDetailsOnMap.MAX_AGE = 12 * 60 * 60; // 12 hours max age for cached data
 
@@ -33,10 +56,10 @@ window.plugin.cachePortalDetailsOnMap.portalDetailLoaded = function (data) {
 };
 
 window.plugin.cachePortalDetailsOnMap.entityInject = function (data) {
-  var maxAge = Date.now() - window.plugin.cachePortalDetailsOnMap.MAX_AGE * 1000;
+  const maxAge = Date.now() - window.plugin.cachePortalDetailsOnMap.MAX_AGE * 1000;
 
-  var ents = [];
-  for (var guid in window.plugin.cachePortalDetailsOnMap.cache) {
+  const ents = [];
+  for (const guid in window.plugin.cachePortalDetailsOnMap.cache) {
     if (window.plugin.cachePortalDetailsOnMap.cache[guid].loadtime < maxAge) {
       delete window.plugin.cachePortalDetailsOnMap.cache[guid];
     } else {
@@ -53,4 +76,4 @@ window.plugin.cachePortalDetailsOnMap.setup = function () {
   window.addHook('mapDataEntityInject', window.plugin.cachePortalDetailsOnMap.entityInject);
 };
 
-var setup = window.plugin.cachePortalDetailsOnMap.setup;
+const setup = window.plugin.cachePortalDetailsOnMap.setup;

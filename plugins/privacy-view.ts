@@ -4,10 +4,22 @@
 // @version        1.2.4
 // @description    Hide info from intel which shouldn't leak to players of the other faction.
 
-/* global IITC -- eslint */
-/* exported setup, changelog --eslint */
+interface PrivacyView {
+  /** whether privacy is on from the start */
+  activate: boolean;
+  is_active: boolean;
+  /** the labels of the toggle on smartphones, by state */
+  text: { true: string; false: string };
+  toggle: () => void;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    privacyView: PrivacyView;
+  }
+}
+
+const changelog = [
   {
     version: '1.2.4',
     changes: ['Fix the chat not showing new messages after privacy is turned off', 'Keep the chat available in mobile view while privacy is active'],
@@ -35,7 +47,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var privacyView = {};
+const privacyView = {} as PrivacyView;
 window.plugin.privacyView = privacyView;
 privacyView.activate = true;
 privacyView.is_active = false;
@@ -48,9 +60,10 @@ privacyView.toggle = () => {
   privacyView.is_active = !privacyView.is_active;
   document.body.classList.toggle('privacy_active', privacyView.is_active);
   if (IITC.utils.isSmartphone()) {
-    IITC.toolbox.updateButton('privacytoggle', { label: privacyView.text[privacyView.is_active] });
+    IITC.toolbox.updateButton('privacytoggle', { label: privacyView.text[privacyView.is_active as unknown as keyof PrivacyView['text']] });
   } else {
-    $('#privacytoggle').text(privacyView.is_active ? 'Privacy active' : 'Privacy inactive');
+    const toggle = document.getElementById('privacytoggle');
+    if (toggle) toggle.textContent = privacyView.is_active ? 'Privacy active' : 'Privacy inactive';
     if (!privacyView.is_active) {
       // messages that arrived while the chat was hidden are not rendered yet
       const tab = IITC.chat.getActive();
@@ -69,7 +82,9 @@ function setup() {
     'body:not(.smartphone).privacy_active #chat { display: none; }' +
     'body:not(.smartphone).privacy_active #chatcontrols { bottom: 0; top: auto }' +
     'body:not(.smartphone).privacy_active .leaflet-left .leaflet-control {margin-left: 10px}';
-  $('<style>').html(css).appendTo('head');
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.append(style);
 
   if (IITC.utils.isSmartphone()) {
     IITC.toolbox.addButton({
@@ -80,12 +95,15 @@ function setup() {
       accesskey: '9',
     });
   } else {
-    $('<a id="privacytoggle" accesskey="9">')
-      .on('click', function () {
-        window.plugin.privacyView.toggle();
-      })
-      .attr('data-popover', '[9]')
-      .prependTo('#chatcontrols');
+    const toggle = document.createElement('a');
+    toggle.id = 'privacytoggle';
+    toggle.setAttribute('accesskey', '9');
+    // a handler of the element, which jQuery's trigger('click') reaches as well as a click
+    toggle.onclick = function () {
+      window.plugin.privacyView.toggle();
+    };
+    toggle.setAttribute('data-popover', '[9]');
+    document.getElementById('chatcontrols')?.prepend(toggle);
   }
 
   if (privacyView.activate) {
