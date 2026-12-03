@@ -4,10 +4,66 @@
 // @version        0.3.5
 // @description    Show the regional scoring cells grid on the map
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { SearchQuery, SearchResult } from '../core/code/search';
 
-var changelog = [
+/** A cell of the S2 library the plugin includes (plugins/external/s2geometry.js). */
+interface S2Cell {
+  face: number;
+  ij: [number, number];
+  level: number;
+  /** The face, and the position of the cell along the Hilbert curve as two bits per level. */
+  getFaceAndQuads(): [number, number[]];
+  getCornerLatLngs(): L.LatLng[];
+  getLatLng(): L.LatLng;
+  getNeighbors(): S2Cell[];
+  toString(): string;
+}
+
+interface S2Library {
+  S2Cell: {
+    FromLatLng(latLng: L.LatLngLiteral, level: number): S2Cell;
+    FromFaceIJ(face: number, ij: [number, number], level: number): S2Cell;
+    FromFacePosition(face: number, position: number[]): S2Cell;
+  };
+}
+
+/** L.Geodesic, loaded from core/external: not in the typings of Leaflet. */
+interface GeodesicLeaflet {
+  geodesicPolyline(latlngs: L.LatLngExpression[], options?: L.PolylineOptions): L.Polyline;
+  geodesicPolygon(latlngs: L.LatLngExpression[], options?: L.PolylineOptions): L.Polygon;
+}
+
+/**
+ * A region name as parseName matches it: the whole name, the face, the first number, the code word, and the last
+ * number if given.
+ */
+type RegionMatch = RegExpMatchArray;
+
+interface Regions {
+  (): void;
+  setup(): void;
+  regionLayer: L.LayerGroup;
+  FACE_NAMES: string[];
+  CODE_WORDS: string[];
+  REGEXP: RegExp;
+  regionName(cell: S2Cell): string;
+  parseName: (name: string) => RegionMatch | null;
+  getCellFromName(name: string): S2Cell | undefined;
+  getCellFromMatch(match: RegionMatch): S2Cell | undefined;
+  getNameFromLatLng(latLng: L.LatLngLiteral): string;
+  search(query: SearchQuery): void;
+  getSearchResult(match: RegionMatch): SearchResult | undefined;
+  update(): void;
+  drawCell(cell: S2Cell, corners: L.LatLng[]): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    regions: Regions;
+  }
+}
+
+const changelog = [
   {
     version: '0.3.5',
     changes: ['Fix region cells near the antimeridian'],
@@ -32,17 +88,17 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.regions = function () {};
+window.plugin.regions = function () {} as Regions;
 
 window.plugin.regions.setup = function () {
   '@include_raw:external/s2geometry.js@';
 
   window.plugin.regions.regionLayer = new L.LayerGroup();
 
-  $('<style>')
-    .prop('type', 'text/css')
-    .html(
-      '.plugin-regions-name {\
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent =
+    '.plugin-regions-name {\
              font-size: 14px;\
              font-weight: bold;\
              color: gold;\
@@ -50,9 +106,8 @@ window.plugin.regions.setup = function () {
              text-align: center;\
              text-shadow: 0 0 1px black, 0 0 1em black, 0 0 0.2em black;\
              pointer-events: none;\
-          }'
-    )
-    .appendTo('head');
+          }';
+  document.head.append(style);
 
   window.layerChooser.addOverlay(window.plugin.regions.regionLayer, 'Score Regions');
 
@@ -96,14 +151,14 @@ window.plugin.regions.REGEXP = new RegExp(
   'i'
 );
 
-window.plugin.regions.regionName = function (cell) {
+window.plugin.regions.regionName = function (cell: S2Cell) {
   // first component of the name is the face
-  var name = window.plugin.regions.FACE_NAMES[cell.face];
+  let name = window.plugin.regions.FACE_NAMES[cell.face];
 
   if (cell.level >= 4) {
     // next two components are from the most signifitant four bits of the cell I/J
-    var regionI = cell.ij[0] >> (cell.level - 4);
-    var regionJ = cell.ij[1] >> (cell.level - 4);
+    let regionI = cell.ij[0] >> (cell.level - 4);
+    let regionJ = cell.ij[1] >> (cell.level - 4);
 
     // for Odd faces Nia swaps id & codename
     if (cell.face % 2 === 1) {
@@ -115,8 +170,8 @@ window.plugin.regions.regionName = function (cell) {
 
   if (cell.level >= 6) {
     // the final component is based on the hibbert curve for the relevant cell
-    var facequads = cell.getFaceAndQuads();
-    var number = facequads[1][4] * 4 + facequads[1][5];
+    const facequads = cell.getFaceAndQuads();
+    const number = facequads[1][4] * 4 + facequads[1][5];
 
     name += '-' + window.zeroPad(number, 2);
   }
@@ -125,7 +180,7 @@ window.plugin.regions.regionName = function (cell) {
 };
 
 // Parses a region name by REGEXP; omitted face and number are taken from the region at the map center
-window.plugin.regions.parseName = (name) => {
+window.plugin.regions.parseName = (name: string) => {
   const match = name.replace(/\s+/g, '').match(window.plugin.regions.REGEXP);
   if (!match) return null;
 
@@ -139,40 +194,40 @@ window.plugin.regions.parseName = (name) => {
   return match;
 };
 
-window.plugin.regions.getCellFromName = function (name) {
+window.plugin.regions.getCellFromName = function (name: string) {
   const match = window.plugin.regions.parseName(name);
   // without the last number the name is a group of 16 scoring regions; its center would pick one of them arbitrarily
   if (!match || match[4] === undefined) return;
   return window.plugin.regions.getCellFromMatch(match);
 };
 
-window.plugin.regions.getCellFromMatch = function (match) {
-  var faceId = window.plugin.regions.FACE_NAMES.indexOf(match[1]);
-  var id1 = parseInt(match[2]) - 1;
-  var codeWordId = window.plugin.regions.CODE_WORDS.indexOf(match[3]);
-  var id2 = match[4] === undefined ? undefined : parseInt(match[4]);
+window.plugin.regions.getCellFromMatch = function (match: RegionMatch) {
+  const faceId = window.plugin.regions.FACE_NAMES.indexOf(match[1]);
+  let id1 = parseInt(match[2]) - 1;
+  let codeWordId = window.plugin.regions.CODE_WORDS.indexOf(match[3]);
+  const id2 = match[4] === undefined ? undefined : parseInt(match[4]);
 
-  if (faceId === -1 || id1 < 0 || id1 > 15 || codeWordId === -1 || id2 < 0 || id2 > 15) return;
+  if (faceId === -1 || id1 < 0 || id1 > 15 || codeWordId === -1 || (id2 as number) < 0 || (id2 as number) > 15) return;
 
   if (faceId & 1) {
     [id1, codeWordId] = [codeWordId, id1];
   }
 
-  var cell = window.S2.S2Cell.FromFaceIJ(faceId, [id1, codeWordId], 4);
+  const cell = (window.S2 as S2Library).S2Cell.FromFaceIJ(faceId, [id1, codeWordId], 4);
   if (id2 === undefined) return cell;
 
-  var positions = cell.getFaceAndQuads()[1];
+  const positions = cell.getFaceAndQuads()[1];
   positions.push(Math.floor(id2 / 4), id2 % 4);
-  return window.S2.S2Cell.FromFacePosition(faceId, positions);
+  return (window.S2 as S2Library).S2Cell.FromFacePosition(faceId, positions);
 };
 
-window.plugin.regions.getNameFromLatLng = function (latLng) {
-  return window.plugin.regions.regionName(window.S2.S2Cell.FromLatLng(latLng, 6));
+window.plugin.regions.getNameFromLatLng = function (latLng: L.LatLngLiteral) {
+  return window.plugin.regions.regionName((window.S2 as S2Library).S2Cell.FromLatLng(latLng, 6));
 };
 
-window.plugin.regions.search = function (query) {
-  var terms = query.term.split(/[,;]/);
-  var matches = terms.map(window.plugin.regions.parseName);
+window.plugin.regions.search = function (query: SearchQuery) {
+  const terms = query.term.split(/[,;]/);
+  const matches = terms.map(window.plugin.regions.parseName);
   if (
     !matches.every(function (match) {
       return match !== null;
@@ -181,16 +236,16 @@ window.plugin.regions.search = function (query) {
     return;
 
   matches.forEach(function (match) {
-    var result = window.plugin.regions.getSearchResult(match);
+    const result = window.plugin.regions.getSearchResult(match as RegionMatch);
     if (result) query.addResult(result);
   });
 };
 
-window.plugin.regions.getSearchResult = function (match) {
-  var cell = window.plugin.regions.getCellFromMatch(match);
+window.plugin.regions.getSearchResult = function (match: RegionMatch) {
+  const cell = window.plugin.regions.getCellFromMatch(match);
   if (!cell) return;
 
-  var result = {};
+  const result = {} as SearchResult;
 
   if (match[4] === undefined) {
     result.description = 'Regional score cells (cluster of 16 cells)';
@@ -200,16 +255,16 @@ window.plugin.regions.getSearchResult = function (match) {
     result.icon = 'data:image/svg+xml;base64,' + btoa('@include_string:images/icon-cell.svg@');
   }
 
-  var corners = cell.getCornerLatLngs();
+  const corners = cell.getCornerLatLngs();
 
   result.title = window.plugin.regions.regionName(cell);
-  result.layer = L.geodesicPolygon(corners, { fill: false, color: 'red', interactive: false });
-  result.bounds = new L.LatLngBounds(corners);
+  result.layer = (L as unknown as GeodesicLeaflet).geodesicPolygon(corners, { fill: false, color: 'red', interactive: false });
+  result.bounds = new L.LatLngBounds(corners as unknown as L.LatLngBoundsLiteral);
 
   return result;
 };
 
-const getCellCorners = (cell) => {
+const getCellCorners = (cell: S2Cell) => {
   const centerLng = window.map.getCenter().lng;
   const corners = cell.getCornerLatLngs();
   corners.forEach((ll) => {
@@ -218,7 +273,7 @@ const getCellCorners = (cell) => {
   return corners;
 };
 
-const getCellCenter = (cell) => {
+const getCellCenter = (cell: S2Cell) => {
   const centerLng = window.map.getCenter().lng;
   const center = cell.getLatLng();
   center.lng += Math.round((centerLng - center.lng) / 360) * 360;
@@ -233,12 +288,12 @@ window.plugin.regions.update = function () {
 };
 
 const drawAllCells = () => {
-  var bounds = window.map.getBounds();
+  const bounds = window.map.getBounds();
 
-  var seenCells = {};
+  const seenCells: Record<string, boolean> = {};
 
-  var drawCellAndNeighbors = function (cell) {
-    var cellStr = cell.toString();
+  const drawCellAndNeighbors = function (cell: S2Cell) {
+    const cellStr = cell.toString();
 
     if (!seenCells[cellStr]) {
       // cell not visited - flag it as visited now
@@ -246,14 +301,14 @@ const drawAllCells = () => {
 
       // is it on the screen?
       const corners = getCellCorners(cell);
-      const cellBounds = new L.LatLngBounds(corners);
+      const cellBounds = new L.LatLngBounds(corners as unknown as L.LatLngBoundsLiteral);
 
       if (cellBounds.intersects(bounds)) {
         // on screen - draw it
         window.plugin.regions.drawCell(cell, corners);
 
         // and recurse to our neighbors
-        var neighbors = cell.getNeighbors();
+        const neighbors = cell.getNeighbors();
         for (let i = 0; i < neighbors.length; i++) {
           drawCellAndNeighbors(neighbors[i]);
         }
@@ -262,10 +317,10 @@ const drawAllCells = () => {
   };
 
   // centre cell
-  var zoom = window.map.getZoom();
+  const zoom = window.map.getZoom();
   if (zoom >= 5) {
-    var cellSize = zoom >= 7 ? 6 : 4;
-    var cell = window.S2.S2Cell.FromLatLng(window.map.getCenter(), cellSize);
+    const cellSize = zoom >= 7 ? 6 : 4;
+    const cell = (window.S2 as S2Library).S2Cell.FromLatLng(window.map.getCenter(), cellSize);
 
     drawCellAndNeighbors(cell);
   }
@@ -279,12 +334,12 @@ const drawAllFaces = () => {
   const globalCellOptions = { color: 'red', weight: 7, opacity: 0.5, interactive: false };
 
   const bounds = window.map.getBounds();
-  let lng_start = Math.floor((bounds.getWest() + 45) / lng_step);
-  let lng_end = Math.floor((bounds.getEast() + 45) / lng_step);
+  const lng_start = Math.floor((bounds.getWest() + 45) / lng_step);
+  const lng_end = Math.floor((bounds.getEast() + 45) / lng_step);
 
   for (let f = lng_start; f <= lng_end; f++) {
     const lng = f * lng_step - 45;
-    const poly = L.geodesicPolyline(
+    const poly = (L as unknown as GeodesicLeaflet).geodesicPolyline(
       [
         new L.LatLng(lat, lng),
         new L.LatLng(lat, lng + lng_step), // North
@@ -297,34 +352,40 @@ const drawAllFaces = () => {
   }
 };
 
-window.plugin.regions.drawCell = function (cell, corners) {
+window.plugin.regions.drawCell = function (cell: S2Cell, corners: L.LatLng[]) {
   // center point
   let center = getCellCenter(cell);
 
   // name
-  var name = window.plugin.regions.regionName(cell);
+  const name = window.plugin.regions.regionName(cell);
 
-  var color = cell.level === 6 ? 'gold' : 'orange';
+  const color = cell.level === 6 ? 'gold' : 'orange';
 
   // the level 6 cells have noticible errors with non-geodesic lines - and the larger level 4 cells are worse
   // NOTE: we only draw two of the edges. as we draw all cells on screen, the other two edges will either be drawn
   // from the other cell, or be off screen so we don't care
-  var region = L.geodesicPolyline([corners[0], corners[1], corners[2]], { fill: false, color: color, opacity: 0.5, weight: 5, interactive: false });
+  const region = (L as unknown as GeodesicLeaflet).geodesicPolyline([corners[0], corners[1], corners[2]], {
+    fill: false,
+    color: color,
+    opacity: 0.5,
+    weight: 5,
+    interactive: false,
+  });
 
   window.plugin.regions.regionLayer.addLayer(region);
 
   // move the label if we're at a high enough zoom level and it's off screen
   if (window.map.getZoom() >= 9) {
-    var namebounds = window.map.getBounds().pad(-0.1); // pad 10% inside the screen bounds
+    const namebounds = window.map.getBounds().pad(-0.1); // pad 10% inside the screen bounds
     if (!namebounds.contains(center)) {
       // name is off-screen. pull it in so it's inside the bounds
-      var newlat = Math.max(Math.min(center.lat, namebounds.getNorth()), namebounds.getSouth());
-      var newlng = Math.max(Math.min(center.lng, namebounds.getEast()), namebounds.getWest());
+      const newlat = Math.max(Math.min(center.lat, namebounds.getNorth()), namebounds.getSouth());
+      const newlng = Math.max(Math.min(center.lng, namebounds.getEast()), namebounds.getWest());
 
-      var newpos = new L.LatLng(newlat, newlng);
+      const newpos = new L.LatLng(newlat, newlng);
 
       // ensure the new position is still within the same cell
-      var newposcell = window.S2.S2Cell.FromLatLng(newpos, 6);
+      const newposcell = (window.S2 as S2Library).S2Cell.FromLatLng(newpos, 6);
       if (newposcell.toString() === cell.toString()) {
         center = newpos;
       }
@@ -332,7 +393,7 @@ window.plugin.regions.drawCell = function (cell, corners) {
     }
   }
 
-  var marker = new L.Marker(center, {
+  const marker = new L.Marker(center, {
     icon: new L.DivIcon({
       className: 'plugin-regions-name',
       iconAnchor: [100, 5],
@@ -343,4 +404,4 @@ window.plugin.regions.drawCell = function (cell, corners) {
   window.plugin.regions.regionLayer.addLayer(marker);
 };
 
-var setup = window.plugin.regions.setup;
+const setup = window.plugin.regions.setup;
