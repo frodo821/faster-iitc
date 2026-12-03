@@ -4,8 +4,57 @@
 // @version        1.0.0
 // @description    Enable double-tap-and-drag gesture to zoom the map on touch devices
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+/** The parts of the Leaflet map, its dragging and its view changes, that @types/leaflet leaves out. */
+interface MapInternals extends L.Map {
+  _container: HTMLElement;
+  _animatingZoom?: boolean;
+  dragging: L.Handler & { _draggable?: { finishDrag(noInertia?: boolean): void } };
+  _stop(): this;
+  _moveStart(zoomChanged: boolean, noMoveStart: boolean): this;
+  _move(center: L.LatLng, zoom: number, data?: { pinch?: boolean; round?: boolean }): this;
+  _animateZoom(center: L.LatLng, zoom: number, startAnim?: boolean, noUpdate?: boolean | number): void;
+  _resetView(center: L.LatLng, zoom: number): void;
+  _limitZoom(zoom: number): number;
+}
+
+/** A drag-zoom gesture in progress. */
+interface Gesture {
+  tapPoint: L.Point;
+  startY: number | null;
+  startLatLng: L.LatLng;
+  startZoom: number;
+  centerPoint: L.Point;
+  center: L.LatLng | null;
+  zoom: number | null;
+  animRequest: number | null;
+}
+
+interface DoubleTapDragZoom {
+  DOUBLE_TAP_TIMEOUT: number;
+  DRAG_START_DELAY: number;
+  MAX_TAP_DISTANCE: number;
+  PIXELS_PER_ZOOM: number;
+  _firstTapPoint: L.Point | null;
+  _lastTapTime: number | null;
+  _dragTimer: ReturnType<typeof setTimeout> | null;
+  _suppressDblClick: boolean;
+  _gesture: Gesture | null;
+  _onTouchStart: (e: TouchEvent) => void;
+  _registerFirstTap: (point: L.Point, now: number) => void;
+  _dragStart: (tapPoint: L.Point) => void;
+  _onTouchMove: (e: TouchEvent) => void;
+  _dragMove: (currentY: number) => void;
+  _onTouchEnd: () => void;
+  _dragEnd: () => void;
+  _onDblClick: (e: MouseEvent) => void;
+  setup: () => void;
+}
+
+declare global {
+  interface IITCPlugins {
+    doubleTapDragZoom: DoubleTapDragZoom;
+  }
+}
 
 const changelog = [
   {
@@ -14,7 +63,7 @@ const changelog = [
   },
 ];
 
-const doubleTapDragZoom = {};
+const doubleTapDragZoom = {} as DoubleTapDragZoom;
 window.plugin.doubleTapDragZoom = doubleTapDragZoom;
 
 doubleTapDragZoom.DOUBLE_TAP_TIMEOUT = 300; // ms between taps to count as double-tap
@@ -31,11 +80,12 @@ doubleTapDragZoom._gesture = null; // non-null while drag-zoom gesture is in pro
 doubleTapDragZoom._onTouchStart = (e) => {
   if (e.touches.length !== 1) return;
   const { DOUBLE_TAP_TIMEOUT, DRAG_START_DELAY, MAX_TAP_DISTANCE } = doubleTapDragZoom;
-  const map = window.map;
+  const map = window.map as MapInternals;
   const now = Date.now();
-  const point = map.mouseEventToContainerPoint(e.touches[0]);
+  // a Touch has the clientX and clientY Leaflet reads
+  const point = map.mouseEventToContainerPoint(e.touches[0] as unknown as MouseEvent);
   if (doubleTapDragZoom._lastTapTime !== null && now - doubleTapDragZoom._lastTapTime < DOUBLE_TAP_TIMEOUT) {
-    if (doubleTapDragZoom._firstTapPoint.distanceTo(point) > MAX_TAP_DISTANCE) {
+    if (doubleTapDragZoom._firstTapPoint!.distanceTo(point) > MAX_TAP_DISTANCE) {
       // second tap too far - treat as a new first tap
       doubleTapDragZoom._registerFirstTap(point, now);
       return;
@@ -64,14 +114,14 @@ doubleTapDragZoom._registerFirstTap = (point, now) => {
 };
 
 doubleTapDragZoom._dragStart = (tapPoint) => {
-  const map = window.map;
+  const map = window.map as MapInternals;
   if (map._animatingZoom) return;
   doubleTapDragZoom._gesture = {
     tapPoint,
     startY: null, // set on first _dragMove to exclude movement during DRAG_START_DELAY
     startLatLng: map.containerPointToLatLng(tapPoint),
     startZoom: map.getZoom(),
-    centerPoint: map.getSize()._divideBy(2),
+    centerPoint: (map.getSize() as L.Point & { _divideBy(num: number): L.Point })._divideBy(2),
     center: null,
     zoom: null,
     animRequest: null,
@@ -83,12 +133,12 @@ doubleTapDragZoom._dragStart = (tapPoint) => {
 doubleTapDragZoom._onTouchMove = (e) => {
   if (!doubleTapDragZoom._gesture) return;
   L.DomEvent.preventDefault(e);
-  doubleTapDragZoom._dragMove(window.map.mouseEventToContainerPoint(e.touches[0]).y);
+  doubleTapDragZoom._dragMove(window.map.mouseEventToContainerPoint(e.touches[0] as unknown as MouseEvent).y);
 };
 
 doubleTapDragZoom._dragMove = (currentY) => {
-  const g = doubleTapDragZoom._gesture;
-  const map = window.map;
+  const g = doubleTapDragZoom._gesture!;
+  const map = window.map as MapInternals;
   if (g.startY === null) {
     g.startY = currentY;
     return;
@@ -100,8 +150,8 @@ doubleTapDragZoom._dragMove = (currentY) => {
   // keep second-tap point fixed on screen as zoom changes
   const delta = g.tapPoint.subtract(g.centerPoint);
   g.center = map.unproject(map.project(g.startLatLng, g.zoom).subtract(delta), g.zoom);
-  L.Util.cancelAnimFrame(g.animRequest);
-  g.animRequest = L.Util.requestAnimFrame(() => map._move(g.center, g.zoom, { pinch: true, round: false }), null, true);
+  L.Util.cancelAnimFrame(g.animRequest!);
+  g.animRequest = L.Util.requestAnimFrame(() => map._move(g.center!, g.zoom!, { pinch: true, round: false }), null, true);
 };
 
 doubleTapDragZoom._onTouchEnd = () => {
@@ -114,16 +164,16 @@ doubleTapDragZoom._onTouchEnd = () => {
 };
 
 doubleTapDragZoom._dragEnd = () => {
-  const g = doubleTapDragZoom._gesture;
-  const map = window.map;
+  const g = doubleTapDragZoom._gesture!;
+  const map = window.map as MapInternals;
   doubleTapDragZoom._gesture = null;
   map.dragging.enable();
   if (!g.center) return;
-  L.Util.cancelAnimFrame(g.animRequest);
+  L.Util.cancelAnimFrame(g.animRequest!);
   if (map.options.zoomAnimation) {
-    map._animateZoom(g.center, map._limitZoom(g.zoom), true, map.options.zoomSnap);
+    map._animateZoom(g.center, map._limitZoom(g.zoom!), true, map.options.zoomSnap);
   } else {
-    map._resetView(g.center, map._limitZoom(g.zoom));
+    map._resetView(g.center, map._limitZoom(g.zoom!));
   }
 };
 
@@ -136,7 +186,7 @@ doubleTapDragZoom._onDblClick = (e) => {
 
 doubleTapDragZoom.setup = () => {
   if (!L.Browser.touch) return;
-  const container = window.map._container;
+  const container = (window.map as MapInternals)._container;
   container.addEventListener('touchstart', doubleTapDragZoom._onTouchStart);
   container.addEventListener('touchmove', doubleTapDragZoom._onTouchMove, { passive: false });
   container.addEventListener('touchend', doubleTapDragZoom._onTouchEnd);

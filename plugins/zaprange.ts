@@ -4,10 +4,30 @@
 // @version        0.1.9
 // @description    Shows the maximum range of attack by the portals.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+interface Zaprange {
+  (): void;
+  zapLayers: Record<string, L.Circle>;
+  MIN_MAP_ZOOM: number;
+  zapLayerEnlHolderGroup: L.LayerGroup;
+  zapLayerResHolderGroup: L.LayerGroup;
+  zapCircleEnlHolderGroup: L.LayerGroup;
+  zapCircleResHolderGroup: L.LayerGroup;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the data of the portal before the update
+  portalAdded(data: { portal: PortalMarker; previousData?: any }): void;
+  remove(guid: string, faction: number): void;
+  draw(guid: string, faction: number): void;
+  showOrHide(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    zaprange: Zaprange;
+  }
+}
+
+const changelog = [
   { version: '0.1.9', changes: ['Fix range circle not updating when portals change'] },
   {
     version: '0.1.8',
@@ -24,7 +44,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.zaprange = function () {};
+window.plugin.zaprange = function () {} as Zaprange;
 window.plugin.zaprange.zapLayers = {};
 window.plugin.zaprange.MIN_MAP_ZOOM = 16;
 
@@ -39,17 +59,17 @@ window.plugin.zaprange.portalAdded = function (data) {
     return;
   }
 
-  data.portal.on('add', function () {
+  data.portal.on('add', function (this: PortalMarker) {
     window.plugin.zaprange.draw(this.options.guid, this.options.team);
   });
 
-  data.portal.on('remove', function () {
+  data.portal.on('remove', function (this: PortalMarker) {
     window.plugin.zaprange.remove(this.options.guid, this.options.team);
   });
 };
 
 window.plugin.zaprange.remove = function (guid, faction) {
-  var previousLayer = window.plugin.zaprange.zapLayers[guid];
+  const previousLayer = window.plugin.zaprange.zapLayers[guid];
   if (previousLayer) {
     if (faction === window.TEAM_ENL) {
       window.plugin.zaprange.zapCircleEnlHolderGroup.removeLayer(previousLayer);
@@ -61,16 +81,16 @@ window.plugin.zaprange.remove = function (guid, faction) {
 };
 
 window.plugin.zaprange.draw = function (guid, faction) {
-  var d = window.portals[guid];
+  const d: PortalMarker = window.portals[guid];
 
   if (faction !== window.TEAM_NONE) {
-    var coo = d._latlng;
-    var latlng = new L.LatLng(coo.lat, coo.lng);
-    var portalLevel = d.options.level;
-    var optCircle = { color: 'red', opacity: 0.7, fillColor: 'red', fillOpacity: 0.1, weight: 1, interactive: false, dashArray: [10, 6] };
-    var range = 5 * portalLevel + 35;
+    const coo = d.getLatLng();
+    const latlng = new L.LatLng(coo.lat, coo.lng);
+    const portalLevel = d.options.level;
+    const optCircle = { color: 'red', opacity: 0.7, fillColor: 'red', fillOpacity: 0.1, weight: 1, interactive: false, dashArray: [10, 6] } as L.CircleOptions; // the radius is given apart
+    const range = 5 * portalLevel + 35;
 
-    var circle = new L.Circle(latlng, range, optCircle);
+    const circle = new L.Circle(latlng, range, optCircle);
 
     if (faction === window.TEAM_ENL) {
       circle.addTo(window.plugin.zaprange.zapCircleEnlHolderGroup);
@@ -82,36 +102,52 @@ window.plugin.zaprange.draw = function (guid, faction) {
 };
 
 window.plugin.zaprange.showOrHide = function () {
+  // the labels of the layer chooser naming the layer, as jQuery's 'span:contains("…")' and .parent('label') found them
+  const labels = function (name: string) {
+    const found = new Set<HTMLLabelElement>();
+    for (const span of document.querySelectorAll('.leaflet-control-layers-list span')) {
+      const label = span.parentElement;
+      if (span.textContent!.includes(name) && label instanceof HTMLLabelElement) found.add(label);
+    }
+    return found;
+  };
+  const enable = function (name: string) {
+    for (const label of labels(name)) {
+      label.classList.remove('disabled');
+      label.removeAttribute('data-popover');
+    }
+  };
+  const disable = function (name: string) {
+    for (const label of labels(name)) {
+      label.classList.add('disabled');
+      label.setAttribute('data-popover', 'Zoom in to show those.');
+    }
+  };
+
   if (window.map.getZoom() >= window.plugin.zaprange.MIN_MAP_ZOOM) {
     // show the layer
     if (!window.plugin.zaprange.zapLayerEnlHolderGroup.hasLayer(window.plugin.zaprange.zapCircleEnlHolderGroup)) {
       window.plugin.zaprange.zapLayerEnlHolderGroup.addLayer(window.plugin.zaprange.zapCircleEnlHolderGroup);
-      $('.leaflet-control-layers-list span:contains("Zaprange Enlightened")').parent('label').removeClass('disabled').removeAttr('data-popover');
+      enable('Zaprange Enlightened');
     }
     if (!window.plugin.zaprange.zapLayerResHolderGroup.hasLayer(window.plugin.zaprange.zapCircleResHolderGroup)) {
       window.plugin.zaprange.zapLayerResHolderGroup.addLayer(window.plugin.zaprange.zapCircleResHolderGroup);
-      $('.leaflet-control-layers-list span:contains("Zaprange Resistance")').parent('label').removeClass('disabled').removeAttr('data-popover');
+      enable('Zaprange Resistance');
     }
   } else {
     // hide the layer
     if (window.plugin.zaprange.zapLayerEnlHolderGroup.hasLayer(window.plugin.zaprange.zapCircleEnlHolderGroup)) {
       window.plugin.zaprange.zapLayerEnlHolderGroup.removeLayer(window.plugin.zaprange.zapCircleEnlHolderGroup);
-      $('.leaflet-control-layers-list span:contains("Zaprange Enlightened")')
-        .parent('label')
-        .addClass('disabled')
-        .attr('data-popover', 'Zoom in to show those.');
+      disable('Zaprange Enlightened');
     }
     if (window.plugin.zaprange.zapLayerResHolderGroup.hasLayer(window.plugin.zaprange.zapCircleResHolderGroup)) {
       window.plugin.zaprange.zapLayerResHolderGroup.removeLayer(window.plugin.zaprange.zapCircleResHolderGroup);
-      $('.leaflet-control-layers-list span:contains("Zaprange Resistance")')
-        .parent('label')
-        .addClass('disabled')
-        .attr('data-popover', 'Zoom in to show those.');
+      disable('Zaprange Resistance');
     }
   }
 };
 
-var setup = function () {
+const setup = function () {
   // this layer is added to the layer chooser, to be toggled on/off
   window.plugin.zaprange.zapLayerEnlHolderGroup = new L.LayerGroup();
   window.plugin.zaprange.zapLayerResHolderGroup = new L.LayerGroup();

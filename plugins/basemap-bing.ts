@@ -4,8 +4,34 @@
 // @version        0.4.0
 // @description    Add the bing.com map layers.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+interface BingSet {
+  imageUrl: string;
+  maxTileZoom: number;
+  isDark: boolean;
+}
+
+interface BingLayerOptions extends L.TileLayerOptions {
+  imageUrl: string;
+  maxTileZoom: number;
+  isDark: boolean;
+  retinaDpi?: string;
+}
+
+/** The tile layer of plugins/external/Bing.js, with the members this plugin reads and sets. */
+interface BingLayer extends L.TileLayer {
+  options: BingLayerOptions;
+  metaRequested?: boolean;
+  _providers: unknown[];
+  _attributions: unknown[];
+  _url: string;
+  _update(center?: L.LatLng): void;
+}
+
+declare module 'leaflet' {
+  // eslint-disable-next-line no-var -- added to Leaflet by plugins/external/Bing.js
+  var BingLayer: (new (options: BingLayerOptions) => BingLayer) & typeof L.Class;
+  function bingLayer(options: BingLayerOptions): BingLayer;
+}
 
 const changelog = [
   {
@@ -33,7 +59,12 @@ const changelog = [
 ];
 
 // use own namespace for plugin
-const mapBing = {};
+const mapBing = {} as {
+  tileServer: string;
+  darkStyle: string;
+  sets: Record<string, BingSet>;
+  options: { subdomains: string[]; detectRetina: boolean };
+};
 
 mapBing.tileServer = 'https://{subdomain}.ssl.ak.dynamic.tiles.virtualearth.net/comp/ch/{quadkey}';
 
@@ -110,7 +141,7 @@ function setupBingLeaflet() {
 // and Bing rejects the free ones, so the templates are kept in `mapBing.sets` instead
 function useStaticTileUrls() {
   L.BingLayer.include({
-    loadMetadata: function () {
+    loadMetadata: function (this: BingLayer) {
       if (this.metaRequested) {
         return;
       }
@@ -131,10 +162,10 @@ function useStaticTileUrls() {
 // the map zoom; on retina displays `detectRetina` requests one level deeper and lowers
 // `maxZoom` by the same offset, so both limits are restated once the offset is known
 function applyTileZoomLimits() {
-  L.BingLayer.addInitHook(function () {
+  L.BingLayer.addInitHook(function (this: BingLayer) {
     const { options } = this;
     const zoomOffset = options.zoomOffset || 0;
-    options.maxZoom += zoomOffset;
+    options.maxZoom! += zoomOffset;
     options.maxNativeZoom = options.maxTileZoom - zoomOffset;
   });
 }
