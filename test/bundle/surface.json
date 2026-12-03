@@ -969,5 +969,42 @@
   "portalDetailLoaded": 2,
   "portalSelected": 1
  },
+ "highlighters": [],
+ "layerChooser": [
+  "baseLayers:CartoDB Dark Matter",
+  "baseLayers:CartoDB Positron",
+  "baseLayers:Google Default Ingress Map",
+  "baseLayers:Google Hybrid",
+  "baseLayers:Google Roads",
+  "baseLayers:Google Roads + Traffic",
+  "baseLayers:Google Roads + Transit",
+  "baseLayers:Google Satellite",
+  "baseLayers:Google Terrain",
+  "overlayLayers:Artifacts",
+  "overlayLayers:DEBUG Data Tiles",
+  "overlayLayers:Enlightened",
+  "overlayLayers:Excluded ornaments",
+  "overlayLayers:Fields",
+  "overlayLayers:Level 1 Portals",
+  "overlayLayers:Level 2 Portals",
+  "overlayLayers:Level 3 Portals",
+  "overlayLayers:Level 4 Portals",
+  "overlayLayers:Level 5 Portals",
+  "overlayLayers:Level 6 Portals",
+  "overlayLayers:Level 7 Portals",
+  "overlayLayers:Level 8 Portals",
+  "overlayLayers:Links",
+  "overlayLayers:Ornaments",
+  "overlayLayers:Resistance",
+  "overlayLayers:Unclaimed/Placeholder Portals",
+  "overlayLayers:__MACHINA__"
+ ],
+ "toolbox": [
+  "About IITC",
+  "Artifacts",
+  "Ornaments Opt",
+  "Permalink",
+  "Region scores"
+ ],
  "plugin": []
 }

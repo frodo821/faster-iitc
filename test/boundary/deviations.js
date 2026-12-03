@@ -3,8 +3,8 @@
  * fork changes that behaviour on purpose, the expectation is listed here with both values and the reason,
  * so the boundary specs state each deviation instead of silently following the fork.
  *
- * Run the boundary specs against an upstream checkout with IITC_BOUNDARY_BASELINE=upstream to check that
- * they still describe upstream: `IITC_BOUNDARY_BASELINE=upstream npx mocha -r test/_mocks.js "test/boundary/*.spec.js"`
+ * `npm run test:upstream` runs the boundary specs on upstream's code, at the upstream commit last merged, with
+ * IITC_BOUNDARY_BASELINE=upstream, to check that they still describe upstream (see test/boundary/README.md).
  */
 
 /* global process */

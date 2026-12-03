@@ -33,6 +33,29 @@ jobs:
       - name: Build, and boot it against the recorded surface
         run: npm run test:bundle
 
+  upstream:
+    name: Compatibility with upstream
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the merge base with upstream
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch upstream
+        run: git fetch --no-tags https://github.com/IITC-CE/ingress-intel-total-conversion.git master:refs/remotes/upstream/master
+      - name: Install dependencies
+        run: npm install
+      - name: Boundary specs on upstream, and upstream's plugins on this build
+        run: npm run test:upstream -- --upstream upstream/master
+      - name: Community plugins on upstream's build and on this one
+        run: npm run test:community -- --upstream upstream/master
+
   app:
     name: Mobile app
     runs-on: ubuntu-latest
