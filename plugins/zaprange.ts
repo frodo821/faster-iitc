@@ -104,10 +104,10 @@ window.plugin.zaprange.draw = function (guid, faction) {
 window.plugin.zaprange.showOrHide = function () {
   // the labels of the layer chooser naming the layer, as jQuery's 'span:contains("…")' and .parent('label') found them
   const labels = function (name: string) {
-    const found = new Set<HTMLLabelElement>();
+    const found = new Set<Element>();
     for (const span of document.querySelectorAll('.leaflet-control-layers-list span')) {
       const label = span.parentElement;
-      if (span.textContent!.includes(name) && label instanceof HTMLLabelElement) found.add(label);
+      if (span.textContent!.includes(name) && label?.matches('label')) found.add(label);
     }
     return found;
   };
