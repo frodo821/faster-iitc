@@ -4,10 +4,27 @@
 // @version        0.2.5
 // @description    Show a panning control on the map.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+interface PanControl {
+  /** the options of L.Control.Pan */
+  options: L.ControlOptions & { panOffset?: number };
+  /** the control, once on the map */
+  control?: L.Control;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    panControl: PanControl;
+  }
+}
+
+declare module 'leaflet' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- the factory the included Leaflet.Pancontrol adds
+  namespace control {
+    function pan(options?: PanControl['options']): L.Control;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.5',
     changes: ['Refactoring: fix eslint'],
@@ -23,7 +40,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var panControl = {};
+const panControl = {} as PanControl;
 window.plugin.panControl = panControl;
 
 panControl.options = {
@@ -34,13 +51,15 @@ panControl.options = {
 function setup() {
   loadLeafletPancontrol();
 
-  var map = window.map;
+  const map = window.map;
   panControl.control = L.control.pan(panControl.options).addTo(map);
 
   if (!panControl.options.position) {
     // default: 'topleft'
     // to be above all controls
-    $('.leaflet-top.leaflet-left').first().append(panControl.control.getContainer());
+    const corner = document.querySelector('.leaflet-top.leaflet-left');
+    const container = panControl.control.getContainer();
+    if (corner && container) corner.append(container);
   }
 }
 setup.priority = 'low';
@@ -50,8 +69,12 @@ function loadLeafletPancontrol() {
     // https://github.com/kartena/Leaflet.Pancontrol
     // eslint-disable-next-line
     '@include_raw:external/L.Control.Pan.js@';
-    $('<style>').html('@include_css:external/L.Control.Pan.css@').appendTo('head');
-    $('<style>').html('@include_css:pan-control.css@').appendTo('head');
+    const panStyle = document.createElement('style');
+    panStyle.textContent = '@include_css:external/L.Control.Pan.css@';
+    document.head.append(panStyle);
+    const style = document.createElement('style');
+    style.textContent = '@include_css:pan-control.css@';
+    document.head.append(style);
   } catch (e) {
     console.error('L.Control.Pan.js loading failed');
     throw e;

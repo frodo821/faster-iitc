@@ -4,10 +4,27 @@
 // @version        0.2.4
 // @description    Show a zoom slider on the map instead of the zoom buttons.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+interface ZoomSlider {
+  /** the options of L.Control.Zoomslider */
+  options: L.ControlOptions & { stepHeight?: number; knobHeight?: number; styleNS?: string };
+  /** the control, once on the map */
+  control?: L.Control;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    zoomSlider: ZoomSlider;
+  }
+}
+
+declare module 'leaflet' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- the factory the included Leaflet.zoomslider adds
+  namespace control {
+    function zoomslider(options?: ZoomSlider['options']): L.Control;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Refactoring: fix eslint'],
@@ -23,7 +40,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var zoomSlider = {};
+const zoomSlider = {} as ZoomSlider;
 window.plugin.zoomSlider = zoomSlider;
 
 zoomSlider.options = {
@@ -37,8 +54,8 @@ zoomSlider.options = {
 function setup() {
   loadLeafletZoomslider();
 
-  var map = window.map;
-  if (map.zoomControl && map.zoomControl._map) {
+  const map = window.map;
+  if (map.zoomControl && (map.zoomControl as L.Control.Zoom & { _map?: L.Map })._map) {
     map.zoomControl.remove();
   }
   zoomSlider.control = L.control.zoomslider(zoomSlider.options).addTo(map);
@@ -49,8 +66,12 @@ function loadLeafletZoomslider() {
     // https://github.com/kartena/Leaflet.zoomslider
     // eslint-disable-next-line
     '@include_raw:external/L.Control.Zoomslider.js@';
-    $('<style>').html('@include_string:external/L.Control.Zoomslider.css@').appendTo('head');
-    $('<style>').html('@include_string:zoom-slider.css@').appendTo('head');
+    const sliderStyle = document.createElement('style');
+    sliderStyle.textContent = '@include_string:external/L.Control.Zoomslider.css@';
+    document.head.append(sliderStyle);
+    const style = document.createElement('style');
+    style.textContent = '@include_string:zoom-slider.css@';
+    document.head.append(style);
   } catch (e) {
     console.error('L.Control.Zoomslider.js loading failed');
     throw e;

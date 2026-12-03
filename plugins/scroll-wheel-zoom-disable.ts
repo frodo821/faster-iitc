@@ -4,9 +4,18 @@
 // @version        0.1.3
 // @description    Disable the use of mouse wheel to zoom. The map zoom controls or keyboard are still available.
 
-/* exported setup, changelog --eslint */
+interface ScrollWheelZoomDisable {
+  (): void;
+  setup(): void;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    scrollWheelZoomDisable: ScrollWheelZoomDisable;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.3',
     changes: ['Refactoring: fix eslint'],
@@ -22,10 +31,10 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.scrollWheelZoomDisable = function () {};
+window.plugin.scrollWheelZoomDisable = function () {} as ScrollWheelZoomDisable;
 
 window.plugin.scrollWheelZoomDisable.setup = function () {
   window.map.scrollWheelZoom.disable();
 };
 
-var setup = window.plugin.scrollWheelZoomDisable.setup;
+const setup = window.plugin.scrollWheelZoomDisable.setup;

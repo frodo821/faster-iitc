@@ -4,10 +4,20 @@
 // @version        0.1.5
 // @description    Show scale bar on the map.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+interface ScaleBar {
+  /** the options of the scale control, over a maxWidth that suits the screen */
+  options: L.Control.ScaleOptions;
+  /** the control, once on the map */
+  control?: L.Control.Scale;
+}
 
-var changelog = [
+declare global {
+  interface IITCPlugins {
+    scaleBar: ScaleBar;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.5',
     changes: ['Refactoring: use IITC.utils API instead of legacy globals'],
@@ -27,7 +37,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var scaleBar = {};
+const scaleBar = {} as ScaleBar;
 window.plugin.scaleBar = scaleBar;
 
 // Before you ask: yes, I explicitely turned off imperial units. Imperial units
@@ -39,7 +49,7 @@ scaleBar.options = {
 };
 
 function setup() {
-  var options = L.extend(
+  const options = L.extend(
     {},
     {
       maxWidth: IITC.utils.isSmartphone() ? 100 : 200,

@@ -4,10 +4,21 @@
 // @version        0.2.5
 // @description    Allow users to count nested fields
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { FieldLayer } from '../core/code/map_renderer';
 
-var changelog = [
+// what the count reads of a field, or of a polygon of draw tools: its rings in layer points once drawn
+type Rings = { _rings?: L.Point[][]; _latlngs: L.LatLng[] };
+
+// the polygons of draw tools, by the Leaflet.Geodesic of core
+type GeodesicLeaflet = { GeodesicPolygon: new (...args: never[]) => L.Polygon };
+
+declare global {
+  interface IITCPlugins {
+    layerCount: Record<string, never>;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.5',
     changes: ['Refactoring: fix eslint'],
@@ -23,25 +34,25 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-var layerCount = {};
+const layerCount = {};
 window.plugin.layerCount = layerCount;
 
-var tooltip;
-function calculate(ev) {
-  var point = ev.layerPoint;
-  var fields = window.fields;
-  var layersRes = 0,
+let tooltip: HTMLElement;
+function calculate(ev: L.LeafletMouseEvent) {
+  const point = ev.layerPoint;
+  const fields: Record<string, FieldLayer> = window.fields;
+  let layersRes = 0,
     layersEnl = 0,
     layersDrawn = 0;
 
-  for (var guid in fields) {
-    var field = fields[guid];
+  for (const guid in fields) {
+    const field = fields[guid] as FieldLayer & Rings;
 
     // we don't need to check the field's bounds first. pnpoly is pretty simple math.
     // Checking the bounds is about 50 times slower than just using pnpoly
-    var rings = field._rings ? field._rings[0] : [];
+    const rings = field._rings ? field._rings[0] : [];
     if (!rings.length) {
-      for (var i = 0, len = field._latlngs.length; i < len; i++) {
+      for (let i = 0, len = field._latlngs.length; i < len; i++) {
         rings.push(window.map.latLngToLayerPoint(field._latlngs[i]));
       }
     }
@@ -55,14 +66,14 @@ function calculate(ev) {
   }
 
   if (window.plugin.drawTools) {
-    window.plugin.drawTools.drawnItems.eachLayer(function (layer) {
-      if (layer instanceof L.GeodesicPolygon && layer._rings && window.pnpoly(layer._rings[0], point)) {
+    window.plugin.drawTools.drawnItems.eachLayer(function (layer: L.Layer & Rings) {
+      if (layer instanceof (L as unknown as GeodesicLeaflet).GeodesicPolygon && layer._rings && window.pnpoly(layer._rings[0], point)) {
         layersDrawn++;
       }
     });
   }
 
-  var content;
+  let content;
   if (layersRes !== 0 && layersEnl !== 0) {
     content = 'Res: ' + layersRes + ' + Enl: ' + layersEnl + ' = ' + (layersRes + layersEnl) + ' fields';
   } else if (layersRes !== 0) {
@@ -79,20 +90,23 @@ function calculate(ev) {
 }
 
 function setup() {
-  $('<style>').prop('type', 'text/css').html('@include_string:layer-count.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:layer-count.css@';
+  document.head.append(style);
 
-  var LayerCount = L.Control.extend({
+  const LayerCount = L.Control.extend({
     options: {
       position: 'topleft',
     },
 
-    onAdd: function (map) {
-      var button = document.createElement('a');
+    onAdd: function (map: L.Map) {
+      const button = document.createElement('a');
       button.className = 'leaflet-bar-part';
       button.addEventListener(
         'click',
-        function toggle() {
-          var btn = this;
+        function toggle(this: HTMLAnchorElement) {
+          const btn = this; // eslint-disable-line @typescript-eslint/no-this-alias -- the name patches may look for
           if (btn.classList.contains('active')) {
             map.off('click', calculate);
             btn.classList.remove('active');
@@ -113,16 +127,16 @@ function setup() {
       tooltip.className = 'leaflet-control-layer-count-tooltip';
       button.appendChild(tooltip);
 
-      var container = document.createElement('div');
+      const container = document.createElement('div');
       container.className = 'leaflet-control-layer-count leaflet-bar';
       container.appendChild(button);
       return container;
     },
 
-    onRemove: function (map) {
+    onRemove: function (map: L.Map) {
       map.off('click', calculate);
     },
   });
-  var ctrl = new LayerCount();
+  const ctrl = new LayerCount();
   ctrl.addTo(window.map);
 }
