@@ -145,7 +145,7 @@ const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
 const problems = [];
 // a build template left as written: esbuild may have joined it into a longer string, where the build no longer
 // finds it ('...Built: ' + '@build_date@' becoming one string, say)
-const leftover = [...new Set(scripts.join('\n').match(/@(?:include_\w+:[\w./-]+|build_\w+|plugin_id)@/g) || [])];
+const leftover = [...new Set(scripts.join('\n').match(/@(?:include_\w+:[\w./-]+|[a-z]+_[a-z_]+)@/g) || [])];
 for (const template of leftover) problems.push(`build template not filled in: ${template}`);
 if (!surface.booted) problems.push('did not boot (window.iitcLoaded is not set)');
 // errors the snapshot also had are known: plugins that cannot run in jsdom

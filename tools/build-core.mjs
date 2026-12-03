@@ -14,7 +14,7 @@
  *
  * Usage: node tools/build-core.mjs <core dir>  (writes the script to stdout)
  */
-import { transform } from 'esbuild';
+import { compileTs } from './ts-transform.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 
@@ -33,17 +33,8 @@ const compile = async (file) => {
   const ext = extname(file);
   const source = readFileSync(join(codeDir, file), 'utf8');
   if (ext === '.js') return source;
-  let { code, warnings } = await transform(source, {
-    loader: 'ts',
-    sourcefile: `core/code/${file}`,
-    target: 'es2022',
-    charset: 'utf8',
-    legalComments: 'inline',
-    tsconfigRaw: { compilerOptions: { useDefineForClassFields: true, verbatimModuleSyntax: false } },
-  });
-  for (const warning of warnings) process.stderr.write(`core/code/${file}: ${warning.text}\n`);
-  // build_plugin.py fills in its templates ('@include_string:...@' and the like) only in single quotes
-  code = code.replace(/"(@\w+(?::[\w./-]+)?@)"/g, "'$1'");
+  const { code, warnings } = await compileTs(source, `core/code/${file}`);
+  for (const warning of warnings) process.stderr.write(`core/code/${file}: ${warning}\n`);
   const statement = code.match(/^\s*(import|export)\b.*$/m);
   if (statement) throw new Error(`core/code/${file}: modules share only globals, and import only types; found: ${statement[0].trim()}`);
   return code;
