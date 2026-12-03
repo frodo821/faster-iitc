@@ -4,10 +4,43 @@
 // @version        1.3.4
 // @description    Checks for existing links that cross planned links. Requires draw-tools plugin.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { LinkLayer } from '../core/code/map_renderer';
 
-var changelog = [
+/** The geodesic classes of core/external/L.Geodesic.js, which @types/leaflet does not know. */
+type GeodesicLeaflet = typeof L & {
+  GeodesicPolyline: typeof L.Polyline;
+  GeodesicPolygon: typeof L.Polyline;
+  geodesicPolyline(latlngs: L.LatLngExpression[], options?: L.PolylineOptions & { guid?: string }): L.Polyline;
+};
+
+type CrossLink = L.Polyline & { options: L.PolylineOptions & { guid: string } };
+
+type Vector = [number, number, number];
+
+interface CrossLinks {
+  (): void;
+  disabled?: boolean;
+  linkLayer: L.FeatureGroup;
+  linkLayerGuids: Record<string, CrossLink>;
+  greatCircleArcIntersect(a0: L.LatLng, a1: L.LatLng, b0: L.LatLng, b1: L.LatLng): boolean;
+  testPolyLine(polyline: L.Polyline, link: LinkLayer, closed?: boolean): boolean;
+  onLinkAdded(data: { link: LinkLayer }): void;
+  checkAllLinks(): void;
+  testLink(link: LinkLayer): void;
+  showLink(link: LinkLayer): void;
+  onMapDataRefreshEnd(): void;
+  testAllLinksAgainstLayer(layer: L.Layer): void;
+  testForDeletedLinks(): void;
+  createLayer(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    crossLinks: CrossLinks;
+  }
+}
+
+const changelog = [
   {
     version: '1.3.4',
     changes: ['Refactoring: fix eslint'],
@@ -22,7 +55,7 @@ var changelog = [
   },
 ];
 
-window.plugin.crossLinks = function () {};
+window.plugin.crossLinks = function () {} as CrossLinks;
 
 /**
  * greatCircleArcIntersect
@@ -42,49 +75,49 @@ window.plugin.crossLinks.greatCircleArcIntersect = function (a0, a1, b0, b1) {
   if (Math.max(a0.lng, a1.lng) < Math.min(b0.lng, b1.lng)) return false;
 
   // a) convert into 3D coordinates on a unit sphere
-  var ca0 = toCartesian(a0.lat, a0.lng);
-  var ca1 = toCartesian(a1.lat, a1.lng);
-  var cb0 = toCartesian(b0.lat, b0.lng);
-  var cb1 = toCartesian(b1.lat, b1.lng);
+  const ca0 = toCartesian(a0.lat, a0.lng);
+  const ca1 = toCartesian(a1.lat, a1.lng);
+  const cb0 = toCartesian(b0.lat, b0.lng);
+  const cb1 = toCartesian(b1.lat, b1.lng);
 
   // b) two planes: ca0,ca1,0/0/0 and cb0,cb1,0/0/0
   // find the intersetion line
 
   // b1) build plane normals for
-  var da = cross(ca0, ca1);
-  var db = cross(cb0, cb1);
+  const da = cross(ca0, ca1);
+  const db = cross(cb0, cb1);
 
   // prepare for d) build 90° rotated vectors
-  var da0 = cross(da, ca0);
-  var da1 = cross(da, ca1);
-  var db0 = cross(db, cb0);
-  var db1 = cross(db, cb1);
+  const da0 = cross(da, ca0);
+  const da1 = cross(da, ca1);
+  const db0 = cross(db, cb0);
+  const db1 = cross(db, cb1);
 
   // b2) intersetion line
-  var p = cross(da, db);
+  const p = cross(da, db);
 
   // c) special case when both planes are equal
   // = both lines are on the same greatarc. test if they overlap
-  var len2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+  const len2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
   if (len2 < 1e-30) {
     // === 0
     // b0 inside a0-a1 ?
-    var s1 = dot(cb0, da0);
-    var d1 = dot(cb0, da1);
+    const s1 = dot(cb0, da0);
+    const d1 = dot(cb0, da1);
     if ((s1 < 0 && d1 > 0) || (s1 > 0 && d1 < 0)) return true;
     // b1 inside a0-a1 ?
-    var s2 = dot(cb1, da0);
-    var d2 = dot(cb1, da1);
+    const s2 = dot(cb1, da0);
+    const d2 = dot(cb1, da1);
     if ((s2 < 0 && d2 > 0) || (s2 > 0 && d2 < 0)) return true;
     // a inside b0-b1 ?
-    var s3 = dot(ca0, db0);
-    var d3 = dot(ca0, db1);
+    const s3 = dot(ca0, db0);
+    const d3 = dot(ca0, db1);
     if ((s3 < 0 && d3 > 0) || (s3 > 0 && d3 < 0)) return true;
     return false;
   }
 
   // normalize P
-  var n = 1 / Math.sqrt(len2);
+  const n = 1 / Math.sqrt(len2);
   p[0] *= n;
   p[1] *= n;
   p[2] *= n;
@@ -94,10 +127,10 @@ window.plugin.crossLinks.greatCircleArcIntersect = function (a0, a1, b0, b1) {
 
   // e) angel to point
   //    since da,db is rotated: dot<0 => left, dot>0 => right of P
-  var s = dot(p, da0);
-  var d = dot(p, da1);
-  var l = dot(p, db0);
-  var f = dot(p, db1);
+  const s = dot(p, da0);
+  const d = dot(p, da1);
+  const l = dot(p, db0);
+  const f = dot(p, db1);
 
   // is on side a (P)
   if (s > 0 && 0 > d && l > 0 && 0 > f) {
@@ -112,28 +145,28 @@ window.plugin.crossLinks.greatCircleArcIntersect = function (a0, a1, b0, b1) {
   return false;
 };
 
-var d2r = Math.PI / 180;
+const d2r = Math.PI / 180;
 
-function toCartesian(lat, lng) {
+function toCartesian(lat: number, lng: number): Vector {
   lat *= d2r;
   lng *= d2r;
-  var o = Math.cos(lat);
+  const o = Math.cos(lat);
   return [o * Math.cos(lng), o * Math.sin(lng), Math.sin(lat)];
 }
 
-function cross(t, n) {
+function cross(t: Vector, n: Vector): Vector {
   return [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]];
 }
 
-function dot(t, n) {
+function dot(t: Vector, n: Vector) {
   return t[0] * n[0] + t[1] * n[1] + t[2] * n[2];
 }
 
 window.plugin.crossLinks.testPolyLine = function (polyline, link, closed) {
-  var a = link.getLatLngs();
-  var b = polyline.getLatLngs();
+  const a = link.getLatLngs() as L.LatLng[];
+  const b = polyline.getLatLngs() as L.LatLng[];
 
-  for (var i = 0; i < b.length - 1; ++i) {
+  for (let i = 0; i < b.length - 1; ++i) {
     if (window.plugin.crossLinks.greatCircleArcIntersect(a[0], a[1], b[i], b[i + 1])) return true;
   }
 
@@ -157,23 +190,24 @@ window.plugin.crossLinks.checkAllLinks = function () {
   window.plugin.crossLinks.linkLayer.clearLayers();
   window.plugin.crossLinks.linkLayerGuids = {};
 
-  $.each(window.links, function (guid, link) {
-    window.plugin.crossLinks.testLink(link);
-  });
+  for (const guid in window.links) {
+    window.plugin.crossLinks.testLink(window.links[guid]);
+  }
 };
 
 window.plugin.crossLinks.testLink = function (link) {
   if (window.plugin.crossLinks.linkLayerGuids[link.options.guid]) return;
 
-  for (var i in window.plugin.drawTools.drawnItems._layers) {
+  const drawnLayers: Record<string, L.Layer> = window.plugin.drawTools.drawnItems._layers;
+  for (const i in drawnLayers) {
     // leaflet don't support breaking out of the loop
-    var layer = window.plugin.drawTools.drawnItems._layers[i];
-    if (layer instanceof L.GeodesicPolygon) {
+    const layer = drawnLayers[i];
+    if (layer instanceof (L as GeodesicLeaflet).GeodesicPolygon) {
       if (window.plugin.crossLinks.testPolyLine(layer, link, true)) {
         window.plugin.crossLinks.showLink(link);
         break;
       }
-    } else if (layer instanceof L.GeodesicPolyline) {
+    } else if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) {
       if (window.plugin.crossLinks.testPolyLine(layer, link)) {
         window.plugin.crossLinks.showLink(link);
         break;
@@ -183,7 +217,7 @@ window.plugin.crossLinks.testLink = function (link) {
 };
 
 window.plugin.crossLinks.showLink = function (link) {
-  var poly = L.geodesicPolyline(link.getLatLngs(), {
+  const poly = (L as GeodesicLeaflet).geodesicPolyline(link.getLatLngs() as L.LatLng[], {
     color: '#d22',
     opacity: 0.7,
     weight: 5,
@@ -194,7 +228,7 @@ window.plugin.crossLinks.showLink = function (link) {
   });
 
   poly.addTo(window.plugin.crossLinks.linkLayer);
-  window.plugin.crossLinks.linkLayerGuids[link.options.guid] = poly;
+  window.plugin.crossLinks.linkLayerGuids[link.options.guid] = poly as CrossLink;
 };
 
 window.plugin.crossLinks.onMapDataRefreshEnd = function () {
@@ -208,24 +242,25 @@ window.plugin.crossLinks.onMapDataRefreshEnd = function () {
 window.plugin.crossLinks.testAllLinksAgainstLayer = function (layer) {
   if (window.plugin.crossLinks.disabled) return;
 
-  $.each(window.links, function (guid, link) {
+  for (const guid in window.links) {
+    const link: LinkLayer = window.links[guid];
     if (!window.plugin.crossLinks.linkLayerGuids[link.options.guid]) {
-      if (layer instanceof L.GeodesicPolygon) {
+      if (layer instanceof (L as GeodesicLeaflet).GeodesicPolygon) {
         if (window.plugin.crossLinks.testPolyLine(layer, link, true)) {
           window.plugin.crossLinks.showLink(link);
         }
-      } else if (layer instanceof L.GeodesicPolyline) {
+      } else if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) {
         if (window.plugin.crossLinks.testPolyLine(layer, link)) {
           window.plugin.crossLinks.showLink(link);
         }
       }
     }
-  });
+  }
 };
 
 window.plugin.crossLinks.testForDeletedLinks = function () {
   window.plugin.crossLinks.linkLayer.eachLayer(function (layer) {
-    var guid = layer.options.guid;
+    const guid = (layer as CrossLink).options.guid;
     if (!window.links[guid]) {
       console.log('link removed');
       window.plugin.crossLinks.linkLayer.removeLayer(layer);
@@ -259,7 +294,7 @@ window.plugin.crossLinks.createLayer = function () {
   }
 };
 
-var setup = function () {
+const setup = function () {
   if (window.plugin.drawTools === undefined) {
     alert("'Cross-Links' requires 'draw-tools'");
     return;
@@ -268,7 +303,7 @@ var setup = function () {
   window.plugin.crossLinks.createLayer();
 
   // events
-  window.addHook('pluginDrawTools', function (e) {
+  window.addHook('pluginDrawTools', function (e: { event: string; layer: L.Layer }) {
     if (e.event === 'layerCreated') {
       // we can just test the new layer in this case
       window.plugin.crossLinks.testAllLinksAgainstLayer(e.layer);
