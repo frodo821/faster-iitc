@@ -4,10 +4,69 @@
 // @version        0.4.6
 // @description    Display a sortable list of all visible portals with full details about the team, resonators, links, etc.
 
-/* exported setup, changelog --eslint */
-/* global IITC -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/**
+ * A column of the list. Plugins add their own to `fields`; see the comment above it for what each member does.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a column holds whatever value its plugin chooses
+export interface PortalsListField<V = any> {
+  title: string;
+  value(portal: PortalMarker): V;
+  sortValue?(value: V, portal: PortalMarker): unknown;
+  /** null: the column cannot be sorted by */
+  sort?: ((valueA: V, valueB: V, portalA: PortalMarker, portalB: PortalMarker) => number) | null;
+  format?(cell: HTMLTableCellElement, portal: PortalMarker, value: V): void;
+  /** -1: descending */
+  defaultOrder?: number;
+}
+
+/** A portal of the list: its values, the values to sort by, one per field, and its row. */
+export interface PortalsListEntry {
+  portal: PortalMarker;
+  values: unknown[];
+  sortValues: unknown[];
+  row: HTMLTableRowElement;
+}
+
+export interface PortalApGain {
+  friendlyAp: number;
+  enemyAp: number;
+  destroyAp: number;
+  destroyResoAp: number;
+  captureAp: number;
+}
+
+export interface PortalsList {
+  (): void;
+  fields: PortalsListField[];
+  listPortals: PortalsListEntry[];
+  sortBy: number;
+  sortOrder: number;
+  /** 0: all; 1 to 4: a team; then the history filters; see FILTERS */
+  filter: number;
+  counts: Record<string, number>;
+  FACTION_FILTERS: string[];
+  FACTION_ABBREVS: string[];
+  ALL_FACTION_FILTERS: string[];
+  HISTORY_FILTERS: string[];
+  FILTERS: string[];
+  getPortals(): boolean;
+  displayPL(): void;
+  /** the filters, the table and a help text, in a div */
+  portalTable(sortBy: number, sortOrder: number, filter: number, reversed: boolean): JQuery;
+  getPortalLink(portal: PortalMarker): HTMLAnchorElement;
+  onPaneChanged(pane: string): void;
+  portalApGainMaths(resCount: number, linkCount: number, fieldCount: number): PortalApGain;
+}
+
+declare global {
+  interface IITCPlugins {
+    portalslist: PortalsList;
+  }
+}
+
+const changelog = [
   {
     version: '0.4.6',
     changes: ['Use a Material Symbols icon for the mobile pane'],
@@ -27,9 +86,9 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.portalslist = function () {};
+window.plugin.portalslist = function () {} as PortalsList;
 
-function abbreviate(label) {
+function abbreviate(label: string) {
   return label
     .replaceAll(/[^a-z]/gi, '')
     .substring(0, 3)
@@ -37,7 +96,7 @@ function abbreviate(label) {
 }
 
 function zeroCounts() {
-  return window.plugin.portalslist.FILTERS.reduce((prev, curr) => {
+  return window.plugin.portalslist.FILTERS.reduce((prev: Record<string, number>, curr) => {
     prev[curr] = 0;
     return prev;
   }, {});
@@ -67,11 +126,12 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return portal.options.data.title;
     },
-    sortValue: function (value) {
+    sortValue: function (value: string) {
       return value.toLowerCase();
     },
     format: function (cell, portal) {
-      $(cell).append(window.plugin.portalslist.getPortalLink(portal)).addClass('portalTitle');
+      cell.append(window.plugin.portalslist.getPortalLink(portal));
+      cell.classList.add('portalTitle');
     },
   },
   {
@@ -79,10 +139,9 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return portal.options.data.level;
     },
-    format: function (cell, portal, value) {
-      $(cell)
-        .css('background-color', window.COLORS_LVL[value])
-        .text('L' + value);
+    format: function (cell, portal, value: number) {
+      cell.style.backgroundColor = window.COLORS_LVL[value];
+      cell.textContent = 'L' + value;
     },
     defaultOrder: -1,
   },
@@ -91,8 +150,8 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return portal.options.team;
     },
-    format: function (cell, portal, value) {
-      $(cell).text(window.plugin.portalslist.FACTION_ABBREVS[value]);
+    format: function (cell, portal, value: number) {
+      cell.textContent = window.plugin.portalslist.FACTION_ABBREVS[value];
     },
   },
   {
@@ -100,13 +159,12 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return portal.options.data.health;
     },
-    sortValue: function (value, portal) {
+    sortValue: function (value: number, portal) {
       return portal.options.team === window.TEAM_NONE ? -1 : value;
     },
-    format: function (cell, portal, value) {
-      $(cell)
-        .addClass('alignR')
-        .text(portal.options.team === window.TEAM_NONE ? '-' : value + '%');
+    format: function (cell, portal, value: number) {
+      cell.classList.add('alignR');
+      cell.textContent = portal.options.team === window.TEAM_NONE ? '-' : value + '%';
     },
     defaultOrder: -1,
   },
@@ -115,8 +173,10 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return portal.options.data.resCount;
     },
-    format: function (cell, portal, value) {
-      $(cell).addClass('alignR').text(value);
+    format: function (cell, portal, value: number) {
+      cell.classList.add('alignR');
+      // jQuery's text() left the cell empty for undefined
+      cell.textContent = String(value ?? '');
     },
     defaultOrder: -1,
   },
@@ -125,15 +185,13 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return IITC.portal.getLinks(portal.options.guid);
     },
-    sortValue: function (value) {
+    sortValue: function (value: { in: string[]; out: string[] }) {
       return value.in.length + value.out.length;
     },
-    format: function (cell, portal, value) {
-      $(cell)
-        .addClass('alignR')
-        .addClass('help')
-        .attr('data-popover', 'In:\t' + value.in.length + '\nOut:\t' + value.out.length)
-        .text(value.in.length + value.out.length);
+    format: function (cell, portal, value: { in: string[]; out: string[] }) {
+      cell.classList.add('alignR', 'help');
+      cell.dataset.popover = 'In:\t' + value.in.length + '\nOut:\t' + value.out.length;
+      cell.textContent = String(value.in.length + value.out.length);
     },
     defaultOrder: -1,
   },
@@ -142,64 +200,68 @@ window.plugin.portalslist.fields = [
     value: function (portal) {
       return IITC.portal.getFieldsCount(portal.options.guid);
     },
-    format: function (cell, portal, value) {
-      $(cell).addClass('alignR').text(value);
+    format: function (cell, portal, value: number) {
+      cell.classList.add('alignR');
+      // jQuery's text() left the cell empty for undefined
+      cell.textContent = String(value ?? '');
     },
     defaultOrder: -1,
   },
   {
     title: 'AP',
     value: function (portal) {
-      var links = IITC.portal.getLinks(portal.options.guid);
-      var fields = IITC.portal.getFieldsCount(portal.options.guid);
-      return window.plugin.portalslist.portalApGainMaths(portal.options.data.resCount, links.in.length + links.out.length, fields);
+      const links = IITC.portal.getLinks(portal.options.guid);
+      const fields = IITC.portal.getFieldsCount(portal.options.guid);
+      return window.plugin.portalslist.portalApGainMaths(portal.options.data.resCount!, links.in.length + links.out.length, fields);
     },
-    sortValue: function (value) {
+    sortValue: function (value: PortalApGain) {
       return value.enemyAp;
     },
-    format: function (cell, portal, value) {
-      var title = '';
+    format: function (cell, portal, value: PortalApGain) {
+      let title = '';
       if (window.teamStringToId(window.PLAYER.team) === portal.options.team) {
-        title += `Friendly AP:\t${value.friendlyAp}\n- deploy ${8 - portal.options.data.resCount} resonator(s)\n- upgrades/mods unknown\n`;
+        title += `Friendly AP:\t${value.friendlyAp}\n- deploy ${8 - portal.options.data.resCount!} resonator(s)\n- upgrades/mods unknown\n`;
       }
       title += `Enemy AP:\t${value.enemyAp}\n- Destroy AP:\t${value.destroyAp}\n- Capture AP:\t${value.captureAp}`;
 
-      $(cell).addClass('alignR').addClass('help').attr('data-popover', title).html(window.digits(value.enemyAp));
+      cell.classList.add('alignR', 'help');
+      cell.dataset.popover = title;
+      cell.innerHTML = window.digits(value.enemyAp);
     },
     defaultOrder: -1,
   },
   {
     title: 'V/C',
     value: function (portal) {
-      var history = portal.options.data.history;
+      const history = portal.options.data.history;
       if (history) {
         return history.captured ? 2 : history.visited ? 1 : 0;
       }
       return -1;
     },
-    format: function (cell, portal, value) {
+    format: function (cell, portal, value: number) {
       if (value === -1) {
         return;
       }
-      $(cell).addClass(['history', ['unvisited', 'visited', 'captured'][value]]);
-      $(cell).append('<div class="icon"></div>');
+      cell.classList.add('history', ['unvisited', 'visited', 'captured'][value]);
+      cell.insertAdjacentHTML('beforeend', '<div class="icon"></div>');
     },
   },
   {
     title: 'S',
     value: function (portal) {
-      var history = portal.options.data.history;
+      const history = portal.options.data.history;
       if (history) {
         return history.scoutControlled ? 1 : 0;
       }
       return -1;
     },
-    format: function (cell, portal, value) {
+    format: function (cell, portal, value: number) {
       if (value === -1) {
         return;
       }
-      $(cell).addClass(['history', ['unvisited', 'scoutControlled'][value]]);
-      $(cell).append('<div class="icon"></div>');
+      cell.classList.add('history', ['unvisited', 'scoutControlled'][value]);
+      cell.insertAdjacentHTML('beforeend', '<div class="icon"></div>');
     },
   },
 ];
@@ -207,42 +269,41 @@ window.plugin.portalslist.fields = [
 // fill the listPortals array with portals avaliable on the map (level filtered portals will not appear in the table)
 window.plugin.portalslist.getPortals = function () {
   // filter : 0 = All, 1 = Neutral, 2 = Res, 3 = Enl, -x = all but x
-  var retval = false;
+  let retval = false;
 
-  var displayBounds = window.map.getBounds();
+  const displayBounds = window.map.getBounds();
 
   window.plugin.portalslist.listPortals = [];
-  $.each(window.portals, function (i, portal) {
+  for (const i in window.portals) {
+    const portal: PortalMarker = window.portals[i];
     // eliminate offscreen portals (selected, and in padding)
-    if (!displayBounds.contains(portal.getLatLng())) return true;
+    if (!displayBounds.contains(portal.getLatLng())) continue;
 
     if (!('title' in portal.options.data)) {
-      return true; // filter out placeholder portals
+      continue; // filter out placeholder portals
     }
 
     retval = true;
 
-    var counts = window.plugin.portalslist.counts;
+    const counts = window.plugin.portalslist.counts;
     counts[window.plugin.portalslist.FACTION_FILTERS[portal.options.team]]++;
 
-    if (portal.options.data.history.visited) counts[window.plugin.portalslist.HISTORY_FILTERS[0]]++;
-    if (portal.options.data.history.captured) counts[window.plugin.portalslist.HISTORY_FILTERS[1]]++;
-    if (portal.options.data.history.scoutControlled) counts[window.plugin.portalslist.HISTORY_FILTERS[2]]++;
+    if (portal.options.data.history!.visited) counts[window.plugin.portalslist.HISTORY_FILTERS[0]]++;
+    if (portal.options.data.history!.captured) counts[window.plugin.portalslist.HISTORY_FILTERS[1]]++;
+    if (portal.options.data.history!.scoutControlled) counts[window.plugin.portalslist.HISTORY_FILTERS[2]]++;
 
     // cache values and DOM nodes
-    var obj = { portal: portal, values: [], sortValues: [] };
-
-    var row = document.createElement('tr');
+    const row = document.createElement('tr');
     row.className = window.TEAM_TO_CSS[portal.options.team];
-    obj.row = row;
+    const obj: PortalsListEntry = { portal: portal, values: [], sortValues: [], row: row };
 
-    var cell = row.insertCell(-1);
+    let cell = row.insertCell(-1);
     cell.className = 'alignR';
 
     window.plugin.portalslist.fields.forEach(function (field) {
       cell = row.insertCell(-1);
 
-      var value = field.value(portal);
+      const value = field.value(portal);
       obj.values.push(value);
 
       obj.sortValues.push(field.sortValue ? field.sortValue(value, portal) : value);
@@ -255,13 +316,13 @@ window.plugin.portalslist.getPortals = function () {
     });
 
     window.plugin.portalslist.listPortals.push(obj);
-  });
+  }
 
   return retval;
 };
 
 window.plugin.portalslist.displayPL = function () {
-  var list;
+  let list: HTMLElement;
   // plugins (e.g. bookmarks) can insert fields before the standard ones - so we need to search for the 'level' column
   window.plugin.portalslist.sortBy = window.plugin.portalslist.fields
     .map(function (f) {
@@ -278,16 +339,22 @@ window.plugin.portalslist.displayPL = function () {
       window.plugin.portalslist.sortOrder,
       window.plugin.portalslist.filter,
       false
-    );
+    )[0];
   } else {
-    list = $('<table class="noPortals"><tr><td>Nothing to show!</td></tr></table>');
+    list = document.createElement('table');
+    list.className = 'noPortals';
+    list.innerHTML = '<tr><td>Nothing to show!</td></tr>';
   }
 
+  const content = document.createElement('div');
+  content.id = 'portalslist';
+  content.append(list);
   if (window.useAppPanes()) {
-    $('<div id="portalslist" class="mobile">').append(list).appendTo(document.body);
+    content.className = 'mobile';
+    document.body.append(content);
   } else {
     window.dialog({
-      html: $('<div id="portalslist">').append(list),
+      html: content,
       dialogClass: 'ui-dialog-portalslist',
       title: 'Portal list: ' + window.plugin.portalslist.listPortals.length + ' ' + (window.plugin.portalslist.listPortals.length === 1 ? 'portal' : 'portals'),
       id: 'portal-list',
@@ -302,12 +369,14 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
   window.plugin.portalslist.sortOrder = sortOrder;
   window.plugin.portalslist.filter = filter;
 
-  var portals = window.plugin.portalslist.listPortals;
-  var sortField = window.plugin.portalslist.fields[sortBy];
+  let portals = window.plugin.portalslist.listPortals;
+  const sortField = window.plugin.portalslist.fields[sortBy];
 
   portals.sort(function (a, b) {
-    var valueA = a.sortValues[sortBy];
-    var valueB = b.sortValues[sortBy];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- values of a column, compared as they are
+    const valueA: any = a.sortValues[sortBy];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- values of a column, compared as they are
+    const valueB: any = b.sortValues[sortBy];
 
     if (sortField.sort) {
       return sortOrder * sortField.sort(valueA, valueB, a.portal, b.portal);
@@ -321,37 +390,41 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
 
   if (filter !== 0) {
     portals = portals.filter(function (obj) {
+      // the original compares booleans and numbers with ^, giving 0 or 1
+      const xor = (a: boolean, b: boolean) => Number(a) ^ Number(b);
       switch (filter) {
         case 1:
         case 2:
         case 3:
         case 4:
-          return reversed ^ (1 + obj.portal.options.team === filter);
+          return xor(reversed, 1 + obj.portal.options.team === filter);
         case 5:
-          return reversed ^ obj.portal.options.data.history.visited;
+          return xor(reversed, obj.portal.options.data.history!.visited);
         case 6:
-          return reversed ^ obj.portal.options.data.history.captured;
+          return xor(reversed, obj.portal.options.data.history!.captured);
         case 7:
-          return reversed ^ obj.portal.options.data.history.scoutControlled;
+          return xor(reversed, obj.portal.options.data.history!.scoutControlled);
       }
     });
   }
 
-  var container = $('<div>');
+  // the rows are kept between tables: a new table replaces the old one with jQuery, whose empty() also drops the
+  // jQuery data and handlers that columns of other plugins may have put on their cells, as it always did
+  const container = document.createElement('div');
 
   const filters = document.createElement('div');
   filters.className = 'filters';
   container.append(filters);
 
-  var length = window.plugin.portalslist.listPortals.length;
+  const length = window.plugin.portalslist.listPortals.length;
 
   window.plugin.portalslist.FILTERS.forEach((label, i) => {
-    var cell = filters.appendChild(document.createElement('div'));
-    var filterName = 'filter' + abbreviate(label);
+    let cell = filters.appendChild(document.createElement('div'));
+    const filterName = 'filter' + abbreviate(label);
     cell.className = 'name ' + filterName;
     cell.textContent = label + ':';
     cell.dataset.popover = `Show only ${label} portals`;
-    $(cell).on('click', function () {
+    cell.addEventListener('click', function () {
       if (this.classList.contains('active')) {
         $('#portalslist')
           .empty()
@@ -371,10 +444,10 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
     cell.className = 'count ' + filterName;
 
     if (i === 0) {
-      cell.textContent = length;
+      cell.textContent = String(length);
     } else {
       cell.dataset.popover = `Hide ${label} portals `;
-      $(cell).on('click', function () {
+      cell.addEventListener('click', function () {
         if (this.classList.contains('active')) {
           $('#portalslist')
             .empty()
@@ -390,24 +463,24 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
         cell.classList.add('active');
       }
 
-      var name = window.plugin.portalslist.FILTERS[i];
-      var count = window.plugin.portalslist.counts[name];
+      const name = window.plugin.portalslist.FILTERS[i];
+      const count = window.plugin.portalslist.counts[name];
       cell.textContent = count + ' (' + Math.round((count / length) * 100) + '%)';
     }
   });
 
-  var tableDiv = document.createElement('div');
+  const tableDiv = document.createElement('div');
   tableDiv.className = 'table-container';
   container.append(tableDiv);
 
-  var table = document.createElement('table');
+  const table = document.createElement('table');
   table.className = 'portals';
   tableDiv.appendChild(table);
 
-  var thead = table.appendChild(document.createElement('thead'));
-  var row = thead.insertRow(-1);
+  const thead = table.appendChild(document.createElement('thead'));
+  const row = thead.insertRow(-1);
 
-  var cell = row.appendChild(document.createElement('th'));
+  let cell = row.appendChild(document.createElement('th'));
   cell.textContent = '#';
 
   window.plugin.portalslist.fields.forEach(function (field, i) {
@@ -419,12 +492,12 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
         cell.classList.add('sorted');
       }
 
-      $(cell).on('click', function () {
-        var order;
+      cell.addEventListener('click', function () {
+        let order;
         if (i === sortBy) {
           order = -sortOrder;
         } else {
-          order = field.defaultOrder < 0 ? -1 : 1;
+          order = field.defaultOrder! < 0 ? -1 : 1;
         }
 
         $('#portalslist')
@@ -435,33 +508,36 @@ window.plugin.portalslist.portalTable = function (sortBy, sortOrder, filter, rev
   });
 
   portals.forEach(function (obj, i) {
-    var row = obj.row;
+    const row = obj.row;
     if (row.parentNode) row.parentNode.removeChild(row);
 
-    row.cells[0].textContent = i + 1;
+    row.cells[0].textContent = String(i + 1);
 
     table.appendChild(row);
   });
 
-  container.append(`<div class="disclaimer">Click on portals table headers to sort by that column.
+  container.insertAdjacentHTML(
+    'beforeend',
+    `<div class="disclaimer">Click on portals table headers to sort by that column.
 Click on <b>${window.plugin.portalslist.ALL_FACTION_FILTERS.join(', ')}</b> to only show portals owned by that faction
  or on the number behind the factions to show all but those portals.
 Click on <b>${window.plugin.portalslist.HISTORY_FILTERS.join(', ')}</b> to only show portals the user has a history for or on the number to hide those.
-</div>`);
+</div>`
+  );
 
-  return container;
+  return $(container);
 };
 
 // portal link - single click: select portal
 //               double click: zoom to and select portal
 // code from getPortalLink function by xelio from iitc: AP List - https://raw.github.com/breunigs/ingress-intel-total-conversion/gh-pages/plugins/ap-list.user.js
 window.plugin.portalslist.getPortalLink = function (portal) {
-  var coord = portal.getLatLng();
-  var perma = IITC.portal.display.makePermalink(coord);
+  const coord = portal.getLatLng();
+  const perma = IITC.portal.display.makePermalink(coord);
 
   // jQuery's event handlers seem to be removed when the nodes are remove from the DOM
-  var link = document.createElement('a');
-  link.textContent = portal.options.data.title;
+  const link = document.createElement('a');
+  link.textContent = portal.options.data.title!;
   link.href = perma;
   link.addEventListener(
     'click',
@@ -482,10 +558,11 @@ window.plugin.portalslist.getPortalLink = function (portal) {
 
 window.plugin.portalslist.onPaneChanged = function (pane) {
   if (pane === 'plugin-portalslist') window.plugin.portalslist.displayPL();
+  // jQuery's remove() lets jQuery UI widgets in the cells clean up after themselves
   else $('#portalslist').remove();
 };
 
-var setup = function () {
+const setup = function () {
   window.plugin.portalslist.FACTION_FILTERS = window.TEAM_NAMES;
   window.plugin.portalslist.FACTION_ABBREVS = window.plugin.portalslist.FACTION_FILTERS.map(abbreviate);
   window.plugin.portalslist.ALL_FACTION_FILTERS = ['All', ...window.plugin.portalslist.FACTION_FILTERS];
@@ -510,24 +587,27 @@ var setup = function () {
     });
   }
 
-  $('<style>').prop('type', 'text/css').html('@include_string:portals-list.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.innerHTML = '@include_string:portals-list.css@';
+  document.head.append(style);
 };
 
 // given counts of resonators, links and fields, calculate the available AP
 // doesn't take account AP for resonator upgrades or AP for adding mods
 window.plugin.portalslist.portalApGainMaths = function (resCount, linkCount, fieldCount) {
-  var deployAp = (8 - resCount) * window.DEPLOY_RESONATOR;
+  let deployAp = (8 - resCount) * window.DEPLOY_RESONATOR;
   if (resCount === 0) deployAp += window.CAPTURE_PORTAL;
   if (resCount !== 8) deployAp += window.COMPLETION_BONUS;
   // there could also be AP for upgrading existing resonators, and for deploying mods - but we don't have data for that
-  var friendlyAp = deployAp;
+  const friendlyAp = deployAp;
 
-  var destroyResoAp = resCount * window.DESTROY_RESONATOR;
-  var destroyLinkAp = linkCount * window.DESTROY_LINK;
-  var destroyFieldAp = fieldCount * window.DESTROY_FIELD;
-  var captureAp = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
-  var destroyAp = destroyResoAp + destroyLinkAp + destroyFieldAp;
-  var enemyAp = destroyAp + captureAp;
+  const destroyResoAp = resCount * window.DESTROY_RESONATOR;
+  const destroyLinkAp = linkCount * window.DESTROY_LINK;
+  const destroyFieldAp = fieldCount * window.DESTROY_FIELD;
+  const captureAp = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
+  const destroyAp = destroyResoAp + destroyLinkAp + destroyFieldAp;
+  const enemyAp = destroyAp + captureAp;
 
   return {
     friendlyAp: friendlyAp,
