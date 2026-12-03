@@ -4,10 +4,29 @@
 // @version        0.2.5
 // @description    Show portal level numbers on map.
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+interface PortalLevelNumbers {
+  (): void;
+  ICON_SIZE: number;
+  MOBILE_SCALE: number;
+  levelLayers: Record<string, L.Marker>;
+  levelLayerGroup: L.LayerGroup | null;
+  timer?: ReturnType<typeof setTimeout>;
+  setupCSS(): void;
+  removeLabel(guid: string): void;
+  addLabel(guid: string, latLng: L.LatLngExpression): void;
+  updatePortalLabels(): void;
+  delayedUpdatePortalLabels(wait: number): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    portalLevelNumbers: PortalLevelNumbers;
+  }
+}
+
+const changelog = [
   { version: '0.2.5', changes: ['Refactoring: update Leaflet API usage'] },
   {
     version: '0.2.4',
@@ -24,7 +43,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.portalLevelNumbers = function () {};
+window.plugin.portalLevelNumbers = function () {} as PortalLevelNumbers;
 
 window.plugin.portalLevelNumbers.ICON_SIZE = 12;
 window.plugin.portalLevelNumbers.MOBILE_SCALE = 1.5;
@@ -33,10 +52,10 @@ window.plugin.portalLevelNumbers.levelLayers = {};
 window.plugin.portalLevelNumbers.levelLayerGroup = null;
 
 window.plugin.portalLevelNumbers.setupCSS = function () {
-  $('<style>')
-    .prop('type', 'text/css')
-    .html(
-      '.plugin-portal-level-numbers {\
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent =
+    '.plugin-portal-level-numbers {\
             font-size: 10px;\
             color: #FFFFBB;\
             font-family: monospace;\
@@ -44,15 +63,14 @@ window.plugin.portalLevelNumbers.setupCSS = function () {
             text-shadow: 0 0 1px black, 0 0 1em black, 0 0 0.2em black;\
             pointer-events: none;\
             -webkit-text-size-adjust:none;\
-          }'
-    )
-    .appendTo('head');
+          }';
+  document.head.append(style);
 };
 
 window.plugin.portalLevelNumbers.removeLabel = function (guid) {
-  var previousLayer = window.plugin.portalLevelNumbers.levelLayers[guid];
+  const previousLayer = window.plugin.portalLevelNumbers.levelLayers[guid];
   if (previousLayer) {
-    window.plugin.portalLevelNumbers.levelLayerGroup.removeLayer(previousLayer);
+    window.plugin.portalLevelNumbers.levelLayerGroup!.removeLayer(previousLayer);
     delete window.plugin.portalLevelNumbers.levelLayers[guid];
   }
 };
@@ -62,35 +80,36 @@ window.plugin.portalLevelNumbers.addLabel = function (guid, latLng) {
   window.plugin.portalLevelNumbers.removeLabel(guid);
 
   // add portal level to layers
-  var p = window.portals[guid];
-  var levelNumber = p.options.level;
-  var level = new L.Marker(latLng, {
+  const p: PortalMarker = window.portals[guid];
+  const levelNumber = p.options.level;
+  const level = new L.Marker(latLng, {
     icon: new L.DivIcon({
       className: 'plugin-portal-level-numbers',
       iconSize: [window.plugin.portalLevelNumbers.ICON_SIZE, window.plugin.portalLevelNumbers.ICON_SIZE],
-      html: levelNumber,
+      // a number, as Leaflet sets it as innerHTML
+      html: levelNumber as unknown as string,
     }),
     guid: guid,
     interactive: false,
-  });
+  } as L.MarkerOptions);
   window.plugin.portalLevelNumbers.levelLayers[guid] = level;
-  level.addTo(window.plugin.portalLevelNumbers.levelLayerGroup);
+  level.addTo(window.plugin.portalLevelNumbers.levelLayerGroup!);
 };
 
 window.plugin.portalLevelNumbers.updatePortalLabels = function () {
-  var SQUARE_SIZE = L.Browser.mobile
+  const SQUARE_SIZE = L.Browser.mobile
     ? (window.plugin.portalLevelNumbers.ICON_SIZE + 3) * window.plugin.portalLevelNumbers.MOBILE_SCALE
     : window.plugin.portalLevelNumbers.ICON_SIZE + 3;
 
   // as this is called every time layers are toggled, there's no point in doing it when the layer is off
-  if (!window.map.hasLayer(window.plugin.portalLevelNumbers.levelLayerGroup)) {
+  if (!window.map.hasLayer(window.plugin.portalLevelNumbers.levelLayerGroup!)) {
     return;
   }
 
-  var portalPoints = {};
+  const portalPoints: Record<string, L.Point> = {};
 
   for (const guid in window.portals) {
-    var p = window.portals[guid];
+    const p: PortalMarker & { _map?: L.Map } = window.portals[guid];
     if (p._map && p.options.data.level !== undefined) {
       // only consider portals added to the map, and that have a level set
       const point = window.map.project(p.getLatLng());
@@ -99,37 +118,41 @@ window.plugin.portalLevelNumbers.updatePortalLabels = function () {
   }
 
   // for efficient testing of intersection, group portals into buckets based on the defined rectangle size
-  var buckets = {};
+  const buckets: Record<string, Record<string, boolean>> = {};
   for (const guid in portalPoints) {
     const point = portalPoints[guid];
 
-    var bucketId = new L.Point([Math.floor(point.x / (SQUARE_SIZE * 2)), Math.floor((point.y / SQUARE_SIZE) * 2)]);
+    // Leaflet takes the coordinates as an array too, which its types leave out
+    const bucketId = new (L.Point as unknown as new (xy: [number, number]) => L.Point)([
+      Math.floor(point.x / (SQUARE_SIZE * 2)),
+      Math.floor((point.y / SQUARE_SIZE) * 2),
+    ]);
     // the guid is added to four buckets. this way, when testing for overlap we don't need to test
     // all 8 buckets surrounding the one around the particular portal, only the bucket it is in itself
-    var bucketIds = [bucketId, bucketId.add([1, 0]), bucketId.add([0, 1]), bucketId.add([1, 1])];
+    const bucketIds = [bucketId, bucketId.add([1, 0]), bucketId.add([0, 1]), bucketId.add([1, 1])];
     for (const i in bucketIds) {
-      var b = bucketIds[i].toString();
+      const b = bucketIds[i].toString();
       if (!buckets[b]) buckets[b] = {};
       buckets[b][guid] = true;
     }
   }
 
-  var coveredPortals = {};
+  const coveredPortals: Record<string, boolean> = {};
 
   for (const bucket in buckets) {
     const bucketGuids = buckets[bucket];
     for (const guid in bucketGuids) {
-      var point = portalPoints[guid];
+      const point = portalPoints[guid];
       // the bounds used for testing are twice as wide as the rectangle. this is so that there's no left/right
       // overlap between two different portals text
-      var southWest = point.subtract([SQUARE_SIZE, SQUARE_SIZE]);
-      var northEast = point.add([SQUARE_SIZE, SQUARE_SIZE]);
-      var largeBounds = new L.Bounds(southWest, northEast);
+      const southWest = point.subtract([SQUARE_SIZE, SQUARE_SIZE]);
+      const northEast = point.add([SQUARE_SIZE, SQUARE_SIZE]);
+      const largeBounds = new L.Bounds(southWest, northEast);
 
       for (const otherGuid in bucketGuids) {
         // do not check portals already marked as covered
         if (guid !== otherGuid && !coveredPortals[otherGuid]) {
-          var otherPoint = portalPoints[otherGuid];
+          const otherPoint = portalPoints[otherGuid];
 
           if (largeBounds.contains(otherPoint)) {
             // another portal is within the rectangle - remove if it has not a higher level
@@ -170,7 +193,7 @@ window.plugin.portalLevelNumbers.delayedUpdatePortalLabels = function (wait) {
   }
 };
 
-var setup = function () {
+const setup = function () {
   window.plugin.portalLevelNumbers.setupCSS();
 
   window.plugin.portalLevelNumbers.levelLayerGroup = new L.LayerGroup();

@@ -4,10 +4,41 @@
 // @version        0.2.4
 // @description    Show the direction of links on the map by adding short dashes to the line at the origin portal.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { LinkLayer } from '../core/code/map_renderer';
 
-var changelog = [
+/** The geodesic classes of core/external/L.Geodesic.js, which @types/leaflet does not know. */
+type GeodesicLeaflet = typeof L & { GeodesicPolyline: typeof L.Polyline };
+
+interface LinkShowDirection {
+  (): void;
+  ANIMATE_UPDATE_TIME: number;
+  /** the dash arrays of the frames of each style, by its name */
+  styles: Record<string, (string | null)[]>;
+  dashArray: string | null;
+  frame: number;
+  moving: boolean;
+  drawtools: boolean;
+  restylePending: boolean;
+  mode: string;
+  timer?: ReturnType<typeof setTimeout>;
+  restyle: () => void;
+  onMoveEnd: () => void;
+  animateLinks(): void;
+  addAllLinkStyles(): void;
+  addLinkStyle(link: L.Path): void;
+  removeDrawToolsStyle(): void;
+  registerOptions: () => void;
+  migrateOptions: () => void;
+  setup(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    linkShowDirection: LinkShowDirection;
+  }
+}
+
+const changelog = [
   {
     version: '0.2.4',
     changes: ['Version upgrade due to a change in the wrapper: plugin icons are now vectorized'],
@@ -23,7 +54,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.linkShowDirection = function () {};
+window.plugin.linkShowDirection = function () {} as LinkShowDirection;
 window.plugin.linkShowDirection.ANIMATE_UPDATE_TIME = 1000; // 1000ms = 1s
 
 // Hack:
@@ -65,11 +96,11 @@ window.plugin.linkShowDirection.onMoveEnd = () => {
 };
 
 window.plugin.linkShowDirection.animateLinks = function () {
-  var frames = window.plugin.linkShowDirection.styles[window.plugin.linkShowDirection.mode];
+  let frames = window.plugin.linkShowDirection.styles[window.plugin.linkShowDirection.mode];
   if (!frames) frames = [null];
 
   if (!window.plugin.linkShowDirection.moving) {
-    var frame = window.plugin.linkShowDirection.frame;
+    let frame = window.plugin.linkShowDirection.frame;
     frame = (frame + 1) % frames.length;
     window.plugin.linkShowDirection.frame = frame;
 
@@ -93,26 +124,27 @@ window.plugin.linkShowDirection.animateLinks = function () {
 };
 
 window.plugin.linkShowDirection.addAllLinkStyles = function () {
-  $.each(window.links, function (guid, link) {
-    window.plugin.linkShowDirection.addLinkStyle(link);
-  });
+  for (const guid in window.links) {
+    window.plugin.linkShowDirection.addLinkStyle(window.links[guid]);
+  }
 
   if (window.plugin.drawTools && window.plugin.linkShowDirection.drawtools) {
-    window.plugin.drawTools.drawnItems.eachLayer(function (layer) {
-      if (layer instanceof L.GeodesicPolyline) window.plugin.linkShowDirection.addLinkStyle(layer);
+    window.plugin.drawTools.drawnItems.eachLayer(function (layer: L.Layer) {
+      if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) window.plugin.linkShowDirection.addLinkStyle(layer);
     });
   }
 };
 
 window.plugin.linkShowDirection.addLinkStyle = function (link) {
-  link.setStyle({ dashArray: window.plugin.linkShowDirection.dashArray });
+  // null removes the dashes, which the types of Leaflet leave out
+  link.setStyle({ dashArray: window.plugin.linkShowDirection.dashArray as string });
 };
 
 window.plugin.linkShowDirection.removeDrawToolsStyle = function () {
   if (!window.plugin.drawTools) return;
 
-  window.plugin.drawTools.drawnItems.eachLayer(function (layer) {
-    if (layer instanceof L.GeodesicPolyline) layer.setStyle({ dashArray: null });
+  window.plugin.drawTools.drawnItems.eachLayer(function (layer: L.Layer) {
+    if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) layer.setStyle({ dashArray: null as unknown as string });
   });
 };
 
@@ -129,7 +161,7 @@ window.plugin.linkShowDirection.registerOptions = () => {
           "Static *: six segments show each link's direction, two long ones on the origin's side followed by four short ones on the destination's side",
         choices: () => Object.keys(window.plugin.linkShowDirection.styles),
         default: 'Static near origin',
-        onChange: (mode) => {
+        onChange: (mode: string) => {
           window.plugin.linkShowDirection.mode = mode;
           window.plugin.linkShowDirection.restyle();
         },
@@ -139,7 +171,7 @@ window.plugin.linkShowDirection.registerOptions = () => {
         key: 'drawtools',
         title: 'Apply to DrawTools',
         visible: () => Boolean(window.plugin.drawTools),
-        onChange: (apply) => {
+        onChange: (apply: boolean) => {
           window.plugin.linkShowDirection.drawtools = apply;
           if (apply) window.plugin.linkShowDirection.restyle();
           else window.plugin.linkShowDirection.removeDrawToolsStyle();
@@ -152,7 +184,7 @@ window.plugin.linkShowDirection.registerOptions = () => {
 // the options of older builds, kept as plain strings under keys of their own; each moves once, as a value the
 // declaration accepts, and its key goes, so a value set back to the default later is not moved again
 window.plugin.linkShowDirection.migrateOptions = () => {
-  const legacy = [
+  const legacy: [string, string, (stored: string) => string | boolean][] = [
     ['plugin-linkshowdirection-mode', 'link-show-direction.mode', (mode) => mode],
     ['plugin-linkshowdirection-drawtools', 'link-show-direction.drawtools', (apply) => apply === 'true'],
   ];
@@ -168,12 +200,12 @@ window.plugin.linkShowDirection.setup = function () {
   window.plugin.linkShowDirection.registerOptions();
   window.plugin.linkShowDirection.migrateOptions();
 
-  window.addHook('linkAdded', function (data) {
+  window.addHook('linkAdded', function (data: { link: LinkLayer }) {
     window.plugin.linkShowDirection.addLinkStyle(data.link);
   });
 
-  window.plugin.linkShowDirection.mode = IITC.options.get('link-show-direction.mode');
-  window.plugin.linkShowDirection.drawtools = IITC.options.get('link-show-direction.drawtools');
+  window.plugin.linkShowDirection.mode = IITC.options.get('link-show-direction.mode') as string;
+  window.plugin.linkShowDirection.drawtools = IITC.options.get('link-show-direction.drawtools') as boolean;
   window.plugin.linkShowDirection.animateLinks();
 
   // set up move start/end handlers to pause animations while moving
@@ -183,4 +215,4 @@ window.plugin.linkShowDirection.setup = function () {
   window.map.on('moveend', window.plugin.linkShowDirection.onMoveEnd);
 };
 
-var setup = window.plugin.linkShowDirection.setup;
+const setup = window.plugin.linkShowDirection.setup;

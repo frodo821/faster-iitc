@@ -4,10 +4,41 @@
 // @version        0.1.4
 // @description    A companion to the Cross Links plugin. Highlights any links that match existing draw-tools line/polygon edges
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+import type { LinkLayer } from '../core/code/map_renderer';
 
-var changelog = [
+/** The geodesic classes of core/external/L.Geodesic.js, which @types/leaflet does not know. */
+type GeodesicLeaflet = typeof L & {
+  GeodesicPolyline: typeof L.Polyline;
+  GeodesicPolygon: typeof L.Polyline;
+  geodesicPolyline(latlngs: L.LatLngExpression[], options?: L.PolylineOptions & { guid?: string }): L.Polyline;
+};
+
+type DoneLink = L.Polyline & { options: L.PolylineOptions & { guid: string } };
+
+interface DoneLinks {
+  (): void;
+  disabled?: boolean;
+  linkLayer: L.FeatureGroup;
+  linkLayerGuids: Record<string, DoneLink>;
+  sameLink(a0: L.LatLng, a1: L.LatLng, b0: L.LatLng, b1: L.LatLng): boolean;
+  testPolyLine(polyline: L.Polyline, link: LinkLayer, closed?: boolean): boolean;
+  onLinkAdded(data: { link: LinkLayer }): void;
+  checkAllLinks(): void;
+  testLink(link: LinkLayer): void;
+  showLink(link: LinkLayer): void;
+  onMapDataRefreshEnd(): void;
+  testAllLinksAgainstLayer(layer: L.Layer): void;
+  testForDeletedLinks(): void;
+  createLayer(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    doneLinks: DoneLinks;
+  }
+}
+
+const changelog = [
   {
     version: '0.1.4',
     changes: ['Refactoring: fix eslint'],
@@ -22,7 +53,7 @@ var changelog = [
   },
 ];
 
-window.plugin.doneLinks = function () {};
+window.plugin.doneLinks = function () {} as DoneLinks;
 
 window.plugin.doneLinks.sameLink = function (a0, a1, b0, b1) {
   if (a0.equals(b0) && a1.equals(b1)) return true;
@@ -31,10 +62,10 @@ window.plugin.doneLinks.sameLink = function (a0, a1, b0, b1) {
 };
 
 window.plugin.doneLinks.testPolyLine = function (polyline, link, closed) {
-  var a = link.getLatLngs();
-  var b = polyline.getLatLngs();
+  const a = link.getLatLngs() as L.LatLng[];
+  const b = polyline.getLatLngs() as L.LatLng[];
 
-  for (var i = 0; i < b.length - 1; ++i) {
+  for (let i = 0; i < b.length - 1; ++i) {
     if (window.plugin.doneLinks.sameLink(a[0], a[1], b[i], b[i + 1])) return true;
   }
 
@@ -58,23 +89,24 @@ window.plugin.doneLinks.checkAllLinks = function () {
   window.plugin.doneLinks.linkLayer.clearLayers();
   window.plugin.doneLinks.linkLayerGuids = {};
 
-  $.each(window.links, function (guid, link) {
-    window.plugin.doneLinks.testLink(link);
-  });
+  for (const guid in window.links) {
+    window.plugin.doneLinks.testLink(window.links[guid]);
+  }
 };
 
 window.plugin.doneLinks.testLink = function (link) {
   if (window.plugin.doneLinks.linkLayerGuids[link.options.guid]) return;
 
-  for (var i in window.plugin.drawTools.drawnItems._layers) {
+  const drawnLayers: Record<string, L.Layer> = window.plugin.drawTools.drawnItems._layers;
+  for (const i in drawnLayers) {
     // leaflet don't support breaking out of the loop
-    var layer = window.plugin.drawTools.drawnItems._layers[i];
-    if (layer instanceof L.GeodesicPolygon) {
+    const layer = drawnLayers[i];
+    if (layer instanceof (L as GeodesicLeaflet).GeodesicPolygon) {
       if (window.plugin.doneLinks.testPolyLine(layer, link, true)) {
         window.plugin.doneLinks.showLink(link);
         break;
       }
-    } else if (layer instanceof L.GeodesicPolyline) {
+    } else if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) {
       if (window.plugin.doneLinks.testPolyLine(layer, link)) {
         window.plugin.doneLinks.showLink(link);
         break;
@@ -84,7 +116,7 @@ window.plugin.doneLinks.testLink = function (link) {
 };
 
 window.plugin.doneLinks.showLink = function (link) {
-  var poly = L.geodesicPolyline(link.getLatLngs(), {
+  const poly = (L as GeodesicLeaflet).geodesicPolyline(link.getLatLngs() as L.LatLng[], {
     color: window.COLORS[link.options.team],
     opacity: 0.8,
     weight: 6,
@@ -95,7 +127,7 @@ window.plugin.doneLinks.showLink = function (link) {
   });
 
   poly.addTo(window.plugin.doneLinks.linkLayer);
-  window.plugin.doneLinks.linkLayerGuids[link.options.guid] = poly;
+  window.plugin.doneLinks.linkLayerGuids[link.options.guid] = poly as DoneLink;
 };
 
 window.plugin.doneLinks.onMapDataRefreshEnd = function () {
@@ -109,24 +141,25 @@ window.plugin.doneLinks.onMapDataRefreshEnd = function () {
 window.plugin.doneLinks.testAllLinksAgainstLayer = function (layer) {
   if (window.plugin.doneLinks.disabled) return;
 
-  $.each(window.links, function (guid, link) {
+  for (const guid in window.links) {
+    const link: LinkLayer = window.links[guid];
     if (!window.plugin.doneLinks.linkLayerGuids[link.options.guid]) {
-      if (layer instanceof L.GeodesicPolygon) {
+      if (layer instanceof (L as GeodesicLeaflet).GeodesicPolygon) {
         if (window.plugin.doneLinks.testPolyLine(layer, link, true)) {
           window.plugin.doneLinks.showLink(link);
         }
-      } else if (layer instanceof L.GeodesicPolyline) {
+      } else if (layer instanceof (L as GeodesicLeaflet).GeodesicPolyline) {
         if (window.plugin.doneLinks.testPolyLine(layer, link)) {
           window.plugin.doneLinks.showLink(link);
         }
       }
     }
-  });
+  }
 };
 
 window.plugin.doneLinks.testForDeletedLinks = function () {
   window.plugin.doneLinks.linkLayer.eachLayer(function (layer) {
-    var guid = layer.options.guid;
+    const guid = (layer as DoneLink).options.guid;
     if (!window.links[guid]) {
       console.log('link removed');
       window.plugin.doneLinks.linkLayer.removeLayer(layer);
@@ -160,7 +193,7 @@ window.plugin.doneLinks.createLayer = function () {
   }
 };
 
-var setup = function () {
+const setup = function () {
   if (window.plugin.drawTools === undefined) {
     alert("'Done-Links' requires 'draw-tools'");
     return;
@@ -169,7 +202,7 @@ var setup = function () {
   window.plugin.doneLinks.createLayer();
 
   // events
-  window.addHook('pluginDrawTools', function (e) {
+  window.addHook('pluginDrawTools', function (e: { event: string; layer: L.Layer }) {
     if (e.event === 'layerCreated') {
       // we can just test the new layer in this case
       window.plugin.doneLinks.testAllLinksAgainstLayer(e.layer);
