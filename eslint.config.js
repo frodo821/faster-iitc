@@ -62,4 +62,11 @@ export default [
       '@typescript-eslint/no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
     },
   },
+  {
+    // setup and changelog of a plugin are read by the wrapper the build puts around it
+    files: ['plugins/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { args: 'none', caughtErrors: 'none', varsIgnorePattern: '^(setup|changelog)$' }],
+    },
+  },
 ];

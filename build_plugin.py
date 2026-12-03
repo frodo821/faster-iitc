@@ -286,6 +286,21 @@ def expand_template(match, path=None):
         return quote % multi_line(css)
 
 
+def compile_ts(script, source):
+    """Compile the TypeScript code of a plugin to JavaScript (see tools/compile-ts.mjs)."""
+    tool = settings.build_source_dir / 'tools' / 'compile-ts.mjs'
+    log_dependency(tool)
+    result = subprocess.run(
+        ['node', str(tool), source.name],
+        input=script, cwd=settings.build_source_dir, capture_output=True, text=True, encoding='utf-8', check=False,
+    )
+    if result.returncode:
+        raise UserWarning(f'{source.name}: TypeScript compile failed:\n{result.stderr}')
+    if result.stderr:
+        print(result.stderr, file=sys.stderr)
+    return result.stdout
+
+
 def process_file(source, out_dir, dist_path=None, deps_list=None):
     """Generate .user.js (and optionally .meta.js) from given source file.
 
@@ -305,6 +320,8 @@ def process_file(source, out_dir, dist_path=None, deps_list=None):
 
     plugin_name = source.stem
     meta, is_main = fill_meta(meta, plugin_name, dist_path)
+    if source.suffix == '.ts':
+        script = compile_ts(script, source)
     settings.plugin_id = plugin_name
 
     path = source.parent  # used as root for all (relative) paths
@@ -334,7 +351,7 @@ def process_file(source, out_dir, dist_path=None, deps_list=None):
 def plugin_build(source, out_dir, deps_list=None):
     """Build single plugin, with timestamps generated for this build."""
     settings.generate_timestamps()
-    source_files = [source, *sorted((source.parent / 'code').glob('*.js'))]
+    source_files = [source, *sorted(f for f in (source.parent / 'code').glob('*') if f.suffix in {'.js', '.ts'})]
     prepare_css(source_files, deps_list=deps_list)
     try:
         process_file(source, out_dir, deps_list=deps_list)

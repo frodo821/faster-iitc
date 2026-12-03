@@ -35,9 +35,21 @@ declare global {
     error(...args: unknown[]): void;
   }
 
+  /**
+   * `window.plugin`: the namespaces of plugins, which they share with each other. A plugin in TypeScript adds its
+   * own, with `declare global { interface IITCPlugins { bookmarks: Bookmarks } }`.
+   */
+  interface IITCPlugins {
+    [key: string]: any;
+  }
+
+  /** What the build passes a plugin as it boots (see pluginwrapper.py), shared with core as `script_info`. */
+  const plugin_info: { script?: { version?: string; name?: string; description?: string }; [key: string]: any };
+
   interface Window {
     // the window properties core and plugins share: declared by their modules as they are converted
     [key: string]: any;
+    plugin: IITCPlugins;
   }
 }
 

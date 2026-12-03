@@ -17,5 +17,5 @@
     "allowUmdGlobalAccess": true,
     "types": ["leaflet", "jquery"]
   },
-  "include": ["core/code/**/*", "core/types/**/*.d.ts"]
+  "include": ["core/code/**/*", "core/types/**/*.d.ts", "plugins/*.ts"]
 }

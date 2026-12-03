@@ -684,7 +684,8 @@ const isPointInPolygon = (polygon: { x: number; y: number }[], point: { x: numbe
  * @returns {number} The team ID corresponding to the team string.
  */
 const getTeamId = (input: string | { team?: string } | null | undefined) => {
-  const teamStr = typeof input === 'string' ? input : input?.team;
+  // a missing team matches no name: includes() and indexOf() take undefined
+  const teamStr = (typeof input === 'string' ? input : input?.team) as string;
   if (window.TEAM_CODENAMES.includes(teamStr)) {
     return window.TEAM_CODENAMES.indexOf(teamStr);
   }

@@ -9,12 +9,20 @@
  * Usage:
  *   node tools/boot-surface.mjs build/local/total-conversion-build.user.js           compare
  *   node tools/boot-surface.mjs build/local/total-conversion-build.user.js --update  record anew
+ *   node tools/boot-surface.mjs build/local/total-conversion-build.user.js --plugins build/local/plugins
+ *     also loads every plugin built, and compares with test/bundle/surface-plugins.json, which adds window.plugin
  */
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const [file, flag] = process.argv.slice(2);
-const SNAPSHOT = new URL('../test/bundle/surface.json', import.meta.url);
+const args = process.argv.slice(2);
+const flag = args.includes('--update') ? '--update' : undefined;
+const pluginsAt = args.indexOf('--plugins');
+const pluginDir = pluginsAt >= 0 ? args[pluginsAt + 1] : undefined;
+const file = args.find((arg, i) => !arg.startsWith('--') && (pluginsAt < 0 || i !== pluginsAt + 1));
+// with the plugins, the surface is compared with a snapshot of its own
+const SNAPSHOT = new URL(`../test/bundle/${pluginDir ? 'surface-plugins.json' : 'surface.json'}`, import.meta.url);
 
 const errors = [];
 const virtualConsole = new VirtualConsole();
@@ -59,15 +67,29 @@ const dom = new JSDOM('<!DOCTYPE html><html><head></head><body></body></html>', 
     };
     w.matchMedia = () => ({ matches: false, addListener() {}, addEventListener() {} });
     w.scrollTo = () => {};
+    // requests of plugins stay pending; not enumerable, so not part of the surface
+    Object.defineProperty(w, 'fetch', { value: () => new Promise(() => {}), writable: true, configurable: true });
     w.onerror = (message) => errors.push(`onerror: ${String(message).slice(0, 200)}`);
   },
 });
 
 const w = dom.window;
-const script = w.document.createElement('script');
-script.textContent = readFileSync(file, 'utf8');
-w.document.body.appendChild(script);
+const run = (path) => {
+  const script = w.document.createElement('script');
+  script.textContent = readFileSync(path, 'utf8');
+  w.document.body.appendChild(script);
+  return script.textContent;
+};
+const scripts = [run(file)];
 await new Promise((resolve) => setTimeout(resolve, 3000));
+// the plugins, by name, after IITC has booted: each sets itself up as it loads
+const plugins = pluginDir
+  ? readdirSync(pluginDir)
+      .filter((name) => name.endsWith('.user.js'))
+      .sort()
+  : [];
+for (const name of plugins) scripts.push(run(join(pluginDir, name)));
+if (plugins.length) await new Promise((resolve) => setTimeout(resolve, 3000));
 
 // what a plugin can tell of a function without calling it: its kind, arity and the enumerable keys of its prototype
 const signature = (fn) => {
@@ -86,8 +108,13 @@ const signature = (fn) => {
 const keys = (object, depth, prefix, out) => {
   for (const key of Object.keys(object).sort()) {
     const value = object[key];
-    out.push(`${prefix}${key}:${typeof value === 'function' ? signature(value) : typeof value}`);
-    if (depth > 0 && value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof w.Node)) keys(value, depth - 1, `${prefix}${key}.`, out);
+    // ids made of a time and a random part (toolbox buttons) differ at each run
+    const name = key.replace(/-\d{10,}-[a-z0-9]+$/, '-<generated>');
+    // a timer is pending or not, depending on when the snapshot is taken
+    const type = /timer$|timeout$|interval$/i.test(key) && (value === undefined || value === null || typeof value === 'number') ? 'timer' : typeof value;
+    out.push(`${prefix}${name}:${typeof value === 'function' ? signature(value) : type}`);
+    if (depth > 0 && value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof w.Node))
+      keys(value, depth - 1, `${prefix}${name}.`, out);
   }
   return out;
 };
@@ -103,6 +130,8 @@ const surface = {
   panes: w.map ? Object.keys(w.map._panes).sort() : [],
   layers: layers.sort(),
   hooks: Object.fromEntries(Object.entries(w._hooks || {}).map(([name, list]) => [name, list.length])),
+  // what plugins give each other
+  plugin: keys(w.plugin || {}, 2, 'plugin.', []),
 };
 w.close();
 
@@ -116,13 +145,14 @@ const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
 const problems = [];
 // a build template left as written: esbuild may have joined it into a longer string, where the build no longer
 // finds it ('...Built: ' + '@build_date@' becoming one string, say)
-const leftover = [...new Set(script.textContent.match(/@(?:include_\w+:[\w./-]+|build_\w+|plugin_id)@/g) || [])];
+const leftover = [...new Set(scripts.join('\n').match(/@(?:include_\w+:[\w./-]+|build_\w+|plugin_id)@/g) || [])];
 for (const template of leftover) problems.push(`build template not filled in: ${template}`);
 if (!surface.booted) problems.push('did not boot (window.iitcLoaded is not set)');
-if (surface.errors.length) problems.push(...surface.errors.map((e) => `error: ${e}`));
-for (const part of ['window', 'IITC', 'L', 'panes', 'layers']) {
+// errors the snapshot also had are known: plugins that cannot run in jsdom
+for (const error of surface.errors) if (!expected.errors.includes(error)) problems.push(`error: ${error}`);
+for (const part of ['window', 'IITC', 'L', 'panes', 'layers', 'plugin']) {
   const now = new Set(surface[part]);
-  const before = new Set(expected[part]);
+  const before = new Set(expected[part] || []);
   for (const key of before) if (!now.has(key)) problems.push(`${part}: missing ${key}`);
   for (const key of now) if (!before.has(key)) problems.push(`${part}: new ${key}`);
 }

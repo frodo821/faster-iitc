@@ -48,13 +48,18 @@ def run_cmds(cmds, source, target):
             ))
 
 
+def script_sources(folder):
+    """The JavaScript and TypeScript sources in a folder, by name."""
+    return sorted(f for f in folder.glob('*') if f.suffix in {'.js', '.ts'} and not f.name.endswith('.d.ts'))
+
+
 def iitc_build(source, outdir, deps_list=None):
     settings.generate_timestamps()
     run_cmds(settings.pre_build, source, outdir)
 
     iitc_script = 'core/total-conversion-build.js'
-    plugin_files = sorted(source.joinpath('plugins').glob('*.js'))
-    css_sources = [source / iitc_script, *sorted((source / 'core' / 'code').glob('*.js')), *plugin_files]
+    plugin_files = script_sources(source / 'plugins')
+    css_sources = [source / iitc_script, *script_sources(source / 'core' / 'code'), *plugin_files]
     build_plugin.prepare_css(css_sources, deps_list=deps_list)
     try:
         build_plugin.process_file(source / iitc_script, outdir, deps_list=deps_list)

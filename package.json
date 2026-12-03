@@ -38,7 +38,7 @@
     "docs": "jsdoc -c jsdoc-conf.json -R README.md -d ./docs",
     "test": "mocha --node-option import=tsx -r test/_mocks.js --exit \"test/**/*.spec.js\"",
     "test:boundary": "mocha --node-option import=tsx -r test/_mocks.js --exit \"test/boundary/*.spec.js\"",
-    "test:bundle": "./build.py local && node tools/boot-surface.mjs build/local/total-conversion-build.user.js",
+    "test:bundle": "./build.py local && node tools/boot-surface.mjs build/local/total-conversion-build.user.js && node tools/boot-surface.mjs build/local/total-conversion-build.user.js --plugins build/local/plugins",
     "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit -p ."
   },
   "browserslist": [

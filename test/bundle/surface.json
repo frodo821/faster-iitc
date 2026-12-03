@@ -322,7 +322,7 @@
   "window.pushPortalGuidPositionCache:function function/0",
   "window.queueMicrotask:function function/1",
   "window.rbush:function function/2 prototype[_adjustParentBBoxes,_all,_allDistMargin,_build,_chooseSplitAxis,_chooseSplitIndex,_chooseSubtree,_condense,_initFormat,_insert,_split,_splitRoot,all,clear,collides,compareMinX,compareMinY,fromJSON,insert,load,remove,search,toBBox,toJSON]",
-  "window.refreshTimeout:number",
+  "window.refreshTimeout:timer",
   "window.registerMarkerForOMS:function function/1",
   "window.releaseEvents:function function/0",
   "window.removeHook:function function/2",
@@ -565,7 +565,7 @@
   "IITC.map.request.refreshStartTime:number",
   "IITC.map.request.renderQueue:object",
   "IITC.map.request.renderQueuePaused:boolean",
-  "IITC.map.request.renderQueueTimer:undefined",
+  "IITC.map.request.renderQueueTimer:timer",
   "IITC.map.request.renderer:object",
   "IITC.map.request.requestedTileCount:number",
   "IITC.map.request.requestedTiles:object",
@@ -573,7 +573,7 @@
   "IITC.map.request.status:object",
   "IITC.map.request.successTileCount:number",
   "IITC.map.request.tileErrorCount:object",
-  "IITC.map.request.timer:number",
+  "IITC.map.request.timer:timer",
   "IITC.map.request.timerExpectedTimeoutTime:number",
   "IITC.map.setup:function function/0",
   "IITC.map.setupVectors:function function/0",
@@ -750,7 +750,7 @@
   "IITC.statusbar.init:function function/0",
   "IITC.statusbar.map:object",
   "IITC.statusbar.map._innerstatusElement:object",
-  "IITC.statusbar.map._timer:undefined",
+  "IITC.statusbar.map._timer:timer",
   "IITC.statusbar.map.getData:function arrow/0",
   "IITC.statusbar.map.render:function arrow/1",
   "IITC.statusbar.map.update:function arrow/0",
@@ -766,7 +766,7 @@
   "IITC.statusbar.portal:object",
   "IITC.statusbar.portal._lastSentData:object",
   "IITC.statusbar.portal._mobileinfoElement:object",
-  "IITC.statusbar.portal._timer:object",
+  "IITC.statusbar.portal._timer:timer",
   "IITC.statusbar.portal.getData:function arrow/1",
   "IITC.statusbar.portal.render:function arrow/1",
   "IITC.statusbar.portal.update:function arrow/1",
@@ -967,5 +967,6 @@
   "portalAdded": 1,
   "portalDetailLoaded": 2,
   "portalSelected": 1
- }
+ },
+ "plugin": []
 }
