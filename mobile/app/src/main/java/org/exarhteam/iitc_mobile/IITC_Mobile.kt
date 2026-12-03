@@ -71,6 +71,8 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
     private lateinit var mIitcWebView: IITC_WebView
     private lateinit var mUserLocation: IITC_UserLocation
     private val mPictureInPicture = IITC_PictureInPicture(this)
+    /** onPause left the WebView running, for picture-in-picture: onStop pauses it */
+    private var mPausePending = false
     private lateinit var mNavigationHelper: IITC_NavigationHelper
     private lateinit var mMapSettings: IITC_MapSettings
     private lateinit var mMapStatus: IITC_MapStatus
@@ -637,6 +639,7 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
 
     override fun onResume() {
         super.onResume()
+        mPausePending = false
         mIitcWebView.resumeTimers()
         mIitcWebView.onResume()
         localizationDelegate.onCreate()
@@ -671,7 +674,10 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
     override fun onPause() {
         super.onPause()
         // in picture-in-picture the map stays live; it pauses once the window closes (onStop)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
+            mPausePending = true
+            return
+        }
         mIitcWebView.pauseTimers()
         mIitcWebView.onPause()
     }
@@ -684,9 +690,13 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
     override fun onStop() {
         super.onStop()
         Log.d("stopping iitcm")
-        // a picture-in-picture window closed: the map did not pause with onPause
-        mIitcWebView.pauseTimers()
-        mIitcWebView.onPause()
+        // a picture-in-picture window closed: the map did not pause with onPause. Only then: timers are paused for
+        // every WebView of the app, and another instance of this activity may already be resumed
+        if (mPausePending) {
+            mPausePending = false
+            mIitcWebView.pauseTimers()
+            mIitcWebView.onPause()
+        }
         mIitcWebView.loadUrl("javascript: window.idleSet();")
         mUserLocation.onStop()
     }

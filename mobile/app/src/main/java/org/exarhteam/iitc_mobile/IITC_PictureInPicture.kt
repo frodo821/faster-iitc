@@ -110,8 +110,18 @@ class IITC_PictureInPicture(private val mIitc: IITC_Mobile) {
             .build()
     }
 
-    // the shape of the map as it is, within what picture-in-picture takes: from 1:2.39 to 2.39:1
+    // the shape the settings choose, square by default
     private fun aspectRatio(): Rational {
+        return when (mIitc.prefs.getString(PREF_ASPECT, "square")) {
+            "portrait" -> Rational(3, 4)
+            "landscape" -> Rational(4, 3)
+            "screen" -> mapAspectRatio()
+            else -> Rational(1, 1)
+        }
+    }
+
+    // the shape of the map as it is, within what picture-in-picture takes: from 1:2.39 to 2.39:1
+    private fun mapAspectRatio(): Rational {
         val view = mIitc.webView
         val width = view.width.coerceAtLeast(1)
         val height = view.height.coerceAtLeast(1)
@@ -131,6 +141,7 @@ class IITC_PictureInPicture(private val mIitc: IITC_Mobile) {
     }
 
     companion object {
+        const val PREF_ASPECT = "pref_pip_aspect"
         private const val ACTION_CONTROL = "org.exarhteam.iitc_mobile.PIP_CONTROL"
         private const val EXTRA_CONTROL = "control"
         private const val CONTROL_FOLLOW = 1

@@ -159,4 +159,16 @@
         <item>66</item>
         <item>50</item>
     </string-array>
+    <string-array name="pref_pip_aspect_titles">
+        <item>@string/pref_pip_aspect_square</item>
+        <item>@string/pref_pip_aspect_portrait</item>
+        <item>@string/pref_pip_aspect_landscape</item>
+        <item>@string/pref_pip_aspect_screen</item>
+    </string-array>
+    <string-array name="pref_pip_aspect_values" translatable="false">
+        <item>square</item>
+        <item>portrait</item>
+        <item>landscape</item>
+        <item>screen</item>
+    </string-array>
 </resources>

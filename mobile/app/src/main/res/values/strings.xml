@@ -143,6 +143,11 @@
     <string name="pip_stop_following">Stop following</string>
     <string name="pip_zoom_in">Zoom in</string>
     <string name="pip_zoom_out">Zoom out</string>
+    <string name="pref_pip_aspect">Picture-in-picture shape</string>
+    <string name="pref_pip_aspect_square">Square</string>
+    <string name="pref_pip_aspect_portrait">Portrait (3:4)</string>
+    <string name="pref_pip_aspect_landscape">Landscape (4:3)</string>
+    <string name="pref_pip_aspect_screen">Same as the map</string>
     <string name="menu_clear_cookies">Clear cookies</string>
     <string name="menu_search">Search</string>
     <string name="menu_open_plugins">Plugins</string>

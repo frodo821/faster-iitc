@@ -83,6 +83,13 @@ class MainSettings : PreferenceFragment() {
         val mode = Integer.parseInt(value!!)
         prefUserLocationMode.summary = resources.getStringArray(R.array.pref_user_location_titles)[mode]
 
+        // picture-in-picture needs Android 8.0 and a device that offers it
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O ||
+            !activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            (findPreference("pref_ui_cat") as PreferenceCategory).removePreference(findPreference("pref_pip_aspect"))
+        }
+
         if (!BuildConfig.ENABLE_CHECK_APP_UPDATES) {
             val updateCheckPref = findPreference("pref_check_for_updates")
             val category = findPreference("pref_mics") as PreferenceCategory

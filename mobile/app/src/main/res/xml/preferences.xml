@@ -32,6 +32,13 @@
                 android:title="@string/pref_webview_zoom"
                 android:entries="@array/pref_webview_zoom"
                 android:entryValues="@array/pref_webview_zoomValues" />
+        <ListPreference
+            android:defaultValue="square"
+            android:entries="@array/pref_pip_aspect_titles"
+            android:entryValues="@array/pref_pip_aspect_values"
+            android:key="pref_pip_aspect"
+            android:summary="%s"
+            android:title="@string/pref_pip_aspect"/>
         <CheckBoxPreference
             android:defaultValue="false"
             android:key="pref_force_desktop"
