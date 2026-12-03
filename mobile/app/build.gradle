@@ -26,7 +26,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId "org.exarhteam.iitc_mobile"
+        applicationId "me.frodo821.iitc_mobile"
         minSdk 21
         targetSdk 36
         versionCode = getVersionCodeTimeStamps()
@@ -42,7 +42,7 @@ android {
         if (System.getenv("CI") ? System.getenv("KEYSTORE_PASS") : rootProject.file("keystore.properties").exists()) {
             release {
                 if (System.getenv("CI")) {
-                    storeFile file("../keystore/android.jks")
+                    storeFile file(System.getenv("KEYSTORE_FILE") ?: "../keystore/android.jks")
                     storePassword System.getenv("KEYSTORE_PASS")
                     keyAlias System.getenv("ALIAS_NAME")
                     keyPassword System.getenv("ALIAS_PASS")

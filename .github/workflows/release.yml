@@ -1,7 +1,8 @@
 name: Release
 
-# A release of the scripts and of the mobile app, unsigned: sign the apk with your own key before installing it
-# (apksigner sign --ks <keystore> IITC_Mobile-<version>-unsigned.apk).
+# A release of the scripts and of the mobile app (me.frodo821.iitc_mobile), signed with the key in the secrets
+# KEYSTORE_BASE64 (the keystore, base64), KEYSTORE_PASS, ALIAS_NAME and ALIAS_PASS. Without them the apk is
+# published unsigned (IITC_Mobile-<version>-unsigned.apk): sign it yourself before installing it.
 # Runs for a pushed tag v*, or by hand for a tag, which is created at the commit run on when it does not exist.
 
 on:
@@ -42,19 +43,40 @@ jobs:
           python-version: '3.12'
       - name: Install dependencies
         run: npm install
-      - name: Build the scripts and the app (no signing key given, so the apk is unsigned)
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no signing key in the secrets: the apk is unsigned"
+          fi
+      - name: Build the scripts and the app
+        env:
+          CI: 'true'
+          KEYSTORE_PASS: ${{ env.KEYSTORE_FILE && secrets.KEYSTORE_PASS || '' }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
         run: ./build.py release
+      - name: Check the signature
+        if: env.KEYSTORE_FILE
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs build/release/IITC_Mobile-release.apk | grep SHA-256
       - name: Package
         working-directory: build/release
         run: |
           VERSION="${TAG#v}"
-          mv IITC_Mobile-release.apk "IITC_Mobile-${VERSION}-unsigned.apk"
+          if [ -n "$KEYSTORE_FILE" ]; then APK="IITC_Mobile-${VERSION}.apk"; else APK="IITC_Mobile-${VERSION}-unsigned.apk"; fi
+          mv IITC_Mobile-release.apk "$APK"
           zip -qr "IITC-${VERSION}.zip" total-conversion-build.user.js plugins
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(build/release/*.zip build/release/*-unsigned.apk build/release/total-conversion-build.user.js)
+          files=(build/release/*.zip build/release/IITC_Mobile-*.apk build/release/total-conversion-build.user.js)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
