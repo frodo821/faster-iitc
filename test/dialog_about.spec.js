@@ -25,7 +25,7 @@ const shown = () =>
 
 const plugins = () => shown().at(-1).items;
 
-describe('About IITC page', () => {
+describe('About Faster IITC page', () => {
   let replaced;
 
   before(() => {
@@ -59,9 +59,9 @@ describe('About IITC page', () => {
   });
 
   it('shows the IITC version and its changelog', () => {
-    const [version, , , , , , changelog] = shown();
+    const [version, , , , , , , changelog] = shown();
 
-    expect(version.text).to.equal('Ingress Intel Total Conversion 0.42.0.20260101.000000 [release]');
+    expect(version.text).to.equal('Faster IITC 0.42.0.20260101.000000 [release]');
     expect(changelog.items).to.deep.equal([{ title: 'Changelog', items: [{ title: '0.42.0', items: [{ title: 'Options window' }] }], collapsed: true }]);
   });
 
@@ -72,7 +72,7 @@ describe('About IITC page', () => {
     window.app = { getVersionName: () => '0.42.0' };
 
     expect(shown()[1].visible).to.be.true;
-    expect(shown()[1].text).to.equal('IITC Mobile 0.42.0');
+    expect(shown()[1].text).to.equal('Faster IITC app 0.42.0');
   });
 
   it('warns when localStorage is almost full', () => {
@@ -132,8 +132,13 @@ describe('About IITC page', () => {
     options._renderPage('about', container);
 
     expect(warn.called).to.be.false;
-    expect(container.querySelector('.iitc-options-text').textContent).to.equal('Ingress Intel Total Conversion 0.42.0.20260101.000000 [release]');
-    expect(container.querySelectorAll('.iitc-options-link')).to.have.lengthOf(2);
+    expect(container.querySelector('.iitc-options-text').textContent).to.equal('Faster IITC 0.42.0.20260101.000000 [release]');
+    // this fork's page, and the IITC-CE it is based on
+    expect([...container.querySelectorAll('.iitc-options-link')].map((link) => link.textContent)).to.deep.equal([
+      'Faster IITC on GitHub',
+      'Based on IITC-CE',
+      'IITC-CE Telegram channel',
+    ]);
     container.remove();
   });
 

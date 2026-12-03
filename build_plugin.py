@@ -63,7 +63,8 @@ def fill_meta(source, plugin_name, dist_path):
                 elif settings.version_timestamp:  # append timestamp only for well-formed version
                     line = line.replace(value, '{ver}.{timestamp}'.format(ver=value, timestamp=settings.build_timestamp()))
             elif key == 'name':
-                if value == 'IITC: Ingress intel map total conversion':
+                # 'Faster IITC: …' here, 'IITC: …' upstream
+                if value.endswith('IITC: Ingress intel map total conversion'):
                     is_main = True
                 else:
                     line = line.replace(value, 'IITC plugin: ' + value)

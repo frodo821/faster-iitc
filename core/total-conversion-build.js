@@ -1,7 +1,7 @@
 // @author         jonatkins
-// @name           IITC: Ingress intel map total conversion
+// @name           Faster IITC: Ingress intel map total conversion
 // @version        0.43.2
-// @description    Total conversion for the ingress intel map.
+// @description    Total conversion for the ingress intel map. Faster IITC, a fork of IITC-CE.
 // @run-at         document-end
 
 /* global plugin_info, PLAYER -- eslint */

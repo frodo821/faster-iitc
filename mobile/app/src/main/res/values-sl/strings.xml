@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notice_info">&lt;p&gt;Namig: Alternativni načini odpiranja zaslona z informacijami: &lt;p&gt; • tapni in sekundo pridrži portal &lt;br&gt; • tapni na levi polovici vrstice stanja &lt;br&gt;</string>
-    <string name="pref_about_text">&lt;h1&gt;Intel Total Conversion Mobile &lt;/h1&gt; &lt;p&gt;&lt;b&gt; Različica aplikacije: ${build_version} &lt;/b&gt; &lt;br&gt; &lt;b&gt; Različica IITC: ${iitc_version} &lt;/b&gt; &lt;p&gt; &lt; b&gt; avtorjev ${cradle_link}, ${fkloft_link} in sodelavcev &lt;/b&gt;&lt;p&gt;&lt;b&gt; Ikona avtorja ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC Mobile&lt;/b&gt; je optimizirani mobilni brskalnik za uporabniške skripte &lt;i&gt; Ingress Intel Total Conversion (IITC) &lt;/i&gt;. &lt;h3&gt; Družba: &lt;/h3&gt; • Obišči ${website_link} za nove izdaje in namizno različico.&lt;br&gt; • Sledi kanalu Telegram ${tg_iitc_news_link} za objave in se pridruži klepetu ${tg_iitc_group_link}. &lt;br&gt; • Pridruži se skupnosti ${reddit_iitc_link} Reddit - mestu, kjer lahko zaprosiš za pomoč in se pogovoriš z drugimi uporabniki. &lt;br&gt; • Poročaj o težavah in predlagajte izboljšave na spletni strani ${bugtracker_link}. &lt;br&gt; &lt;h3&gt; Razvijalci: &lt;/h3&gt; ${ github_iitc_link} na Githubu. &lt;h3&gt; Licenca IITC: &lt;/h3&gt; ${ISC_license_text}</string>
-    <string name="pref_about_title">O IITC Mobile</string>
+    <string name="pref_about_text">&lt;h1&gt;Intel Total Conversion Mobile &lt;/h1&gt; &lt;p&gt;&lt;b&gt; Različica aplikacije: ${build_version} &lt;/b&gt; &lt;br&gt; &lt;b&gt; Različica IITC: ${iitc_version} &lt;/b&gt; &lt;p&gt; &lt; b&gt; avtorjev ${cradle_link}, ${fkloft_link} in sodelavcev &lt;/b&gt;&lt;p&gt;&lt;b&gt; Ikona avtorja ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;Faster IITC&lt;/b&gt; je optimizirani mobilni brskalnik za uporabniške skripte &lt;i&gt; Ingress Intel Total Conversion (IITC) &lt;/i&gt;. &lt;h3&gt; Družba: &lt;/h3&gt; • Obišči ${website_link} za nove izdaje in namizno različico.&lt;br&gt; • Sledi kanalu Telegram ${tg_iitc_news_link} za objave in se pridruži klepetu ${tg_iitc_group_link}. &lt;br&gt; • Pridruži se skupnosti ${reddit_iitc_link} Reddit - mestu, kjer lahko zaprosiš za pomoč in se pogovoriš z drugimi uporabniki. &lt;br&gt; • Poročaj o težavah in predlagajte izboljšave na spletni strani ${bugtracker_link}. &lt;br&gt; &lt;h3&gt; Razvijalci: &lt;/h3&gt; ${ github_iitc_link} na Githubu. &lt;h3&gt; Licenca IITC: &lt;/h3&gt; ${ISC_license_text}</string>
+    <string name="pref_about_title">O Faster IITC</string>
     <string name="iitc_website">Spletna stran IITC</string>
     <string name="bugtracker">sledilnik hroščev</string>
     <string name="download_description">Prenos najnovejšega paketa Intel…</string>
@@ -15,7 +15,7 @@
     <string name="activity_share_to_clipboard">Kopirati v odložišče</string>
     <string name="activity_share">Pošilji preko…</string>
     <string name="activity_plugins">Vtičniki IITC</string>
-    <string name="activity_settings">Nastavitve IITC Mobile</string>
+    <string name="activity_settings">Nastavitve Faster IITC</string>
     <string name="debug_run">Začni</string>
     <string name="clear_log">Počisti dnevnik</string>
     <string name="toggle_map">Preklopi vidnost zemljevida</string>
@@ -26,7 +26,7 @@
     <string name="pref_dex_desktop">Podpirati Samsung DeX Mode</string>
     <string name="pref_force_desktop_sum">Lepo za tablične računalnike, na telefonih se izgleda slabše</string>
     <string name="pref_force_desktop">Uporabljati namizno različico</string>
-    <string name="pref_fullscreen_sum">Kateri elementi naj bodo skriti v celozaslonskem načinu. Opomba: IITCm je še vedno mogoče upravljati preko Navigacijske Vrstice</string>
+    <string name="pref_fullscreen_sum">Kateri elementi naj bodo skriti v celozaslonskem načinu. Opomba: Faster IITC je še vedno mogoče upravljati preko Navigacijske Vrstice</string>
     <string name="pref_fullscreen">Konfigurirati celozaslonski način</string>
     <string name="pref_user_zoom_sum">Prikazati gumbe +/- tudi na napravah, ki podpirajo več dotikov.</string>
     <string name="pref_user_zoom">Pokaži kontrolo povečave</string>
@@ -40,7 +40,7 @@
     <string name="pref_misc_cat">Razno</string>
     <string name="pref_ui_cat">Uporabniški vmesnik</string>
     <string name="notice_sharing">&lt;p&gt; Z &lt;em&gt;Skupna raba portala&lt;/em&gt; lahko: &lt;p&gt; • pošlješ povezavona portal drugim ljudi&lt;br&gt; &lt;br&gt; • si ogledaš položaj izbranega portala v drugi aplikaciji &lt;br&gt; • odpreš povezavo na portal v spletnem brskalniku &lt;br&gt; &lt;p&gt; Namig: Z izbiro Google Zemljevidov (ali katere koli druge nameščene navigacijske programske opreme) lahko hitro odprete izbrani portal. &lt;p&gt;Ti namigi veljajo tudi za &lt;em&gt;trajno povezavo&lt;/em&gt;.</string>
-    <string name="notice_extplugins">&lt;p&gt;Namig: &lt;p&gt;IITC Mobile lahko naloži tudi zunanje vtičnike! &lt;p&gt;Dodaj jih tako, da klikneš ikono (+) zgoraj desno. Datoteke vtičnikov se morajo končati z \'.user.js\' in se kopirajo v &lt;b&gt;%1$s&lt;/b&gt;</string>
+    <string name="notice_extplugins">&lt;p&gt;Namig: &lt;p&gt;Faster IITC lahko naloži tudi zunanje vtičnike! &lt;p&gt;Dodaj jih tako, da klikneš ikono (+) zgoraj desno. Datoteke vtičnikov se morajo končati z \'.user.js\' in se kopirajo v &lt;b&gt;%1$s&lt;/b&gt;</string>
     <string name="sign_in_action">Prijava</string>
     <string name="password">Geslo</string>
     <string name="username">Uporabniško ime</string>
@@ -54,7 +54,7 @@
     <string name="login_failed">Prijava ni uspela.</string>
     <string name="choose_account_to_login">Izberi račun za prijavo</string>
     <string name="menu_delete">Izbriši</string>
-    <string name="install_dialog_msg">&lt;p&gt;IITCm je bil pozvan, da namesti naslednjo datoteko javascript: &lt;p&gt; %1$s &lt;p&gt; &lt;b&gt; Previdno: &lt;/b&gt; Javascript iz zunanjih virov lahko vsebuje škodljivo kodo (vohunske programske opreme itd.)! &lt;p&gt; Ali si prepričan, da želiš nadaljevati?</string>
+    <string name="install_dialog_msg">&lt;p&gt;Faster IITC je bil pozvan, da namesti naslednjo datoteko javascript: &lt;p&gt; %1$s &lt;p&gt; &lt;b&gt; Previdno: &lt;/b&gt; Javascript iz zunanjih virov lahko vsebuje škodljivo kodo (vohunske programske opreme itd.)! &lt;p&gt; Ali si prepričan, da želiš nadaljevati?</string>
     <string name="install_dialog_top">Želiš namestiti zunanji vtičnik\?</string>
     <string name="label_overlay_layers">Prekrivne plasti</string>
     <string name="label_base_layer">Osnovni sloj</string>
@@ -76,7 +76,7 @@
     <string name="plugins_permission_granted">Dovoljenje dano. Prosimo, ponovi dejanje.</string>
     <string name="plugins_permission_denied">Dovoljenje zavrnjeno. Vtičnikov ne morete dodati.</string>
     <string name="show_appintro_screen_title">Pokaži uvodni zaslon</string>
-    <string name="appintro_plugins_description">Zdaj lahko začnete uporabljati IITC-CE.
+    <string name="appintro_plugins_description">Zdaj lahko začnete uporabljati Faster IITC.
 \n
 \n Toda glavna prednost pred uradnim zemljevidom Intel Ingress je obilica vtičnikov, ki širijo zmogljivosti.
 \n
@@ -92,7 +92,7 @@
 \n Nekateri vtičniki (npr. <i> seznam portalov </i> in <i> zaznamki </i>) so zdaj prikazani v <i> Predalu za krmarjenje </i> za hiter dostop.
 \n Ne bodo več prikazani v podoknu z informacijami. </string>
     <string name="appintro_navigation_title">Navigacija</string>
-    <string name="appintro_location_description">Za enostavno navigacijo IITC-CE Mobile potrebuje dovoljenje za dostop do vaše lokacije.
+    <string name="appintro_location_description">Za enostavno navigacijo Faster IITC potrebuje dovoljenje za dostop do vaše lokacije.
 \n
 \n A brez skrbi: podatkov o vaši lokaciji ne pošiljamo nikamor.</string>
     <string name="appintro_location_title">Dovoljenje za lokacijo</string>
@@ -128,12 +128,12 @@
     <string name="pref_secure_updates">Zahtevaj varne posodobitve</string>
     <string name="pref_force_plugin_update_sum">Posodobi vse omogočene uporabniške vtičnike</string>
     <string name="pref_force_plugin_update">Prisilno posodabljanje vtičnika</string>
-    <string name="pref_update_plugins_interval_sum">Kako pogosto naj IITCm išče nove različice vtičnikov</string>
+    <string name="pref_update_plugins_interval_sum">Kako pogosto naj Faster IITC išče nove različice vtičnikov</string>
     <string name="pref_update_plugins_interval">Konfiguriraj interval posodobitve vtičnika</string>
     <string name="pref_update_plugins_cat">Posodobitve uporabniškega vtičnika</string>
-    <string name="pref_android_menu_sum">Preklopi vidnost vnosov v meniju IITCm</string>
-    <string name="pref_android_menu">Konfiguriraj meni IITCm</string>
-    <string name="pref_fake_user_agent_sum">Naj bo IITCm prikazan kot namizni brskalnik za spletno mesto Intel. Opomba: Če želite samo uporabiti namizni način, uporabite nastavitev »prisilno namizni način«</string>
+    <string name="pref_android_menu_sum">Preklopi vidnost vnosov v meniju Faster IITC</string>
+    <string name="pref_android_menu">Konfiguriraj meni Faster IITC</string>
+    <string name="pref_fake_user_agent_sum">Naj bo Faster IITC prikazan kot namizni brskalnik za spletno mesto Intel. Opomba: Če želite samo uporabiti namizni način, uporabite nastavitev »prisilno namizni način«</string>
     <string name="pref_fake_user_agent">Lažni uporabniški agent</string>
     <string name="pref_disable_splash">Onemogoči začetni zaslon</string>
     <string name="pref_enable_dev_mode_sum">Če je omogočeno, se bodo vsi viri IITC naložili iz zunanjega pomnilnika naprave Android. Kopirajte vse vire iz $IITC_folder/build/mobile/ na /sdcard /IITC_Mobile/dev/.</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="toggle_map">Canvia la visibilitat del mapa</string>
     <string name="clear_log">Esborra el registre</string>
-    <string name="install_dialog_msg">&lt;p&gt;S\'ha sol·licitat a l\'IITCm d\'instal·lar aquest fitxer javascript: &lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;Vés amb compte:&lt;/b&gt; el javascript de fonts externes pot contenir codi perillós (spyware etc.)! &lt;p&gt;Segur que vols continuar?</string>
+    <string name="install_dialog_msg">&lt;p&gt;S\'ha sol·licitat a l\'Faster IITC d\'instal·lar aquest fitxer javascript: &lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;Vés amb compte:&lt;/b&gt; el javascript de fonts externes pot contenir codi perillós (spyware etc.)! &lt;p&gt;Segur que vols continuar?</string>
     <string name="install_dialog_top">Vols instal·lar un plugin extern\?</string>
     <string name="label_overlay_layers">Capes addicionals</string>
     <string name="label_base_layer">Capa base</string>
@@ -38,12 +38,12 @@
     <string name="pref_secure_updates">Exigeix actualitzacions segures</string>
     <string name="pref_force_plugin_update_sum">Actualitza tots els plugins d\'usuari activats</string>
     <string name="pref_force_plugin_update">Força l\'actualització dels plugins</string>
-    <string name="pref_update_plugins_interval_sum">Amb quina freqüència l\'IITCm hauria de cercar noves versions dels plugins</string>
+    <string name="pref_update_plugins_interval_sum">Amb quina freqüència l\'Faster IITC hauria de cercar noves versions dels plugins</string>
     <string name="pref_update_plugins_interval">Configura l\'interval de les actualitzacions dels plugins</string>
     <string name="pref_update_plugins_cat">Actualitzacions dels plugins d\'usuari</string>
-    <string name="pref_android_menu_sum">Canvia la visibilitat de les opcions del menú d\'IITCm</string>
-    <string name="pref_android_menu">Configura el menú d\'IITCm</string>
-    <string name="pref_fake_user_agent_sum">Fes que IITCm aparegui com un navegador d\'escriptori al lloc web de l\'intel. Nota: si només vols activar el mode d\'escriptori, fes servir l\'opció \'força el mode d\'escriptori\'</string>
+    <string name="pref_android_menu_sum">Canvia la visibilitat de les opcions del menú d\'Faster IITC</string>
+    <string name="pref_android_menu">Configura el menú d\'Faster IITC</string>
+    <string name="pref_fake_user_agent_sum">Fes que Faster IITC aparegui com un navegador d\'escriptori al lloc web de l\'intel. Nota: si només vols activar el mode d\'escriptori, fes servir l\'opció \'força el mode d\'escriptori\'</string>
     <string name="pref_fake_user_agent">Simula l\'agent d\'usuari</string>
     <string name="pref_disable_splash">Desactiva la pantalla de benvinguda</string>
     <string name="pref_enable_dev_mode_sum">Si s\'activa, totes les fonts d\'IITC es carregaran de l\'emmagatzematge extern del dispositiu Android. Si us plau, copia totes les fonts d\'$IITC_folder/build/mobile/ a /sdcard/IITC_Mobile/dev/.</string>
@@ -58,7 +58,7 @@
     <string name="pref_dex_desktop">Suporta el mode Samsung DeX</string>
     <string name="pref_force_desktop_sum">Funciona bé en tablets, es veu malament en mòbils</string>
     <string name="pref_force_desktop">Força el mode d\'escriptori</string>
-    <string name="pref_fullscreen_sum">Quins elements s\'haurien d\'amagar en el mode de pantalla completa. Nota: l\'IITCm es pot controlar amb els calaixos de navegació</string>
+    <string name="pref_fullscreen_sum">Quins elements s\'haurien d\'amagar en el mode de pantalla completa. Nota: l\'Faster IITC es pot controlar amb els calaixos de navegació</string>
     <string name="pref_fullscreen">Configura el mode de pantalla completa</string>
     <string name="pref_user_zoom_sum">Mostra els botons +/- fins i tot en dispositius multitàctils.</string>
     <string name="pref_user_zoom">Mostra els controls de zoom</string>
@@ -72,10 +72,10 @@
     <string name="pref_misc_cat">Miscel·lani</string>
     <string name="pref_ui_cat">Interfície d\'usuari</string>
     <string name="notice_sharing">&lt;p&gt;Amb &lt;em&gt;comparteix portal&lt;/em&gt; pots: &lt;p&gt; • enviar l\'enllaç del portal a altra gent&lt;br&gt; • veure la ubicació del portal seleccionat en una altra aplicació&lt;br&gt; • obrir l\'enllaç del portal en un navegador web&lt;br&gt; &lt;p&gt;Pista: seleccionant Google Maps (o una altra aplicació de navgació), pots navegar cap al portal seleccionat. &lt;p&gt;Pots fer el mateix amb el &lt;em&gt;permalink&lt;/em&gt;.</string>
-    <string name="notice_extplugins">&lt;p&gt;Pista: &lt;p&gt;L\'IITC Mobile també pot carregar plugins externs! &lt;p&gt;Afegeix-los fent clic a la icona (+) del cantó superior dret. Els fitxers de plugin han d\'acabar amb \'.user.js\' i són copiats a &lt;b&gt;%1$s&lt;/b&gt;</string>
+    <string name="notice_extplugins">&lt;p&gt;Pista: &lt;p&gt;L\'Faster IITC també pot carregar plugins externs! &lt;p&gt;Afegeix-los fent clic a la icona (+) del cantó superior dret. Els fitxers de plugin han d\'acabar amb \'.user.js\' i són copiats a &lt;b&gt;%1$s&lt;/b&gt;</string>
     <string name="notice_info">&lt;p&gt;Pista: maneres alternatives d\'obrir la pantalla d\'informació: &lt;p&gt; • toca i mantén un portal durant un segon&lt;br&gt; • toca la meitat esquerra de la barra d\'estat&lt;br&gt;</string>
-    <string name="pref_about_text">&lt;h1&gt;Ingress Intel Total Conversion Mobile&lt;/h1&gt; &lt;p&gt;&lt;b&gt;Versió de compilació: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;Versió d\'IITC: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;per ${cradle_link}, ${fkloft_link} i contribuïdors&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icona per ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC Mobile&lt;/b&gt; és un navegador mòbil optimitzat per a l\'userscript &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt;. &lt;h3&gt;Comunitat:&lt;/h3&gt; • Visita la ${website_link} per noves versions i la versió d\'escriptori.&lt;br&gt; • Segueix el canal de Telegram ${tg_iitc_news_link} per anuncis i uneix-te al xat ${tg_iitc_group_link}.&lt;br&gt; • Uneix-te a la comunitat de Reddit ${reddit_iitc_link} - un lloc per demanar ajuda i discutir amb altres usuaris.&lt;br&gt; • Informa de problemes i proposa millores al ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Desenvolupadors:&lt;/h3&gt; ${github_iitc_link} a GitHub. &lt;h3&gt;Llicència IITC:&lt;/h3&gt; ${ISC_license_text}</string>
-    <string name="pref_about_title">Sobre l\'IITC Mobile</string>
+    <string name="pref_about_text">&lt;h1&gt;Faster IITC&lt;/h1&gt; &lt;p&gt;&lt;b&gt;Versió de compilació: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;Versió d\'IITC: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;per ${cradle_link}, ${fkloft_link} i contribuïdors&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icona per ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;Faster IITC&lt;/b&gt; és un navegador mòbil optimitzat per a l\'userscript &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt;. &lt;h3&gt;Comunitat:&lt;/h3&gt; • Visita la ${website_link} per noves versions i la versió d\'escriptori.&lt;br&gt; • Segueix el canal de Telegram ${tg_iitc_news_link} per anuncis i uneix-te al xat ${tg_iitc_group_link}.&lt;br&gt; • Uneix-te a la comunitat de Reddit ${reddit_iitc_link} - un lloc per demanar ajuda i discutir amb altres usuaris.&lt;br&gt; • Informa de problemes i proposa millores al ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Desenvolupadors:&lt;/h3&gt; ${github_iitc_link} a GitHub. &lt;h3&gt;Llicència IITC:&lt;/h3&gt; ${ISC_license_text}</string>
+    <string name="pref_about_title">Sobre l\'Faster IITC</string>
     <string name="download_description">Baixa el darrer paquet d\'intel…</string>
     <string name="close">Tanca</string>
     <string name="version">Versió per imprimir</string>
@@ -86,6 +86,6 @@
     <string name="activity_share_to_clipboard">Copia al porta-retalls</string>
     <string name="activity_share">Comparteix amb…</string>
     <string name="activity_plugins">Plugins d\'IITC</string>
-    <string name="activity_settings">Configuració d\'IITC Mobile</string>
+    <string name="activity_settings">Configuració d\'Faster IITC</string>
     <string name="debug_run">Inicia</string>
 </resources>

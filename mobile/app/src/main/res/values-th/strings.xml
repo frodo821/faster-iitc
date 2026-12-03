@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="install_dialog_msg">&lt;p&gt;IITCm ได้รับการร้องขอให้ติดตั้งไฟล์จาวาสคริปต์ต่อไปนี้: &lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;ระวัง:&lt;/b&gt; จาวาสคริปต์จากแหล่งภายนอก อาจมีรหัสที่เป็นอันตราย (สปายแวร์ ฯลฯ )! &lt;p&gt;คุณแน่ใจหรือว่าต้องการดำเนินการต่อ?</string>
+    <string name="install_dialog_msg">&lt;p&gt;Faster IITC ได้รับการร้องขอให้ติดตั้งไฟล์จาวาสคริปต์ต่อไปนี้: &lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;ระวัง:&lt;/b&gt; จาวาสคริปต์จากแหล่งภายนอก อาจมีรหัสที่เป็นอันตราย (สปายแวร์ ฯลฯ )! &lt;p&gt;คุณแน่ใจหรือว่าต้องการดำเนินการต่อ?</string>
     <string name="install_dialog_top">ติดตั้งปลั๊กอินจากภายนอกหรือไม่\?</string>
     <string name="pref_plugins_sum">ปลั๊กอินขยาย/แก้ไขประสบการณ์ IITC ปลั๊กอินส่วนใหญ่ที่รู้จักจาก IITC สำหรับเดสก์ทอป สามารถค้นหาได้ที่นี่</string>
     <string name="tab_browser">Intel</string>
@@ -37,12 +37,12 @@
     <string name="pref_secure_updates">ต้องการการอัพเดทที่ปลอดภัย</string>
     <string name="pref_force_plugin_update_sum">อัปเดตปลั๊กอินผู้ใช้ที่เปิดใช้งานทั้งหมด</string>
     <string name="pref_force_plugin_update">บังคับให้อัปเดตปลั๊กอิน</string>
-    <string name="pref_update_plugins_interval_sum">IITCm ควรค้นหาปลั๊กอินเวอร์ชันใหม่บ่อยเพียงใด</string>
+    <string name="pref_update_plugins_interval_sum">Faster IITC ควรค้นหาปลั๊กอินเวอร์ชันใหม่บ่อยเพียงใด</string>
     <string name="pref_update_plugins_interval">กำหนดค่าช่วงเวลาการอัปเดตปลั๊กอิน</string>
     <string name="pref_update_plugins_cat">ปรับปรุงปลั๊กอินของผู้ใช้</string>
-    <string name="pref_android_menu_sum">สลับการแสดงผลของรายการเมนู IITCm</string>
-    <string name="pref_android_menu">กำหนดค่าเมนู IITCm</string>
-    <string name="pref_fake_user_agent_sum">ใช้ IITCm ปรากฏเป็นเบราว์เซอร์เดสก์ท็อปสำหรับไซต์ intel หมายเหตุ: หากต้องการใช้โหมดเดสก์ท็อปให้ใช้การตั้งค่า \'บังคับโหมดเดสก์ท็อป\'</string>
+    <string name="pref_android_menu_sum">สลับการแสดงผลของรายการเมนู Faster IITC</string>
+    <string name="pref_android_menu">กำหนดค่าเมนู Faster IITC</string>
+    <string name="pref_fake_user_agent_sum">ใช้ Faster IITC ปรากฏเป็นเบราว์เซอร์เดสก์ท็อปสำหรับไซต์ intel หมายเหตุ: หากต้องการใช้โหมดเดสก์ท็อปให้ใช้การตั้งค่า \'บังคับโหมดเดสก์ท็อป\'</string>
     <string name="pref_fake_user_agent">ใช้งานร่างเงา</string>
     <string name="pref_disable_splash">ปิดการใช้งาน Splash Screen</string>
     <string name="pref_enable_dev_mode_sum">หากเปิดใช้งาน, แหล่งที่มาของ IITC ทั้งหมดจะถูกโหลดจากที่จัดเก็บข้อมูลภายนอกของอุปกรณ์ Android โปรดคัดลอกแหล่งที่มาทั้งหมดจาก $IITC_folder/build/mobile/ to /sdcard/IITC_Mobile/dev/.</string>
@@ -57,7 +57,7 @@
     <string name="pref_dex_desktop">รองรับ Samsung DeX</string>
     <string name="pref_force_desktop_sum">แสดงผลได้ดีบนแท็บเล็ต, แสดงผลได้แย่บนสมาร์ทโฟน</string>
     <string name="pref_force_desktop">บังคับใช้โหมดเดสก์ท็อป</string>
-    <string name="pref_fullscreen_sum">องค์ประกอบใดที่ควรซ่อนในโหมดเต็มหน้าจอ หมายเหตุ: IITCm ยังคงสามารถควบคุมได้ผ่านทาง Navigation Drawers</string>
+    <string name="pref_fullscreen_sum">องค์ประกอบใดที่ควรซ่อนในโหมดเต็มหน้าจอ หมายเหตุ: Faster IITC ยังคงสามารถควบคุมได้ผ่านทาง Navigation Drawers</string>
     <string name="pref_fullscreen">กำหนดค่าโหมดเต็มหน้าจอ</string>
     <string name="pref_user_zoom_sum">แสดงปุ่ม +/- แม้ในอุปกรณ์ที่รองรับมัลติทัช</string>
     <string name="pref_user_zoom">แสดงปุ่มควบคุมการซูม</string>
@@ -70,10 +70,10 @@
     <string name="pref_misc_cat">อื่น ๆ</string>
     <string name="pref_ui_cat">UI</string>
     <string name="notice_sharing">&lt;p&gt;กับ&lt;em&gt;แชร์ portal&lt;/em&gt; คุณสามารถ: &lt;p&gt; • ส่งลิงค์พอร์ทัลไปยังบุคคลอื่น &lt;br&gt; • ดูตำแหน่งของพอร์ทัลที่เลือกในแอพอื่นๆ &lt;br&gt; • เปิดลิงก์พอร์ทัลในเว็บเบราว์เซอร์&lt;br&gt; &lt;p&gt;Hint: โดยการเลือก Google Maps (หรือซอฟต์แวร์นำทางอื่น ๆ ที่ติดตั้ง) คุณสามารถนำทางไปยังพอร์ทัลที่เลือกได้อย่างรวดเร็ว&lt;p&gt;คำแนะนำเหล่านี้ยังใช้กับ &lt;em&gt;permalink&lt;/em&gt;.</string>
-    <string name="notice_extplugins">&lt;p&gt;Hint: &lt;p&gt;IITC Mobile สามารถโหลดปลั๊กอินภายนอกด้วยเช่นกัน! &lt;p&gt; เพิ่มโดยคลิกที่ไอคอน (+) ที่ด้านบนขวา ไฟล์ปลั๊กอินจะต้องลงท้ายด้วย \'.user.js\' และคัดลอกไปที่ &lt;b&gt;%1$s&lt;/b&gt;</string>
+    <string name="notice_extplugins">&lt;p&gt;Hint: &lt;p&gt;Faster IITC สามารถโหลดปลั๊กอินภายนอกด้วยเช่นกัน! &lt;p&gt; เพิ่มโดยคลิกที่ไอคอน (+) ที่ด้านบนขวา ไฟล์ปลั๊กอินจะต้องลงท้ายด้วย \'.user.js\' และคัดลอกไปที่ &lt;b&gt;%1$s&lt;/b&gt;</string>
     <string name="notice_info">&lt;p&gt;Hint: วิธีอื่นในการเปิด หน้าจอข้อมูล: &lt;p&gt; • แตะพอร์ทัลค้างไว้หนึ่งวินาที&lt;br&gt; •แตะที่ทางซ้ายของแถบสถานะ&lt;br&gt;</string>
-    <string name="pref_about_text">&lt;h1&gt;Ingress Intel Total Conversion Mobile&lt;/h1&gt; &lt;p&gt;&lt;b&gt;เวอร์ชั่นบิลด์: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;IITCเวอร์ชั่น: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;by ${cradle_link}, ${fkloft_link} และผู้มีส่วนร่วม&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icon by ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC Mobile&lt;/b&gt; เป็นเบราว์เซอร์มือถือที่เหมาะสำหรับ &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt; userscript. &lt;h3&gt;คอมมูนิตี้:&lt;/h3&gt; •เยี่ยมชม ${website_link} สำหรับรุ่นใหม่ และรุ่นเดสก์ท็อป&lt;br&gt; • ติดตามได้ที่ ${tg_iitc_news_link} Telegram channel สำหรับข่าวสาร และเข้าร่วม ${tg_iitc_group_link}พูดคุย&lt;br&gt; • เข้าร่วม ${reddit_iitc_link} Reddit community - สถานที่สำหรับขอความช่วยเหลือ และพูดคุยกับผู้ใช้อื่นๆ.&lt;br&gt; • รายงานปัญหา และเสนอการปรับปรุงได้ที่ ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Developers:&lt;/h3&gt; ${github_iitc_link} on Github. &lt;h3&gt;IITC Licence:&lt;/h3&gt; ${ISC_license_text}</string>
-    <string name="pref_about_title">เกี่ยวกับ IITC Mobile</string>
+    <string name="pref_about_text">&lt;h1&gt;Faster IITC&lt;/h1&gt; &lt;p&gt;&lt;b&gt;เวอร์ชั่นบิลด์: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;IITCเวอร์ชั่น: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;by ${cradle_link}, ${fkloft_link} และผู้มีส่วนร่วม&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icon by ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;Faster IITC&lt;/b&gt; เป็นเบราว์เซอร์มือถือที่เหมาะสำหรับ &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt; userscript. &lt;h3&gt;คอมมูนิตี้:&lt;/h3&gt; •เยี่ยมชม ${website_link} สำหรับรุ่นใหม่ และรุ่นเดสก์ท็อป&lt;br&gt; • ติดตามได้ที่ ${tg_iitc_news_link} Telegram channel สำหรับข่าวสาร และเข้าร่วม ${tg_iitc_group_link}พูดคุย&lt;br&gt; • เข้าร่วม ${reddit_iitc_link} Reddit community - สถานที่สำหรับขอความช่วยเหลือ และพูดคุยกับผู้ใช้อื่นๆ.&lt;br&gt; • รายงานปัญหา และเสนอการปรับปรุงได้ที่ ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Developers:&lt;/h3&gt; ${github_iitc_link} on Github. &lt;h3&gt;IITC Licence:&lt;/h3&gt; ${ISC_license_text}</string>
+    <string name="pref_about_title">เกี่ยวกับ Faster IITC</string>
     <string name="download_description">กำลังดาวน์โหลดแพคเกจ Intel ล่าสุด …</string>
     <string name="close">ปิด</string>
     <string name="version">พิมพ์เวอร์ชั่น</string>
@@ -84,11 +84,11 @@
     <string name="activity_share_to_clipboard">คัดลอกไปที่คลิปบอร์ด</string>
     <string name="activity_share">แชร์ผ่าน…</string>
     <string name="activity_plugins">ปลั๊กอิน IITC</string>
-    <string name="activity_settings">การตั้งค่า IITC Mobile</string>
+    <string name="activity_settings">การตั้งค่า Faster IITC</string>
     <string name="debug_run">กำลังทำงาน</string>
     <string name="clear_log">ล้างการบันทึกข้อมูล</string>
     <string name="toggle_map">สลับการแสดงแผนที่</string>
-    <string name="appintro_plugins_description">คุณสามารถเริ่มใช้ IITC-CE ได้แล้ว!
+    <string name="appintro_plugins_description">คุณสามารถเริ่มใช้ Faster IITC ได้แล้ว!
 \n
 \n แต่ข้อได้เปรียบหลักของแผนที่ Intel Ingress ดั่งเดิม คือปลั๊กอินมากมายที่ขยายขีดความสามารถ
 \n
@@ -113,7 +113,7 @@
 \n
 \n ปลั๊กอินบางตัว (เช่น <i> รายการพอร์ทัล </i> และ <i> บุ๊กมาร์ก </i>) จะปรากฏใน <i> ลิ้นชักการนำทาง </i> เพื่อการเข้าถึงที่รวดเร็ว
 \n จะไม่ปรากฏในบานหน้าต่างข้อมูลอีกต่อไป </string>
-    <string name="appintro_location_description">IITC-CE Mobile ต้องได้รับอนุญาตในการเข้าถึงตำแหน่งของคุณ เพื่อความสะดวกในการนำทาง
+    <string name="appintro_location_description">Faster IITC ต้องได้รับอนุญาตในการเข้าถึงตำแหน่งของคุณ เพื่อความสะดวกในการนำทาง
 \n
 \n แต่ไม่ต้องกังวล เราจะไม่ส่งข้อมูลเกี่ยวกับตำแหน่งของคุณไปยังที่ใดก็ตาม</string>
     <string name="appintro_layers_description"> ปัดจากขอบด้านขวาของหน้าจอ (หรือคลิกไอคอนตัวเลือกเลเยอร์ใน Action Bar) เพื่อทำให้เกิด <i> Layer Drawer </i>
@@ -157,6 +157,6 @@
     <string name="pref_webview_zoom_sum">ส่งผลต่อขนาดตัวอักษร/ข้อความในแผงข้อมูล การสื่อสาร หน้าต่างป๊อปอัป บลาบลาบลา.…</string>
     <string name="menu_plugins_add_url">เพิ่มปลั๊กอินด้วยลิงค์ URL</string>
     <string name="update_notifications_channel_name">อัปเดตการแจ้งเตือน</string>
-    <string name="update_notifications_title">IITC Mobile เวอร์ชันใหม่มาแล้ว</string>
+    <string name="update_notifications_title">Faster IITC เวอร์ชันใหม่มาแล้ว</string>
     <string name="update_notifications_action_hide_forever">ซ่อนถาวร</string>
 </resources>

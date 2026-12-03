@@ -3,7 +3,7 @@
     <string name="toggle_map">Toggle map visibility</string>
     <string name="clear_log">Clear log</string>
     <string name="debug_run">Run</string>
-    <string name="activity_settings">IITC Mobile Settings</string>
+    <string name="activity_settings">Faster IITC Settings</string>
     <string name="activity_plugins">IITC Plugins</string>
     <string name="activity_share">Share using…</string>
     <string name="activity_share_to_clipboard">Copy to clipboard</string>
@@ -16,11 +16,11 @@
     <string name="download_description">Downloading latest intel package…</string>
     <string name="bugtracker">bugtracker</string>
     <string name="iitc_website">IITC website</string>
-    <string name="pref_about_title">About IITC Mobile</string>
+    <string name="pref_about_title">About Faster IITC</string>
     <!-- Use CDATA to prevent android from parsing html tags....we are doing this with Html.fromHtml() -->
     <string name="pref_about_text">
         <![CDATA[
-        <h1>Ingress Intel Total Conversion Mobile</h1>
+        <h1>Faster IITC</h1>
 
         <p><b>Build version: ${build_version}</b>
         <br><b>IITC version: ${iitc_version}</b>
@@ -29,10 +29,10 @@
 
         <p><b>Icon by ${giuseppe_lucido_link}</b>
 
-        <p><b>IITC Mobile</b> is an optimized mobile browser for the
-        <i>Ingress Intel Total Conversion (IITC)</i> userscript.
+        <p><b>Faster IITC</b> is a fork of Faster IITC, an optimized mobile browser for the
+        <i>Ingress Intel Total Conversion (IITC)</i> userscript, and of IITC-CE itself.
 
-        <h3>Community:</h3>
+        <h3>IITC-CE community:</h3>
 
         • Visit the ${website_link} for new releases and the desktop version.<br>
         • Follow the ${tg_iitc_news_link} Telegram channel
@@ -41,7 +41,7 @@
           - a place to ask for help and discuss with other users.<br>
         • Report issues and propose enhancements at ${bugtracker_link}.<br>
 
-        <h3>Developers:</h3>
+        <h3>Faster IITC:</h3>
         ${github_iitc_link} on Github.
 
         <h3>IITC Licence:</h3>
@@ -59,7 +59,7 @@
     <string name="notice_extplugins">
         <![CDATA[
         <p>Hint:
-        <p>IITC Mobile is able to load external plugins too!
+        <p>Faster IITC is able to load external plugins too!
         <p>Add them by clicking the (+) icon at the top right.
         The plugin files have to end with \'.user.js\' and are copied to <b>%1$s</b>
         ]]>
@@ -90,7 +90,7 @@
     <string name="pref_user_zoom_sum">Shows +/- buttons even on multitouch capable devices.</string>
     <string name="pref_fullscreen">Configure fullscreen mode</string>
     <string name="pref_fullscreen_sum">Which elements should be hidden in fullscreen mode.
-        Note: IITCm can still be controlled via the Navigation Drawers</string>
+        Note: Faster IITC can still be controlled via the Navigation Drawers</string>
     <string name="pref_force_desktop">Force desktop mode</string>
     <string name="pref_force_desktop_sum">Nice for tablets, looks awful on smartphones</string>
     <string name="pref_dex_desktop">Support Samsung DeX Mode</string>
@@ -108,10 +108,10 @@
       Please copy all sources from $IITC_folder/build/mobile/ to /sdcard/IITC_Mobile/dev/.</string>
     <string name="pref_disable_splash">Disable Splash Screen</string>
     <string name="pref_fake_user_agent">Fake User Agent</string>
-    <string name="pref_fake_user_agent_sum">Let IITCm appear as a desktop browser for the intel site.
+    <string name="pref_fake_user_agent_sum">Let Faster IITC appear as a desktop browser for the intel site.
         Note: If just want to use the desktop mode use the \'force desktop mode\' setting</string>
-    <string name="pref_android_menu">Configure IITCm menu</string>
-    <string name="pref_android_menu_sum">Toggle visibility of IITCm menu entries</string>
+    <string name="pref_android_menu">Configure Faster IITC menu</string>
+    <string name="pref_android_menu_sum">Toggle visibility of Faster IITC menu entries</string>
     <string name="pref_update_plugins_cat">User plugin updates</string>
     <string name="pref_update_plugins_interval">Third-party plugin update interval</string>
     <string name="pref_update_plugins_interval_sum">How often to check for new versions of user-installed plugins</string>
@@ -178,7 +178,7 @@
     <string name="install_dialog_top">Install external plugin?</string>
     <string name="install_dialog_msg">
         <![CDATA[
-        <p>IITCm was requested to install the following javascript file:
+        <p>Faster IITC was requested to install the following javascript file:
         <p>%1$s
         <p><b>Be careful:</b> Javascript from external sources may contain harmful code (spyware etc.)!
         <p>Are you sure you want to proceed?]]>
@@ -190,7 +190,7 @@
     </string>
     <string name="appintro_location_title">Location permission</string>
     <string name="appintro_location_description">
-        IITC-CE Mobile requires permission to access your location for easy navigation.\n\n
+        Faster IITC requires permission to access your location for easy navigation.\n\n
         But don\'t worry: we don\'t send data about your location anywhere.
     </string>
     <string name="appintro_navigation_title">Navigation</string>
@@ -207,7 +207,7 @@
     </string>
     <string name="appintro_plugins_title">Plugins</string>
     <string name="appintro_plugins_description">
-        You can start using IITC-CE right now.\n\n
+        You can start using Faster IITC right now.\n\n
         But the main advantage over the official Intel Ingress map is the abundance of plugins that expand capabilities.\n\n
         You can add official or external plugins in the settings.
     </string>
@@ -226,7 +226,7 @@
     <string name="pane_info">Info</string>
     <string name="pane_map">Map</string>
     <string name="update_notifications_channel_name">Update notifications</string>
-    <string name="update_notifications_title">"New IITC Mobile version available"</string>
+    <string name="update_notifications_title">"New Faster IITC version available"</string>
     <string name="update_notifications_text">A new version %1$s is available. Tap to download.</string>
     <string name="update_notifications_action_hide_forever">Hide forever</string>
     <string name="cradle_url" translatable="false">https://github.com/leCradle</string>
@@ -235,10 +235,10 @@
     <string name="iitc_tg_news_url" translatable="false">https://t.me/iitc_news</string>
     <string name="iitc_tg_group_url" translatable="false">https://t.me/iitc_group</string>
     <string name="iitc_reddit_url" translatable="false">https://www.reddit.com/r/IITC/</string>
-    <string name="iitc_bugtracker_url" translatable="false">https://github.com/IITC-CE/ingress-intel-total-conversion/issues/new</string>
+    <string name="iitc_bugtracker_url" translatable="false">https://github.com/frodo821/faster-iitc/issues/new</string>
     <string name="iitc_website_url" translatable="false">https://iitc.app/</string>
-    <string name="iitc_github_url" translatable="false">https://github.com/IITC-CE/ingress-intel-total-conversion</string>
-    <string name="iitc_ce_format" translatable="false"><![CDATA[ IITC <i>"Community Edition"</i> ]]></string>
+    <string name="iitc_github_url" translatable="false">https://github.com/frodo821/faster-iitc</string>
+    <string name="iitc_ce_format" translatable="false"><![CDATA[ Faster IITC ]]></string>
     <string name="link_template" translatable="false"><![CDATA[ <a href="%1$s">%2$s</a> ]]></string>
     <string name="ISC_license_text" translatable="false">
         <![CDATA[
@@ -263,7 +263,7 @@
         </tt>
         ]]>
     </string>
-    <string name="iitc_ce_mobile" translatable="false">IITC-CE Mobile</string>
+    <string name="iitc_ce_mobile" translatable="false">Faster IITC</string>
     <string name="continue_in_english" translatable="false">Continue in English</string>
     <string name="tab_prime">Ingress</string>
     <string name="menu_delete_plugin">Delete</string>
@@ -275,7 +275,7 @@
     <string name="menu_share_plugin_update_url">Share update URL</string>
     <string name="menu_share_plugin_file">Share plugin file</string>
     <string name="pref_debug_info">Debug info</string>
-    <string name="pref_debug_info_sum">Show information important for solving issues with IITC Mobile</string>
+    <string name="pref_debug_info_sum">Show information important for solving issues with Faster IITC</string>
     <string name="debug_info_dialog_title">Debug info</string>
     <string name="debug_info_dialog_share_btn">Share</string>
     <string name="debug_info_dialog_copy_btn">Copy</string>
@@ -288,7 +288,7 @@
         <b>Model:</b> %s<br/>
         <b>Android version:</b> %d<br/>
         <b>Android version release:</b> %s<br/>
-        <b>IITC Mobile version:</b> %s (%s)<br/>
+        <b>Faster IITC version:</b> %s (%s)<br/>
         <b>IITC Version:</b> %s<br/>
         <b>System User Agent:</b> %s<br/>
         <b>Default IITC User Agent:</b> %s<br/>
@@ -316,7 +316,7 @@
     <string name="pref_force_channel_update_sum">Re-download all scripts from the selected channel</string>
     <!-- Storage Access Framework -->
     <string name="plugins_folder_access_title">Select IITC_Mobile folder</string>
-    <string name="plugins_folder_access_message">To install custom plugins, IITC Mobile needs access to a folder where plugins will be stored. Please select the IITC_Mobile folder or create a new one.</string>
+    <string name="plugins_folder_access_message">To install custom plugins, Faster IITC needs access to a folder where plugins will be stored. Please select the IITC_Mobile folder or create a new one.</string>
     <string name="plugin_install_successful">Plugin installed successfully</string>
     <string name="plugin_install_failed">Failed to install plugin</string>
     <string name="plugin_delete_failed">Failed to delete plugin</string>
@@ -324,14 +324,14 @@
     <string name="export_failed">Failed to export file</string>
     <!-- Migration strings -->
     <string name="migration_saf_title">Plugin System Update</string>
-    <string name="migration_saf_message">IITC Mobile has been updated to use a more secure folder access system. Instead of accessing your entire storage, the app now only requests access to the IITC_Mobile folder.\n\nSince you have user plugins enabled, please grant access to the IITC_Mobile folder to continue using them.</string>
+    <string name="migration_saf_message">Faster IITC has been updated to use a more secure folder access system. Instead of accessing your entire storage, the app now only requests access to the IITC_Mobile folder.\n\nSince you have user plugins enabled, please grant access to the IITC_Mobile folder to continue using them.</string>
     <string name="migration_saf_button_grant">Grant Access</string>
     <string name="migration_saf_button_later">Later</string>
     <!-- Deep link permission strings -->
-    <string name="pref_deep_link_permission">Open Intel links in IITC Mobile</string>
-    <string name="pref_deep_link_permission_summary">Configure IITC Mobile to handle Intel Map links</string>
-    <string name="deep_link_permission_dialog_title">Open links in IITC Mobile?</string>
-    <string name="deep_link_permission_dialog_message">You can set IITC Mobile to automatically open Intel Map links instead of using a browser</string>
+    <string name="pref_deep_link_permission">Open Intel links in Faster IITC</string>
+    <string name="pref_deep_link_permission_summary">Configure Faster IITC to handle Intel Map links</string>
+    <string name="deep_link_permission_dialog_title">Open links in Faster IITC?</string>
+    <string name="deep_link_permission_dialog_message">You can set Faster IITC to automatically open Intel Map links instead of using a browser</string>
     <string name="deep_link_permission_dialog_enable">Enable</string>
     <string name="deep_link_permission_dialog_skip">Skip</string>
 </resources>

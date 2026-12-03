@@ -2,7 +2,7 @@ name: Release
 
 # A release of the scripts and of the mobile app (me.frodo821.iitc_mobile), signed with the key in the secrets
 # KEYSTORE_BASE64 (the keystore, base64), KEYSTORE_PASS, ALIAS_NAME and ALIAS_PASS. Without them the apk is
-# published unsigned (IITC_Mobile-<version>-unsigned.apk): sign it yourself before installing it.
+# published unsigned (Faster-IITC-<version>-unsigned.apk): sign it yourself before installing it.
 # Runs for a pushed tag v*, or by hand for a tag, which is created at the commit run on when it does not exist.
 
 on:
@@ -69,16 +69,16 @@ jobs:
         working-directory: build/release
         run: |
           VERSION="${TAG#v}"
-          if [ -n "$KEYSTORE_FILE" ]; then APK="IITC_Mobile-${VERSION}.apk"; else APK="IITC_Mobile-${VERSION}-unsigned.apk"; fi
+          if [ -n "$KEYSTORE_FILE" ]; then APK="Faster-IITC-${VERSION}.apk"; else APK="Faster-IITC-${VERSION}-unsigned.apk"; fi
           mv IITC_Mobile-release.apk "$APK"
-          zip -qr "IITC-${VERSION}.zip" total-conversion-build.user.js plugins
+          zip -qr "Faster-IITC-scripts-${VERSION}.zip" total-conversion-build.user.js plugins
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(build/release/*.zip build/release/IITC_Mobile-*.apk build/release/total-conversion-build.user.js)
+          files=(build/release/*.zip build/release/Faster-IITC-*.apk build/release/total-conversion-build.user.js)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "Faster IITC $TAG" --generate-notes
           fi

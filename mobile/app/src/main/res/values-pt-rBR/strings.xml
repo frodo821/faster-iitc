@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="toggle_map">Alterar visibilidade do mapa</string>
-    <string name="pref_fullscreen_sum">Quais elementos devem estar ocultos no modo de tela cheia. Nota: O IITCm ainda pode ser controlado pelas gavetas de navegação</string>
+    <string name="pref_fullscreen_sum">Quais elementos devem estar ocultos no modo de tela cheia. Nota: O Faster IITC ainda pode ser controlado pelas gavetas de navegação</string>
     <string name="pref_external_storage_sum">É necessário reiniciar! Grava o cache no sdCard. O armazenamento externo deve ser montado.</string>
     <string name="pref_enable_dev_mode_sum">Se ativado, todas as fontes IITC serão carregadas do armazenamento externo do dispositivo Android. Copie todas as fontes de $IITC_folder/build/mobile/ para /sdcard/IITC_Mobile/dev/.</string>
     <string name="pref_update_plugins_interval">Configurar o intervalo de atualização do plugin</string>
     <string name="version">Versão impressa</string>
     <string name="close">Fechar</string>
     <string name="download_description">Baixando o último pacote intel…</string>
-    <string name="pref_about_title">Sobre o IITC Mobile</string>
+    <string name="pref_about_title">Sobre o Faster IITC</string>
     <string name="notice_info">&lt;p&gt;Dica: Formas alternativas de abrir a tela de informações: &lt;p&gt; • toque e segure um portal por um segundo&lt;br&gt; • toque na metade esquerda da barra de status&lt;br&gt;</string>
-    <string name="notice_extplugins">&lt;p&gt;Dica: &lt;p&gt;o IITC Mobile também pode carregar plugins externos! &lt;p&gt; Adicione-os clicando no ícone (+) no canto superior direito. Os arquivos do plug-in precisam terminar com \'.user.js\' e são copiados para &lt;b&gt;%1$s&lt;/b&gt;</string>
+    <string name="notice_extplugins">&lt;p&gt;Dica: &lt;p&gt;o Faster IITC também pode carregar plugins externos! &lt;p&gt; Adicione-os clicando no ícone (+) no canto superior direito. Os arquivos do plug-in precisam terminar com \'.user.js\' e são copiados para &lt;b&gt;%1$s&lt;/b&gt;</string>
     <string name="pref_secure_updates_sum">Se ativado, apenas atualizações https são tratadas</string>
     <string name="login_failed">O login falhou.</string>
     <string name="action_settings">Configurações</string>
@@ -43,11 +43,11 @@
     <string name="pref_enable_dev_mode">Ativar modo de desenvolvedor</string>
     <string name="pref_disable_splash">Desativar tela inicial</string>
     <string name="pref_fake_user_agent">Agente de usuário falso</string>
-    <string name="pref_fake_user_agent_sum">Deixe o IITCm aparecer como um navegador de desktop para o site da intel. Nota: Se você quiser apenas usar o modo de área de trabalho, use a configuração \'forçar modo de área de trabalho\'</string>
-    <string name="pref_android_menu">Configurar o menu IITCm</string>
-    <string name="pref_android_menu_sum">Alternar visibilidade das opções no menu IITCm</string>
+    <string name="pref_fake_user_agent_sum">Deixe o Faster IITC aparecer como um navegador de desktop para o site da intel. Nota: Se você quiser apenas usar o modo de área de trabalho, use a configuração \'forçar modo de área de trabalho\'</string>
+    <string name="pref_android_menu">Configurar o menu Faster IITC</string>
+    <string name="pref_android_menu_sum">Alternar visibilidade das opções no menu Faster IITC</string>
     <string name="pref_update_plugins_cat">Atualizações do plugin do usuário</string>
-    <string name="pref_update_plugins_interval_sum">Com que frequência o IITCm deve procurar novas versões de plugins</string>
+    <string name="pref_update_plugins_interval_sum">Com que frequência o Faster IITC deve procurar novas versões de plugins</string>
     <string name="pref_force_plugin_update">Forçar atualização do plugin</string>
     <string name="pref_force_plugin_update_sum">Atualizar todos os plugins de usuário ativados</string>
     <string name="pref_secure_updates">Exigir atualizações seguras</string>
@@ -82,16 +82,16 @@
     <string name="clear_log">Limpar registro</string>
     <string name="menu_plugins_add">Adicionar plugins externos</string>
     <string name="tab_browser">Intel</string>
-    <string name="install_dialog_msg">&lt;p&gt;O IITCm foi solicitado a instalar o seguinte arquivo javascript:&lt;p&gt;%1$s&lt;p&gt;&lt;b&gt;Cuidado:&lt;/b&gt;Javascript de fontes externas pode conter código malicioso (spyware etc.)!&lt;p&gt;Tem certeza de que deseja continuar?</string>
+    <string name="install_dialog_msg">&lt;p&gt;O Faster IITC foi solicitado a instalar o seguinte arquivo javascript:&lt;p&gt;%1$s&lt;p&gt;&lt;b&gt;Cuidado:&lt;/b&gt;Javascript de fontes externas pode conter código malicioso (spyware etc.)!&lt;p&gt;Tem certeza de que deseja continuar?</string>
     <string name="drawer_close">Ocultar menu de navegação</string>
-    <string name="pref_about_text">&lt;h1&gt;Ingress Intel Total Conversion Mobile&lt;/h1&gt; &lt;p&gt;&lt;b&gt;Versão da Build: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;Versão do IITC: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;por ${cradle_link}, ${fkloft_link} e colaboradores&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icone por ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC Mobile&lt;/b&gt; é um navegador móvel otimizado para o &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt; userscript. &lt;h3&gt;Comunidade:&lt;/h3&gt; • Visite o ${website_link} para novos lançamentos e a versão para desktop.&lt;br&gt; • Acompanhe o ${tg_iitc_news_link} canal de Telegram para anúncios e participe ${tg_iitc_group_link} do chat.&lt;br&gt; • Participe da ${reddit_iitc_link} Comunidade no Reddit - um lugar para pedir ajuda e discutir com outros usuários.&lt;br&gt; • Relatar problemas e propor melhorias em ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Desenvolvedores:&lt;/h3&gt; ${github_iitc_link} no Github. &lt;h3&gt;Licença do IITC:&lt;/h3&gt; ${ISC_license_text}</string>
+    <string name="pref_about_text">&lt;h1&gt;Faster IITC&lt;/h1&gt; &lt;p&gt;&lt;b&gt;Versão da Build: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;Versão do IITC: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;por ${cradle_link}, ${fkloft_link} e colaboradores&lt;/b&gt; &lt;p&gt;&lt;b&gt;Icone por ${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;Faster IITC&lt;/b&gt; é um navegador móvel otimizado para o &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt; userscript. &lt;h3&gt;Comunidade:&lt;/h3&gt; • Visite o ${website_link} para novos lançamentos e a versão para desktop.&lt;br&gt; • Acompanhe o ${tg_iitc_news_link} canal de Telegram para anúncios e participe ${tg_iitc_group_link} do chat.&lt;br&gt; • Participe da ${reddit_iitc_link} Comunidade no Reddit - um lugar para pedir ajuda e discutir com outros usuários.&lt;br&gt; • Relatar problemas e propor melhorias em ${bugtracker_link}.&lt;br&gt; &lt;h3&gt;Desenvolvedores:&lt;/h3&gt; ${github_iitc_link} no Github. &lt;h3&gt;Licença do IITC:&lt;/h3&gt; ${ISC_license_text}</string>
     <string name="notice_sharing">&lt;p&gt;Com o &lt;em&gt;Compartilhar portal /em&gt;, você pode:&lt;p&gt; • enviar o link do portal para outras pessoas &lt;br&gt; • exibir a posição do portal selecionado em outro aplicativo&lt;br&gt; • abrir o link do portal em um navegador da web &lt;br&gt;&lt;p&gt;Dica: Ao selecionar o Google Maps (ou qualquer outro software de navegação instalado), você pode navegar rapidamente para o portal selecionado.&lt;p&gt; Essas dicas também se aplicam ao &lt;em&gt;link permanente&lt;/em&gt;.</string>
-    <string name="activity_settings">Configurações do IITC Mobile</string>
+    <string name="activity_settings">Configurações do Faster IITC</string>
     <string name="pref_persistent_zoom_sum">Não altere o nível de zoom quando o botão localizar estiver pressionado</string>
     <string name="iitc_website">Site IITC</string>
     <string name="bugtracker">bugtracker</string>
     <string name="plugins_permission_denied">Permissão negada. Você não pode adicionar plugins.</string>
-    <string name="appintro_plugins_description">Você pode começar a usar o IITC-CE agora.
+    <string name="appintro_plugins_description">Você pode começar a usar o Faster IITC agora.
 \n
 \n Mas a principal vantagem sobre o mapa oficial Intel do Ingress é a abundância de plugins que expandem os recursos.
 \n
@@ -125,7 +125,7 @@
 \n Aqui você pode alterar o serviço de mapas online ou habilitar/desabilitar a exibição de elementos necessários no mapa. </string>
     <string name="appintro_layers_title">Camadas/Destaques</string>
     <string name="appintro_navigation_title">Navegação</string>
-    <string name="appintro_location_description">O IITC-CE Mobile requer permissão para acessar sua localização para facilitar a navegação.
+    <string name="appintro_location_description">O Faster IITC requer permissão para acessar sua localização para facilitar a navegação.
 \n
 \n Mas não se preocupe: não enviamos dados sobre sua localização para lugar nenhum.</string>
     <string name="appintro_location_title">Permissão de localização</string>
@@ -156,7 +156,7 @@
     <string name="pref_webview_zoom_sum">Afeta o tamanho da fonte/texto no painel de informações, comm, janelas popup etc…</string>
     <string name="menu_plugins_add_url">Adicionar plugins via URL</string>
     <string name="update_notifications_channel_name">Atualizar notificações</string>
-    <string name="update_notifications_title">Nova versão do IITC Mobile disponível</string>
+    <string name="update_notifications_title">Nova versão do Faster IITC disponível</string>
     <string name="update_notifications_text">Uma nova versão %1$s está disponível. Toque para fazer o download.</string>
     <string name="update_notifications_action_hide_forever">Ocultar para sempre</string>
     <string name="debug_info_dialog_title">Informações de depuração</string>
@@ -168,5 +168,5 @@
     <string name="pref_check_for_updates">Verificação de atualização</string>
     <string name="pref_check_for_updates_summary">Verifique se há atualizações ao iniciar o App</string>
     <string name="pref_debug_info">Informações de depuração</string>
-    <string name="pref_debug_info_sum">Mostra informações importantes para resolver problemas com IITC Mobile</string>
+    <string name="pref_debug_info_sum">Mostra informações importantes para resolver problemas com Faster IITC</string>
 </resources>

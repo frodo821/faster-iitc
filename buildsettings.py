@@ -18,8 +18,8 @@ defaults = {  # common for all build targets
     'css_sourcemap': False,            # embed CSS source maps (disables CSS minification)
 
     # these settings should be modified when developing own fork of this project
-    'namespace': 'https://github.com/IITC-CE/ingress-intel-total-conversion',
-    'url_homepage': 'https://iitc.app/',
+    'namespace': 'https://github.com/frodo821/faster-iitc',
+    'url_homepage': 'https://github.com/frodo821/faster-iitc',
     'url_tg': 'https://t.me/iitc_news',
 
     # these settings should not be touched unless intel url(s) changed

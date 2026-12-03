@@ -3,7 +3,7 @@
     <string name="toggle_map">打开/关闭地图</string>
     <string name="clear_log">清除日志</string>
     <string name="pref_ui_cat">界面</string>
-    <string name="pref_about_text">&lt;h1&gt;Ingress Intel Total Conversion Mobile&lt;/h1&gt; &lt;p&gt;&lt;b&gt;版本: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;IITC版本: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;贡献者：${cradle_link}，${fkloft_link} 及其他&lt;/b&gt; &lt;p&gt;&lt;b&gt;图标：${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC移动版&lt;/b&gt;是一个为 &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt;用户脚本专门优化的移动浏览器。&lt;h3&gt;社区：&lt;/h3&gt; • 获取更新及桌面版：${website_link}&lt;br&gt; • 订阅Telegram频道获取通知：${tg_iitc_news_link}，及参加讨论：${tg_iitc_group_link}&lt;br&gt; • 加入Reddit社群：${reddit_iitc_link}，获取帮助和参与讨论&lt;br&gt; • 报告问题和提出建议：${bugtracker_link}&lt;br&gt; &lt;h3&gt;开发者：&lt;/h3&gt; ${github_iitc_link}（Github）&lt;h3&gt;IITC许可证：&lt;/h3&gt; ${ISC_license_text}</string>
+    <string name="pref_about_text">&lt;h1&gt;Faster IITC&lt;/h1&gt; &lt;p&gt;&lt;b&gt;版本: ${build_version}&lt;/b&gt; &lt;br&gt;&lt;b&gt;IITC版本: ${iitc_version}&lt;/b&gt; &lt;p&gt;&lt;b&gt;贡献者：${cradle_link}，${fkloft_link} 及其他&lt;/b&gt; &lt;p&gt;&lt;b&gt;图标：${giuseppe_lucido_link}&lt;/b&gt; &lt;p&gt;&lt;b&gt;IITC移动版&lt;/b&gt;是一个为 &lt;i&gt;Ingress Intel Total Conversion (IITC)&lt;/i&gt;用户脚本专门优化的移动浏览器。&lt;h3&gt;社区：&lt;/h3&gt; • 获取更新及桌面版：${website_link}&lt;br&gt; • 订阅Telegram频道获取通知：${tg_iitc_news_link}，及参加讨论：${tg_iitc_group_link}&lt;br&gt; • 加入Reddit社群：${reddit_iitc_link}，获取帮助和参与讨论&lt;br&gt; • 报告问题和提出建议：${bugtracker_link}&lt;br&gt; &lt;h3&gt;开发者：&lt;/h3&gt; ${github_iitc_link}（Github）&lt;h3&gt;IITC许可证：&lt;/h3&gt; ${ISC_license_text}</string>
     <string name="pref_about_title">关于IITC移动版</string>
     <string name="close">关闭</string>
     <string name="version">打印版本号</string>
@@ -17,7 +17,7 @@
     <string name="activity_plugins">IITC插件</string>
     <string name="pref_external_storage">将地图缓存移至外部储存空间</string>
     <string name="pref_external_storage_sum">需要重启IITC！ 将缓存写入SD卡。必须安装外部存储设备。</string>
-    <string name="install_dialog_msg">&lt;p&gt;IITCm 正在安装以下 JavaScript 文件：&lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;请注意：&lt;/b&gt;外部 JavaScript 可能包含有害代码（例如间谍代码）！ &lt;p&gt;是否继续？</string>
+    <string name="install_dialog_msg">&lt;p&gt;Faster IITC 正在安装以下 JavaScript 文件：&lt;p&gt;%1$s &lt;p&gt;&lt;b&gt;请注意：&lt;/b&gt;外部 JavaScript 可能包含有害代码（例如间谍代码）！ &lt;p&gt;是否继续？</string>
     <string name="sign_in_to">登录至%1$s %2$s</string>
     <string name="pref_update_plugins_interval_sum">IITC插件更新频率</string>
     <string name="pref_android_menu_sum">显示/隐藏菜单项</string>
@@ -115,7 +115,7 @@
 \n<i>导航抽屉</i>内会显示部分插件（例如<i>能量塔列表</i>和<i>书签</i>）以供快速访问。
 \n它们将不再于信息板中显示。 </string>
     <string name="appintro_navigation_title">导航</string>
-    <string name="appintro_location_description">IITC-CE 移动版需要获取定位权限以进行导航。
+    <string name="appintro_location_description">Faster IITC需要获取定位权限以进行导航。
 \n
 \n请不用担心，我们不会将您的定位发送到任何地方。</string>
     <string name="pref_hide_fullscreen_action_bar">IITC 动作栏</string>
@@ -123,9 +123,9 @@
 \n
 \n您可以在此处切换地图提供商或启用/禁用地图中的元素。 </string>
     <string name="appintro_plugins_title">插件</string>
-    <string name="appintro_plugins_description">您现在即可使用IITC-CE。
+    <string name="appintro_plugins_description">您现在即可使用Faster IITC。
 \n
-\n但IITC-CE相对于官方Intel地图的最大优势在于丰富插件带来的可能性。
+\n但Faster IITC相对于官方Intel地图的最大优势在于丰富插件带来的可能性。
 \n
 \n您可以在设置中加入官方或第三方插件。</string>
     <string name="show_appintro_screen_title">显示欢迎屏幕</string>
@@ -154,7 +154,7 @@
     <string name="menu_share_plugin_update_url">分享更新链接</string>
     <string name="menu_share_plugin_file">分享插件文件</string>
     <string name="menu_plugins_add_url">通过URL添加插件</string>
-    <string name="update_notifications_title">有新版本的IITC Mobile可用</string>
+    <string name="update_notifications_title">有新版本的Faster IITC可用</string>
     <string name="tab_prime">Ingress</string>
     <string name="update_notifications_channel_name">更新通知</string>
     <string name="update_notifications_text">一个新版本的%1$s可用。点击下载。</string>
@@ -164,7 +164,7 @@
     <string name="debug_info_dialog_share_btn">分享</string>
     <string name="debug_info_dialog_copy_btn">复制</string>
     <string name="ok">确定</string>
-    <string name="pref_debug_info_sum">展示对于解决 IITC Mobile 问题重要的信息</string>
+    <string name="pref_debug_info_sum">展示对于解决 Faster IITC 问题重要的信息</string>
     <string name="pref_enabled">启用</string>
     <string name="pref_disabled">禁用</string>
     <string name="pref_check_for_updates">检查更新</string>

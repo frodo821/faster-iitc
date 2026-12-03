@@ -2,7 +2,15 @@
 
   <img src="https://raw.githubusercontent.com/IITC-CE/ingress-intel-total-conversion/master/assets/IITC_circle.svg" alt="iitc logo" width="150px" />
 
-# Ingress Intel Total Conversion (IITC)
+# Faster IITC
+
+**Faster IITC** is a fork of [IITC-CE](https://github.com/IITC-CE/ingress-intel-total-conversion) (Ingress Intel
+Total Conversion, Community Edition): its core and the app rewritten in TypeScript and Kotlin, for speed, while the
+plugins of IITC-CE and of the community keep working. Releases:
+[github.com/frodo821/faster-iitc/releases](https://github.com/frodo821/faster-iitc/releases). Please report its
+bugs here, not to IITC-CE. What follows is IITC-CE's own description.
+
+## Ingress Intel Total Conversion (IITC)
 
 ---
 

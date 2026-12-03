@@ -158,14 +158,14 @@ const isShortOnLocalStorage = () => {
  */
 const setup = () => {
   IITC.options.register('about', {
-    title: 'About IITC',
+    title: 'About Faster IITC',
     shortcut: { class: 'cursor_help' },
     blocks: [
-      { type: 'text', text: () => `Ingress Intel Total Conversion ${getIITCVersion()}` },
+      { type: 'text', text: () => `Faster IITC ${getIITCVersion()}` },
       {
         type: 'text',
         // called also while the block is hidden
-        text: () => `IITC Mobile ${window.app?.getVersionName?.()}`,
+        text: () => `Faster IITC app ${window.app?.getVersionName?.()}`,
         visible: () => Boolean(window.isApp && window.app?.getVersionName),
       },
       {
@@ -174,9 +174,10 @@ const setup = () => {
         text: 'You are running low on LocalStorage memory. Please free some space to prevent data loss.',
         visible: isShortOnLocalStorage,
       },
-      { type: 'link', title: 'IITC Homepage', url: '@url_homepage@' },
-      { type: 'link', title: 'Telegram channel', url: '@url_tg@' },
-      { type: 'text', text: 'On the homepage you can find updates, get plugins, report bugs and contribute.' },
+      { type: 'link', title: 'Faster IITC on GitHub', url: '@url_homepage@' },
+      { type: 'text', text: 'On GitHub you can find its releases, report bugs and contribute.' },
+      { type: 'link', title: 'Based on IITC-CE', url: 'https://iitc.app/' },
+      { type: 'link', title: 'IITC-CE Telegram channel', url: '@url_tg@' },
       { type: 'list', items: () => [{ title: 'Changelog', items: changelogItems(window.script_info.changelog), collapsed: true }] },
       { type: 'heading', title: 'Plugins' },
       { type: 'list', items: pluginItems },
