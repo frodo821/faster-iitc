@@ -132,6 +132,13 @@ declare global {
 }
 
 /**
+ * Of each request, the entity guids of its render pass: those the data of each tile gave last, and those of the
+ * stale data shown while a tile loaded. From the first tile of a pass to its end; kept apart from the request,
+ * whose properties plugins see.
+ */
+const renderPasses = new WeakMap<Request, { tileGuids: Record<string, string[]>; previewGuids: Record<string, string[]> }>();
+
+/**
  * Class for managing map data requests from the Ingress servers, caching the data, and passing it to the renderer.
  *
  * @memberof IITC.map
@@ -321,19 +328,51 @@ IITC.map.Request.prototype.onCommData = function (data) {
     return [...seen.values()];
   };
 
+  // the vertices of the links and fields at each portal position drawn, for messages of their destruction
+  let ends: Map<string, [number, number][]> | undefined;
+  const endsOfDrawn = () => {
+    const found = new Map<string, [number, number][]>();
+    const add = (points: { latE6: number; lngE6: number }[]) => {
+      for (const p of points) {
+        const key = p.latE6 + ',' + p.lngE6;
+        let list = found.get(key);
+        if (!list) found.set(key, (list = []));
+        for (const q of points) if (q !== p) list.push([q.latE6, q.lngE6]);
+      }
+    };
+    for (const guid in window.links) {
+      const d = window.links[guid].options.data;
+      add([
+        { latE6: d.oLatE6, lngE6: d.oLngE6 },
+        { latE6: d.dLatE6, lngE6: d.dLngE6 },
+      ]);
+    }
+    for (const guid in window.fields) add(window.fields[guid].options.data.points);
+    return found;
+  };
+
   let inView = false;
+  const markStale = (latE6: number, lngE6: number, time: number) => {
+    const lat = latE6 / 1e6;
+    const lng = lngE6 / 1e6;
+    zooms ||= paramsOfCache();
+    for (const params of zooms) {
+      const id = IITC.map.tiles.pointToTileId(params, IITC.map.tiles.lngToTile(lng, params), IITC.map.tiles.latToTile(lat, params));
+      if (this.cache.getTime(id) < time && this.cache.markStale(id) && this.fetchedDataParams?.bounds.contains([lat, lng])) inView = true;
+    }
+  };
   for (const msg of data.result) {
     const plext = msg[2]?.plext;
     if (!plext || plext.plextType === 'PLAYER_GENERATED') continue;
     const time = msg[1];
+    // a link or field destroyed is also in the tiles of its other portals, which the message does not name
+    const destroyed = plext.markup.some((ent: [string, { plain?: string }]) => ent[0] === 'TEXT' && ent[1].plain?.includes('destroyed'));
     for (const ent of plext.markup) {
       if (ent[0] !== 'PORTAL') continue;
-      const lat = ent[1].latE6 / 1e6;
-      const lng = ent[1].lngE6 / 1e6;
-      zooms ||= paramsOfCache();
-      for (const params of zooms) {
-        const id = IITC.map.tiles.pointToTileId(params, IITC.map.tiles.lngToTile(lng, params), IITC.map.tiles.latToTile(lat, params));
-        if (this.cache.getTime(id) < time && this.cache.markStale(id) && this.fetchedDataParams?.bounds.contains([lat, lng])) inView = true;
+      markStale(ent[1].latE6, ent[1].lngE6, time);
+      if (destroyed) {
+        ends ||= endsOfDrawn();
+        for (const [latE6, lngE6] of ends.get(ent[1].latE6 + ',' + ent[1].lngE6) || []) markStale(latE6, lngE6, time);
       }
     }
   }
@@ -526,6 +565,7 @@ IITC.map.Request.prototype.refresh = function () {
   window.runHooks('mapDataRefreshStart', { bounds: bounds, mapZoom: mapZoom, dataZoom: dataZoom, minPortalLevel: tileParams.level, tileBounds: dataBounds });
 
   this.renderer.startRenderPass(dataBounds);
+  renderPasses.delete(this);
 
   window.runHooks('mapDataEntityInject', { callback: this.renderer.processGameEntities.bind(this.renderer) });
 
@@ -600,7 +640,11 @@ IITC.map.Request.prototype.queueTiles = function (tiles, mapZoom) {
 
       // stale data is shown at once, and replaced when the tile comes back
       const stale = this.cache ? this.cache.get(tile_id) : undefined;
-      if (stale) this.pushRenderQueue(tile_id, stale, 'cache-stale');
+      if (stale) {
+        this.pushRenderQueue(tile_id, stale, 'cache-stale');
+        const guids = renderPasses.get(this);
+        if (guids) guids.previewGuids[tile_id] = (stale.gameEntities || []).map((ent: GameEntity) => ent[0]);
+      }
 
       // tile needed. calculate the distance from the centre of the screen, to optimise the load order
 
@@ -989,6 +1033,9 @@ IITC.map.Request.prototype.resetRenderQueue = function () {
  */
 IITC.map.Request.prototype.pushRenderQueue = function (id, data, status) {
   this.debugTiles.setState(id, 'render-queue');
+  let guids = renderPasses.get(this);
+  if (!guids) renderPasses.set(this, (guids = { tileGuids: {}, previewGuids: {} }));
+  guids.tileGuids[id] = (data.gameEntities || []).map((ent) => ent[0]);
   this.renderQueue.push({
     id: id,
     // the data in the render queue is modified as we go, so we need to copy the values of the arrays. just storing the reference would modify the data in the cache!
@@ -1084,6 +1131,25 @@ IITC.map.Request.prototype.processRenderQueue = function () {
   if (this.renderQueue.length > 0) {
     this.startQueueTimer(sliced ? 0 : this.RENDER_PAUSE);
   } else if (Object.keys(this.queuedTiles).length === 0) {
+    // an entity of stale data shown while its tile loaded was seen, though the tile came back without it (a link or
+    // field destroyed since): unless another tile still has it, it is not seen, and goes with the others not seen
+    const pass = renderPasses.get(this);
+    renderPasses.delete(this);
+    const gone: string[] = [];
+    for (const id in pass?.previewGuids) {
+      const now = new Set(pass.tileGuids[id] || []);
+      for (const guid of pass.previewGuids[id]) if (!now.has(guid)) gone.push(guid);
+    }
+    if (pass && gone.length) {
+      const kept = new Set(Object.values(pass.tileGuids).flat());
+      for (const guid of gone) {
+        if (kept.has(guid)) continue;
+        // a renderer a plugin put in may keep no such sets
+        delete this.renderer.seenPortalsGuid?.[guid];
+        delete this.renderer.seenLinksGuid?.[guid];
+        delete this.renderer.seenFieldsGuid?.[guid];
+      }
+    }
     this.renderer.endRenderPass();
 
     const endTime = Date.now();

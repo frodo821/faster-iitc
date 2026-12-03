@@ -82,6 +82,52 @@ describe('IITC.map.Request map data cache', () => {
     expect(req.refreshOnTimeout.calledOnceWith(req.COMM_REFRESH)).to.be.true;
   });
 
+  it('marks stale, for a destruction, the tiles of the other portals of the links and fields at the portal named', () => {
+    const req = new IITC.map.Request();
+    const at = tileOf(params, 36.1, 140.1);
+    const linked = tileOf(params, 35, 139);
+    const fieldCorner = tileOf(params, 34, 138);
+    const away = tileOf(params, 33, 137);
+    for (const id of [at, linked, fieldCorner, away]) req.cache.store(id, { gameEntities: [] });
+    const { links, fields } = window;
+    window.links = { l: { options: { data: { oLatE6: 36100000, oLngE6: 140100000, dLatE6: 35000000, dLngE6: 139000000 } } } };
+    window.fields = {
+      f: {
+        options: {
+          data: {
+            points: [
+              { latE6: 35000000, lngE6: 139000000 },
+              { latE6: 36100000, lngE6: 140100000 },
+              { latE6: 34000000, lngE6: 138000000 },
+            ],
+          },
+        },
+      },
+    };
+    const destroyed = (time) => [
+      'm',
+      time,
+      {
+        plext: {
+          plextType: 'SYSTEM_BROADCAST',
+          markup: [
+            ['PLAYER', { plain: 'agent' }],
+            ['TEXT', { plain: ' destroyed a Control Field @' }],
+            ['PORTAL', { latE6: 36100000, lngE6: 140100000 }],
+          ],
+        },
+      },
+    ];
+    try {
+      req.onCommData({ result: [message(Date.now() + 1, 36100000, 140100000)] });
+      expect([req.cache.isFresh(at), req.cache.isFresh(linked), req.cache.isFresh(fieldCorner)]).to.deep.equal([false, true, true]);
+      req.onCommData({ result: [destroyed(Date.now() + 1)] });
+      expect([req.cache.isFresh(linked), req.cache.isFresh(fieldCorner), req.cache.isFresh(away)]).to.deep.equal([false, false, true]);
+    } finally {
+      Object.assign(window, { links, fields });
+    }
+  });
+
   it('leaves the refresh alone for a change out of the view', () => {
     const req = new IITC.map.Request();
     req.cache.store(tileOf(params, 36.1, 140.1), {});
@@ -91,6 +137,68 @@ describe('IITC.map.Request map data cache', () => {
     req.refreshOnTimeout = sinon.spy();
     req.onCommData({ result: [message(Date.now() + 1, 36100000, 140100000)] });
     expect(req.refreshOnTimeout.called).to.be.false;
+  });
+});
+
+describe('IITC.map.Request render pass', () => {
+  // a request whose renderer only records what it is given; the stale data of a tile is shown while it loads
+  const pass = () => {
+    const req = new IITC.map.Request();
+    const seen = {};
+    req.renderer = {
+      seenPortalsGuid: {},
+      seenLinksGuid: seen,
+      seenFieldsGuid: {},
+      processDeletedGameEntityGuids() {},
+      processGameEntities(ents) {
+        for (const ent of ents) seen[ent[0]] = true;
+      },
+      endRenderPass: sinon.spy(() => ({ ...seen })),
+    };
+    req.debugTiles = { setState() {} };
+    req.startQueueTimer = () => {};
+    req.setStatus = () => {};
+    req.refreshOnTimeout = () => {};
+    req.renderQueue = [];
+    req.queuedTiles = {};
+    return req;
+  };
+  const tile = (...guids) => ({ gameEntities: guids.map((guid) => [guid, 0, ['e']]) });
+  // the map, as much as queueing tiles and ending a pass read of it
+  const withMap = (fn) => {
+    const map = window.map;
+    const point = { x: 0, y: 0, subtract: () => point };
+    window.map = { project: () => point, getCenter: () => ({}), getZoom: () => 15 };
+    try {
+      fn();
+    } finally {
+      window.map = map;
+    }
+  };
+  const stalePreview = (req, id, data) => {
+    req.cache.store(id, data);
+    req.cache.markStale(id);
+    withMap(() => req.queueTiles([{ tile_id: id, latNorth: 1, latSouth: 0, lngWest: 0, lngEast: 1 }], 15));
+    req.queuedTiles = {};
+  };
+
+  it('does not keep what stale data showed, once its tile comes back without it', () => {
+    const req = pass();
+    stalePreview(req, 'a', tile('link1', 'link2'));
+    req.pushRenderQueue('a', tile('link2'), 'ok');
+    withMap(() => req.processRenderQueue());
+    expect(Object.keys(req.renderer.endRenderPass.firstCall.returnValue)).to.deep.equal(['link2']);
+  });
+
+  it('keeps it when another tile still has it, or when the tile could only give the stale data', () => {
+    const req = pass();
+    stalePreview(req, 'a', tile('link1', 'link2'));
+    stalePreview(req, 'b', tile('link3'));
+    req.pushRenderQueue('a', tile('link2'), 'ok');
+    req.pushRenderQueue('c', tile('link1'), 'cache-fresh');
+    req.pushRenderQueue('b', tile('link3'), 'cache-stale');
+    withMap(() => req.processRenderQueue());
+    expect(Object.keys(req.renderer.endRenderPass.firstCall.returnValue).sort()).to.deep.equal(['link1', 'link2', 'link3']);
   });
 });
 
