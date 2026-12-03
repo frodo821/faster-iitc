@@ -66,7 +66,8 @@ function calculate(ev: L.LeafletMouseEvent) {
   }
 
   if (window.plugin.drawTools) {
-    window.plugin.drawTools.drawnItems.eachLayer(function (layer: L.Layer & Rings) {
+    window.plugin.drawTools.drawnItems.eachLayer(function (drawn: L.Layer) {
+      const layer = drawn as L.Layer & Rings;
       if (layer instanceof (L as unknown as GeodesicLeaflet).GeodesicPolygon && layer._rings && window.pnpoly(layer._rings[0], point)) {
         layersDrawn++;
       }
