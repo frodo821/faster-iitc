@@ -4,10 +4,71 @@
 // @version        1.1.3
 // @description    Show locations of Machina activities
 
-/* exported setup, changelog --eslint */
-/* global IITC, L */
+import type { ChatDataAvailableData, RawMessage } from '../core/code/comm';
 
-var changelog = [
+/** The position of a portal entity of a message. */
+type PortalLocation = { latE6: number; lngE6: number };
+
+/** A portal of a link message. */
+interface MachinaPortal {
+  latLng: L.LatLng;
+  name: string;
+}
+
+/** A portal Machina linked to, and when. */
+interface MachinaLinkTarget extends MachinaPortal {
+  time: number;
+}
+
+/** The links of Machina from a portal: the time of the oldest, the team in the messages, and where they go. */
+interface MachinaEvent {
+  time: number;
+  team: string;
+  from: MachinaPortal;
+  to: MachinaLinkTarget[];
+}
+
+/** L.Point called with an array, as the plugin always has: Leaflet takes it as x, with no y. */
+type PointFromArray = new (xy: [number, number]) => L.Point;
+
+/** A marker of the plugin: its popup is in its options. */
+type TrackerMarker = L.Marker & { options: L.MarkerOptions & { desc?: HTMLElement } };
+
+interface MachinaTracker {
+  (): void;
+  MACHINA_TRACKER_MAX_TIME: number;
+  MACHINA_TRACKER_MIN_ZOOM: number;
+  events: MachinaEvent[];
+  icon: L.Icon;
+  popup: L.Popup;
+  drawnTraces: L.LayerGroup;
+  setup: () => void;
+  registerOptions: () => void;
+  applyHistoryLength: () => void;
+  formatTime: (time: number, now: number) => string | null;
+  timeElement: (time: number) => HTMLElement;
+  writeTimes: (container: HTMLElement) => void;
+  refreshTimes: () => void;
+  redraw: () => void;
+  onClickListener: (event: { target: TrackerMarker }) => void;
+  zoomListener(): void;
+  getLimit(): number;
+  discardOldData(): void;
+  toLanLng(locationData: { latE6: number; lngE6: number }): L.LatLng;
+  createEvent(json: RawMessage): Partial<MachinaEvent> & { time: number };
+  processNewData(data: Pick<ChatDataAvailableData, 'result'>): void;
+  createPortalLink: (portal: MachinaPortal) => HTMLElement;
+  drawData(): void;
+  handleData(data: Pick<ChatDataAvailableData, 'result'>): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    machinaTracker: MachinaTracker;
+  }
+}
+
+const changelog = [
   {
     version: '1.1.3',
     changes: ['Refactoring: use IITC.portal and IITC.chat APIs instead of legacy globals'],
@@ -32,12 +93,12 @@ var changelog = [
 ];
 
 // ensure plugin framework is there, even if iitc is not yet loaded
-if (typeof window.plugin !== 'function') window.plugin = function () {};
+if (typeof window.plugin !== 'function') window.plugin = function () {} as unknown as IITCPlugins;
 
 // PLUGIN START ////////////////////////////////////////////////////////
 // use own namespace for plugin
-window.plugin.machinaTracker = function () {};
-var machinaTracker = window.plugin.machinaTracker;
+window.plugin.machinaTracker = function () {} as MachinaTracker;
+const machinaTracker = window.plugin.machinaTracker;
 
 machinaTracker.MACHINA_TRACKER_MAX_TIME = 8 * 60 * 60 * 1000;
 machinaTracker.MACHINA_TRACKER_MIN_ZOOM = 9;
@@ -45,19 +106,22 @@ machinaTracker.MACHINA_TRACKER_MIN_ZOOM = 9;
 machinaTracker.events = [];
 
 machinaTracker.setup = () => {
-  $('<style>').prop('type', 'text/css').html('@include_string:machina-tracker.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:machina-tracker.css@';
+  document.head.append(style);
 
-  var iconImage = '@include_img:images/marker-machina.png@';
+  const iconImage = '@include_img:images/marker-machina.png@';
 
   machinaTracker.icon = new L.Icon({
     iconUrl: iconImage,
     iconSize: [26, 32],
     iconAnchor: [12, 32],
-    tooltipAnchor: IITC.map.tooltipAnchors.pinTip,
+    tooltipAnchor: IITC.map.tooltipAnchors.pinTip as L.PointTuple,
   });
 
-  machinaTracker.popup = new L.Popup({ offset: new L.Point([1, -34]) });
-  machinaTracker.drawnTraces = new L.LayerGroup([], { minZoom: machinaTracker.MACHINA_TRACKER_MIN_ZOOM });
+  machinaTracker.popup = new L.Popup({ offset: new (L.Point as unknown as PointFromArray)([1, -34]) });
+  machinaTracker.drawnTraces = new L.LayerGroup([], { minZoom: machinaTracker.MACHINA_TRACKER_MIN_ZOOM } as L.LayerOptions);
   window.addLayerGroup('Machina Tracker', machinaTracker.drawnTraces, true);
 
   window.addHook('publicChatDataAvailable', machinaTracker.handleData);
@@ -137,7 +201,7 @@ machinaTracker.applyHistoryLength = () => {
  * @param {number} now - Current time in milliseconds
  * @returns {string} Time ago, or the clock time with the date when it is not today
  */
-machinaTracker.formatTime = (time, now) => {
+machinaTracker.formatTime = (time: number, now: number) => {
   if (IITC.options.get('machina-tracker.timeFormat') === 'relative') return `${IITC.utils.formatAgo(time, now)} ago`;
   return IITC.utils.formatTimestamp(time, { now });
 };
@@ -148,22 +212,23 @@ machinaTracker.formatTime = (time, now) => {
  * @param {number} time - Time of the event in milliseconds
  * @returns {HTMLElement} The element
  */
-machinaTracker.timeElement = (time) => IITC.utils.createElement('span', { dataset: { time } }, machinaTracker.formatTime(time, Date.now()));
+machinaTracker.timeElement = (time: number) => IITC.utils.createElement('span', { dataset: { time } }, machinaTracker.formatTime(time, Date.now()));
 
 // writes the times in a popup again, so they are current and in the chosen format
-machinaTracker.writeTimes = (container) => {
+machinaTracker.writeTimes = (container: HTMLElement) => {
   const now = Date.now();
-  for (const element of container.querySelectorAll('[data-time]')) element.textContent = machinaTracker.formatTime(Number(element.dataset.time), now);
+  for (const element of container.querySelectorAll<HTMLElement>('[data-time]'))
+    element.textContent = machinaTracker.formatTime(Number(element.dataset.time), now);
 };
 
 // writes the times in open labels and popups again, so they stay current
 machinaTracker.refreshTimes = () => {
-  machinaTracker.drawnTraces.eachLayer((layer) => {
+  machinaTracker.drawnTraces.eachLayer((layer: L.Layer) => {
     const tooltip = layer.getTooltip();
     if (tooltip?.isOpen()) tooltip.update();
   });
   if (machinaTracker.popup.isOpen()) {
-    machinaTracker.writeTimes(machinaTracker.popup.getContent());
+    machinaTracker.writeTimes(machinaTracker.popup.getContent() as HTMLElement);
     // a layout for the new width of the times, without panning back to a popup the map was moved away from
     const { autoPan } = machinaTracker.popup.options;
     machinaTracker.popup.options.autoPan = false;
@@ -178,8 +243,8 @@ machinaTracker.redraw = () => {
   machinaTracker.drawData();
 };
 
-machinaTracker.onClickListener = (event) => {
-  var marker = event.target;
+machinaTracker.onClickListener = (event: { target: TrackerMarker }) => {
+  const marker = event.target;
 
   if (marker.options.desc) {
     machinaTracker.writeTimes(marker.options.desc);
@@ -190,14 +255,23 @@ machinaTracker.onClickListener = (event) => {
 };
 
 machinaTracker.zoomListener = function () {
-  var ctrl = $('.leaflet-control-layers-list span:contains("Machina Tracker")').parent('label');
+  const ctrl = [...document.querySelectorAll('.leaflet-control-layers-list span')]
+    .filter((span) => span.textContent.includes('Machina Tracker'))
+    .map((span) => span.parentElement)
+    .filter((label) => label?.matches('label')) as HTMLElement[];
   if (window.map.getZoom() < machinaTracker.MACHINA_TRACKER_MIN_ZOOM) {
     machinaTracker.drawnTraces.clearLayers();
-    ctrl.addClass('disabled').attr('data-popover', 'Zoom in to show those.');
+    ctrl.forEach((label) => {
+      label.classList.add('disabled');
+      label.setAttribute('data-popover', 'Zoom in to show those.');
+    });
     // note: zoomListener is also called at init time to set up things, so we only need to do this in here
     IITC.chat.backgroundChannelData('plugin.machinaTracker', 'all', false); // disable this plugin's interest in 'all' COMM
   } else {
-    ctrl.removeClass('disabled').removeAttr('data-popover');
+    ctrl.forEach((label) => {
+      label.classList.remove('disabled');
+      label.removeAttribute('data-popover');
+    });
     // note: zoomListener is also called at init time to set up things, so we only need to do this in here
     IITC.chat.backgroundChannelData('plugin.machinaTracker', 'all', true); // enable this plugin's interest in 'all' COMM
   }
@@ -208,8 +282,8 @@ machinaTracker.getLimit = function () {
 };
 
 machinaTracker.discardOldData = function () {
-  var limit = machinaTracker.getLimit();
-  machinaTracker.events = machinaTracker.events.reduce((result, event) => {
+  const limit = machinaTracker.getLimit();
+  machinaTracker.events = machinaTracker.events.reduce((result: MachinaEvent[], event) => {
     event.to = event.to.filter((to) => to.time >= limit);
     if (event.to.length) {
       result.push(event);
@@ -218,12 +292,12 @@ machinaTracker.discardOldData = function () {
   }, []);
 };
 
-machinaTracker.toLanLng = function (locationData) {
+machinaTracker.toLanLng = function (locationData: { latE6: number; lngE6: number }) {
   return new L.LatLng(locationData.latE6 / 1e6, locationData.lngE6 / 1e6);
 };
 
-machinaTracker.createEvent = function (json) {
-  var newEvent = { time: json[1] };
+machinaTracker.createEvent = function (json: RawMessage) {
+  const newEvent: Partial<MachinaEvent> & { time: number } = { time: json[1] };
   json[2].plext.markup.forEach((markup) => {
     switch (markup[0]) {
       case 'PLAYER':
@@ -232,14 +306,14 @@ machinaTracker.createEvent = function (json) {
       case 'PORTAL':
         if (!newEvent.from) {
           newEvent.from = {
-            latLng: machinaTracker.toLanLng(markup[1]),
-            name: markup[1].name,
+            latLng: machinaTracker.toLanLng(markup[1] as PortalLocation),
+            name: markup[1].name as string,
           };
         } else {
           newEvent.to = [
             {
-              latLng: machinaTracker.toLanLng(markup[1]),
-              name: markup[1].name,
+              latLng: machinaTracker.toLanLng(markup[1] as PortalLocation),
+              name: markup[1].name as string,
               time: json[1],
             },
           ];
@@ -251,17 +325,17 @@ machinaTracker.createEvent = function (json) {
   return newEvent;
 };
 
-machinaTracker.processNewData = function (data) {
-  var limit = machinaTracker.getLimit();
+machinaTracker.processNewData = function (data: Pick<ChatDataAvailableData, 'result'>) {
+  const limit = machinaTracker.getLimit();
   data.result.forEach((json) => {
     if (json[1] >= limit) {
-      var newEvent = machinaTracker.createEvent(json);
+      const newEvent = machinaTracker.createEvent(json);
       if (newEvent.from && newEvent.to && newEvent.team && [window.TEAM_MAC, window.TEAM_NONE].includes(window.teamStringToId(newEvent.team))) {
-        var prevEvent = machinaTracker.events.find((e) => e.from.latLng.equals(newEvent.from.latLng));
+        const prevEvent = machinaTracker.events.find((e) => e.from.latLng.equals((newEvent as MachinaEvent).from.latLng));
         if (!prevEvent) {
-          machinaTracker.events.push(newEvent);
+          machinaTracker.events.push(newEvent as MachinaEvent);
         } else {
-          var newTo = newEvent.to[0];
+          const newTo = newEvent.to[0];
           if (!prevEvent.to.some((to) => newTo.latLng.equals(to.latLng) && newTo.time === to.time)) {
             prevEvent.to.push(newTo);
             prevEvent.to.sort((a, b) => a.time - b.time);
@@ -273,19 +347,19 @@ machinaTracker.processNewData = function (data) {
   });
 };
 
-machinaTracker.createPortalLink = (portal) =>
+machinaTracker.createPortalLink = (portal: MachinaPortal) =>
   IITC.utils.createElement(
     'a',
     {
       className: 'text-overflow-ellipsis',
       title: portal.name,
       href: IITC.portal.display.makePermalink(portal.latLng),
-      onclick: (event) => {
+      onclick: (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
         IITC.portal.selectByLatLng(portal.latLng);
       },
-      ondblclick: (event) => {
+      ondblclick: (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
         window.map.setView(portal.latLng, window.DEFAULT_ZOOM);
@@ -296,20 +370,20 @@ machinaTracker.createPortalLink = (portal) =>
   );
 
 machinaTracker.drawData = function () {
-  var isTouchDev = window.isTouchDevice();
+  const isTouchDev = window.isTouchDevice();
   const showAlways = IITC.options.get('machina-tracker.alwaysShowLabels');
 
-  var split = machinaTracker.MACHINA_TRACKER_MAX_TIME / 4;
-  var now = new Date().getTime();
+  const split = machinaTracker.MACHINA_TRACKER_MAX_TIME / 4;
+  const now = new Date().getTime();
 
   machinaTracker.events.forEach((event) => {
-    var ageBucket = Math.min((now - event.time) / split, 3);
-    var position = event.from.latLng;
+    const ageBucket = Math.min((now - event.time) / split, 3);
+    const position = event.from.latLng;
 
     // written whenever the label is shown, so the time in it stays current
     const title = () => machinaTracker.formatTime(event.time, Date.now());
-    var icon = machinaTracker.icon;
-    var opacity = 1 - 0.2 * ageBucket;
+    const icon = machinaTracker.icon;
+    const opacity = 1 - 0.2 * ageBucket;
 
     const el = IITC.utils.createElement;
     const popup = el(
@@ -323,10 +397,10 @@ machinaTracker.drawData = function () {
       )
     );
 
-    const m = new L.Marker(position, { icon, opacity, desc: popup });
+    const m = new L.Marker(position, { icon, opacity, desc: popup } as L.MarkerOptions);
     // a label on hover needs a mouse, an ever shown one fades with the marker and keeps to one side
-    if (showAlways) m.bindTooltip(title, { permanent: true, direction: 'right', opacity, className: 'plugin-machina-tracker-label' });
-    else if (!isTouchDev) m.bindTooltip(title, { className: 'plugin-machina-tracker-label' });
+    if (showAlways) m.bindTooltip(title as () => string, { permanent: true, direction: 'right', opacity, className: 'plugin-machina-tracker-label' });
+    else if (!isTouchDev) m.bindTooltip(title as () => string, { className: 'plugin-machina-tracker-label' });
     m.addEventListener('spiderfiedclick', machinaTracker.onClickListener);
 
     window.registerMarkerForOMS(m);
@@ -334,7 +408,7 @@ machinaTracker.drawData = function () {
   });
 };
 
-machinaTracker.handleData = function (data) {
+machinaTracker.handleData = function (data: Pick<ChatDataAvailableData, 'result'>) {
   if (window.map.getZoom() < machinaTracker.MACHINA_TRACKER_MIN_ZOOM) return;
 
   machinaTracker.discardOldData();
@@ -344,4 +418,4 @@ machinaTracker.handleData = function (data) {
   machinaTracker.drawData();
 };
 
-var setup = machinaTracker.setup;
+const setup = machinaTracker.setup;
