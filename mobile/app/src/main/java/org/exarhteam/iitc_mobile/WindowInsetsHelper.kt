@@ -252,7 +252,6 @@ object WindowInsetsHelper {
         }
 
         // Update WebView safe area insets for CSS
-        val webView: IITC_WebView? = activity.webView
-        webView?.setSafeAreaInsets(statusBarHeight, systemBarRight, systemBarBottom, systemBarLeft)
+        activity.webView.setSafeAreaInsets(statusBarHeight, systemBarRight, systemBarBottom, systemBarLeft)
     }
 }
