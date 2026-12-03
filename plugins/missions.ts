@@ -4,10 +4,162 @@
 // @version        0.4.0
 // @description    View missions. Marking progress on waypoints/missions basis. Showing mission paths on the map.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { DialogBox } from '../core/code/dialog';
+import type { PortalSummaryData } from '../core/code/entity_decode';
+import type { PortalMarker } from '../core/code/portal_marker';
+import type { SearchQuery, SearchResult } from '../core/code/search';
 
-var changelog = [
+/** The location of a waypoint: a portal (its summary, and guid), or a field trip location with the waypoint title. */
+type WaypointPortal = Partial<PortalSummaryData> & { latE6: number; lngE6: number; guid?: string; title?: string };
+
+/** A waypoint of a mission, as decodeWaypoint gives it. */
+interface Waypoint {
+  hidden: boolean;
+  guid: string;
+  title: string;
+  typeNum: number;
+  type: string | null | undefined;
+  objectiveNum: number;
+  objective: string | null | undefined;
+  portal?: WaypointPortal;
+}
+
+/** A mission with its waypoints, from getMissionDetails, as decodeMission gives it and the cache keeps it. */
+interface Mission {
+  guid: string;
+  title: string;
+  description: string;
+  authorNickname: string;
+  authorTeam: string;
+  ratingE6: number;
+  medianCompletionTimeMs: number;
+  numUniqueCompletedPlayers: number;
+  typeNum: number;
+  type: string | null | undefined;
+  waypoints: Waypoint[];
+  image: string;
+}
+
+/** A mission in a list, from getTopMissionsInBounds or getTopMissionsForPortal. */
+interface MissionSummary {
+  guid: string;
+  title: string;
+  image: string;
+  ratingE6: number;
+  medianCompletionTimeMs: number;
+}
+
+/** An entry of the caches stored in localStorage. */
+interface CacheEntry<T> {
+  time: number;
+  data: T;
+}
+
+/** The fields of progress, which localStorage keeps and sync syncs. */
+type ProgressField = 'checkedMissions' | 'checkedWaypoints';
+type StoredField =
+  ProgressField | 'checkedMissionsUpdateQueue' | 'checkedMissionsUpdatingQueue' | 'checkedWaypointsUpdateQueue' | 'checkedWaypointsUpdatingQueue';
+
+/** A result of the search for missions. */
+type MissionSearchResult = SearchResult & { mission: Mission | MissionSummary };
+
+/** What sync reports of a change. */
+interface SyncEvent {
+  isLocal: boolean;
+  property: string;
+}
+
+/** jQuery UI tabs and sortable, which have no types here. */
+type UiTabs = JQuery & {
+  tabs(...args: unknown[]): UiTabs;
+  sortable(...args: unknown[]): UiTabs;
+};
+
+interface Missions extends Record<StoredField, Record<string, boolean>> {
+  missionCacheTime: number;
+  portalMissionsCacheTime: number;
+  MISSION_COLOR: string;
+  MISSION_COLOR_ACTIVE: string;
+  MISSION_COLOR_START: string;
+  SYNC_DELAY: number;
+  enableSync: boolean;
+  missionTypeImages: string[];
+  cacheByPortalGuid: Record<string, CacheEntry<MissionSummary[]>>;
+  cacheByMissionGuid: Record<string, CacheEntry<Mission>>;
+  markedStarterPortals: Record<string, L.CircleMarker>;
+  markedMissionPortals: Record<string, unknown>;
+  autoRefreshOnMoveEnd: boolean;
+  isShowingPortalList?: boolean;
+  isMissionListCollapsed?: boolean;
+  fromPortalListToNormalListButton?: HTMLElement;
+  syncTimer?: ReturnType<typeof setTimeout> | null;
+  missionStartLayer: L.LayerGroup;
+  missionLayer: L.LayerGroup;
+  mobilePane: HTMLElement;
+  tabs: HTMLElement;
+  tabBar: HTMLElement;
+  tabHeaders: Record<string, HTMLAnchorElement>;
+  tabMarkers: Record<string, L.Path[]>;
+  onPortalDetailsUpdated(data: { portalDetails: { mission?: boolean; mission50plus?: boolean } }): void;
+  openTopMissions(bounds?: L.LatLngBounds): void;
+  openPortalMissions(): void;
+  openMission(guid: string): void;
+  showMissionDialog(mission: Mission): void;
+  showMissionListDialog(missions: (Mission | MissionSummary)[], caption: string, isPortalList?: boolean): void;
+  onCollapseMissionList(): void;
+  onExpandMissionList(): void;
+  resizeMissionList(): void;
+  /** called on the content of a dialog, and on the plugin */
+  collapseFix(this: Node | Missions | undefined): void;
+  zoomToMission(mission: Mission): void;
+  getMissionBounds(mission: Mission): L.LatLngBounds;
+  loadMissionsInBounds(bounds: L.LatLngBounds, callback: (missions: MissionSummary[], caption: string) => void, errorcallback?: (error: unknown) => void): void;
+  loadPortalMissions(guid: string, callback: (missions: MissionSummary[]) => void, errorcallback?: (error: unknown) => void): void;
+  loadMission(guid: string, callback: (mission: Mission) => void, errorcallback?: (error: unknown) => void): void;
+  renderMissionList(missions: (Mission | MissionSummary)[]): HTMLElement;
+  renderMissionSummary(mission: Mission | MissionSummary): HTMLElement;
+  renderMissionDistance(mission: Mission, container: HTMLElement): void;
+  renderMission(mission: Mission): HTMLElement;
+  renderMissionWaypoint(waypoint: Waypoint, index: number, mission: Mission): HTMLElement;
+  renderPortalCircle(portal: WaypointPortal): HTMLElement;
+  toggleWaypoint(mid: string, mwpid: string, dontsave?: boolean): void;
+  onWaypointChanged(data: { mwpid: string }): void;
+  onWaypointsRefreshed(): void;
+  toggleMission(mid: string): void;
+  onMissionChanged(data: { mid: string }): void;
+  onMissionsRefreshed(): void;
+  getMissionCache(guid: string, updatePortals?: boolean): Mission | null;
+  getPortalCache(guid: string): MissionSummary[] | null;
+  storeCache(): void;
+  storeLocal(key: StoredField): void;
+  loadData(): void;
+  loadLocal(key: StoredField): void;
+  checkCacheSize(): void;
+  cleanupPortalCache(): void;
+  cleanupMissionCache(): void;
+  drawMission(mission: Mission): L.Path[];
+  removeMissionLayers(markers: L.Layer[]): void;
+  highlightMissionLayers(markers: L.Layer[]): void;
+  onPortalChanged(type: 'add' | 'update' | 'delete', guid: string, oldval: PortalMarker): void;
+  syncQueue(): void;
+  onIITCLoaded(): void;
+  syncCallback(pluginName: string, fieldName: ProgressField, e: SyncEvent | null | undefined, fullUpdated: boolean): void;
+  syncInitialed(pluginName: string, fieldName: ProgressField): void;
+  onPaneChanged(pane: string): void;
+  onMoveEnd(): void;
+  onSearch(query: SearchQuery): void;
+  addMissionsToQuery(query: SearchQuery, missions: (Mission | MissionSummary)[]): void;
+  onSearchResultSelected(result: MissionSearchResult): boolean;
+  setup(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    missions: Missions;
+  }
+}
+
+const changelog = [
   {
     version: '0.4.0',
     changes: [
@@ -40,19 +192,20 @@ var changelog = [
   },
 ];
 
-var MissionOrder = {
+const MissionOrder = {
   Sequential: 1,
   NonSequential: 2,
   Hidden: 3,
 };
 
-var WaypointTarget = {
+const WaypointTarget = {
   Portal: 1,
   FieldTrip: 2,
 };
 
-var decodeWaypoint = function (data) {
-  var result = {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a waypoint array, straight from the Intel server
+const decodeWaypoint = function (data: any[]) {
+  const result: Waypoint = {
     hidden: data[0],
     guid: data[1],
     title: data[2],
@@ -92,7 +245,8 @@ var decodeWaypoint = function (data) {
   return result;
 };
 
-var decodeMission = function (data) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a mission array, straight from the Intel server
+const decodeMission = function (data: any): Mission | undefined {
   if (typeof data !== 'object' || data.length === 0) return;
 
   return {
@@ -112,7 +266,8 @@ var decodeMission = function (data) {
   };
 };
 
-var decodeMissionSummary = function (data) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a mission summary array, straight from the Intel server
+const decodeMissionSummary = function (data: any[]): MissionSummary {
   return {
     guid: data[0],
     title: data[1],
@@ -122,14 +277,15 @@ var decodeMissionSummary = function (data) {
   };
 };
 
-var timeToRemaining = function (t) {
-  var data = Math.trunc(t / 86400) + 'd ' + new Date((t % 86400) * 1000).toUTCString().replace(/.*(\d{2}):(\d{2}):(\d{2}).*/, '$1h $2m $3s');
+const timeToRemaining = function (t: number) {
+  let data = Math.trunc(t / 86400) + 'd ' + new Date((t % 86400) * 1000).toUTCString().replace(/.*(\d{2}):(\d{2}):(\d{2}).*/, '$1h $2m $3s');
   data = data.replace('0d', '');
   data = data.replace('00h', '');
   data = data.replace('00m', '');
   return data.trim();
 };
 
+// its methods see the whole plugin as this, with the fields that setup and loadData add
 window.plugin.missions = {
   // 3 days.
   missionCacheTime: 3 * 24 * 3600 * 1e3,
@@ -154,8 +310,15 @@ window.plugin.missions = {
     if (!data.portalDetails.mission && !data.portalDetails.mission50plus) {
       return;
     }
-    var missionHtml = $('<a>').on('click', this.openPortalMissions.bind(this)).text('Missions');
-    $('.linkdetails').append($('<aside>').append(missionHtml));
+    const openPortalMissions = this.openPortalMissions.bind(this);
+    document.querySelectorAll('.linkdetails').forEach((linkdetails) => {
+      const missionHtml = document.createElement('a');
+      missionHtml.addEventListener('click', openPortalMissions);
+      missionHtml.textContent = 'Missions';
+      const aside = document.createElement('aside');
+      aside.append(missionHtml);
+      linkdetails.append(aside);
+    });
   },
 
   openTopMissions: function (bounds) {
@@ -164,11 +327,11 @@ window.plugin.missions = {
   },
 
   openPortalMissions: function () {
-    let selectedPortalGuid = window.selectedPortal;
+    const selectedPortalGuid = window.selectedPortal as string;
 
     this.loadPortalMissions(
       selectedPortalGuid,
-      function (missions) {
+      function (this: Missions, missions: MissionSummary[]) {
         if (!missions.length) {
           return;
         }
@@ -176,7 +339,7 @@ window.plugin.missions = {
         if (missions.length === 1) {
           this.loadMission(missions[0].guid, this.showMissionDialog.bind(this));
         } else {
-          let selectedPortal = window.portals[selectedPortalGuid];
+          const selectedPortal = window.portals[selectedPortalGuid];
           this.showMissionListDialog(missions, 'Missions at ' + selectedPortal.options.data.title, true);
         }
       }.bind(this)
@@ -188,19 +351,20 @@ window.plugin.missions = {
   },
 
   showMissionDialog: function (mission) {
-    var me = this;
-    var markers = this.drawMission(mission);
-    var content = this.renderMission(mission);
-    var id = mission.guid.replace(/\./g, '_'); // dots irritate the dialog framework and are not allowed in HTML IDs
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
+    const markers = this.drawMission(mission);
+    const content = this.renderMission(mission);
+    const id = mission.guid.replace(/\./g, '_'); // dots irritate the dialog framework and are not allowed in HTML IDs
 
     if (window.useAppPanes()) {
       if (this.tabHeaders[id]) {
-        this.tabHeaders[id].parentNode.querySelector('.ui-icon-close').click();
+        (this.tabHeaders[id].parentNode as HTMLElement).querySelector<HTMLElement>('.ui-icon-close')!.click();
       }
 
       this.tabMarkers[id] = markers;
 
-      var button = content.insertBefore(document.createElement('button'), content.lastChild);
+      const button = content.insertBefore(document.createElement('button'), content.lastChild);
       button.textContent = 'Zoom to mission';
       button.addEventListener(
         'click',
@@ -211,34 +375,34 @@ window.plugin.missions = {
         false
       );
 
-      var li = this.tabBar.appendChild(document.createElement('li'));
+      const li = this.tabBar.appendChild(document.createElement('li'));
       li.dataset['mission_id'] = id;
 
-      var a = li.appendChild(document.createElement('a'));
+      const a = li.appendChild(document.createElement('a'));
       a.textContent = mission.title;
       a.href = '#mission_pane_' + id;
       this.tabHeaders[id] = a;
-      var span = li.appendChild(document.createElement('span'));
+      const span = li.appendChild(document.createElement('span'));
       span.className = 'ui-icon ui-icon-close';
       span.textContent = 'Close mission';
       span.addEventListener(
         'click',
-        function () {
+        function (this: Missions) {
           this.removeMissionLayers(markers);
-          li.parentNode.removeChild(li);
-          content.parentNode.removeChild(content);
+          li.parentNode!.removeChild(li);
+          content.parentNode!.removeChild(content);
           delete this.tabHeaders[id];
           delete this.tabMarkers[id];
-          $(this.tabs).tabs('refresh').find('.ui-tabs-nav').sortable('refresh');
+          (($(this.tabs) as UiTabs).tabs('refresh').find('.ui-tabs-nav') as UiTabs).sortable('refresh');
         }.bind(this),
         false
       );
 
       this.tabs.appendChild(content);
       content.id = 'mission_pane_' + id;
-      var tabs = $(this.tabs);
+      const tabs = $(this.tabs) as UiTabs;
       tabs.tabs('refresh');
-      tabs.find('.ui-tabs-nav').sortable('refresh');
+      (tabs.find('.ui-tabs-nav') as UiTabs).sortable('refresh');
       tabs.tabs('option', 'active', -1);
       if (IITC.utils.isSmartphone()) {
         window.show('plugin-missions');
@@ -264,8 +428,8 @@ window.plugin.missions = {
           'Zoom to mission': function () {
             me.zoomToMission(mission);
           },
-          OK: function () {
-            $(this).dialog('close');
+          OK: function (this: HTMLElement) {
+            ($(this) as DialogBox).dialog('close');
           },
         });
     }
@@ -279,11 +443,8 @@ window.plugin.missions = {
     if (openDialog) {
       // Dialog already there, expand if collapsed
       if (window.plugin.missions.isMissionListCollapsed) {
-        let dia = $(openDialog).closest('.ui-dialog');
-        let button = dia.find('.ui-dialog-titlebar-button-collapse');
-        if (button) {
-          $(button).trigger('click');
-        }
+        const dia = openDialog.closest('.ui-dialog');
+        dia?.querySelectorAll<HTMLElement>('.ui-dialog-titlebar-button-collapse').forEach((button) => button.click());
       }
     } else {
       // If dialog is not open, open it
@@ -305,8 +466,8 @@ window.plugin.missions = {
           },
           {
             text: 'Ok',
-            click: function () {
-              $(this).dialog('close');
+            click: function (this: HTMLElement) {
+              ($(this) as DialogBox).dialog('close');
             },
           },
           {
@@ -315,7 +476,7 @@ window.plugin.missions = {
             click: function () {
               window.plugin.missions.openTopMissions();
             },
-            create: function () {
+            create: function (this: HTMLElement) {
               // Store a link to the button so that we can hide or show it.
               window.plugin.missions.fromPortalListToNormalListButton = this;
             },
@@ -330,10 +491,12 @@ window.plugin.missions = {
     openDialog = window.DIALOGS['dialog-missionsList'];
 
     // Set content and title
-    $(openDialog).html(this.renderMissionList(missions)).dialog({ title: caption });
+    openDialog.replaceChildren(this.renderMissionList(missions));
+    ($(openDialog) as DialogBox).dialog({ title: caption });
 
     // When showing list for one portal, show button to switch back to general list, otherwise hide it
-    $(window.plugin.missions.fromPortalListToNormalListButton)[isPortalList ? 'show' : 'hide']();
+    const fromPortalListToNormalListButton = window.plugin.missions.fromPortalListToNormalListButton;
+    if (fromPortalListToNormalListButton) fromPortalListToNormalListButton.style.display = isPortalList ? '' : 'none';
 
     this.resizeMissionList();
   },
@@ -355,23 +518,24 @@ window.plugin.missions = {
 
   resizeMissionList: function () {
     if (!window.plugin.missions.isMissionListCollapsed) {
-      let openDialog = window.DIALOGS['dialog-missionsList'];
+      const openDialog = window.DIALOGS['dialog-missionsList'];
 
       if (openDialog) {
         // Make dialog choose height automatically based on content first
         // A few lines down we will restrict height to fit the screen
-        $(openDialog).dialog({ height: 'auto' });
+        ($(openDialog) as DialogBox).dialog({ height: 'auto' });
 
         // Restrict height of dialog to fit the screen
-        let dialogHeight = $(openDialog).parent().height();
-        let dialogTop = $(openDialog).parent().offset().top;
-        let mapHeight = window.map.getSize().y;
+        // jQuery measures the dialog as jQuery UI places it
+        const dialogHeight = $(openDialog).parent().height() as number;
+        const dialogTop = $(openDialog).parent().offset()!.top;
+        const mapHeight = window.map.getSize().y;
 
         if (dialogTop + dialogHeight > mapHeight) {
           let newHeight = mapHeight - dialogTop;
           newHeight = Math.max(newHeight, 100);
 
-          $(openDialog).dialog({
+          ($(openDialog) as DialogBox).dialog({
             height: newHeight,
           });
         }
@@ -380,8 +544,8 @@ window.plugin.missions = {
   },
 
   collapseFix: function () {
-    if (this && this.parentNode) {
-      this.parentNode.style.height = 'auto';
+    if (this && (this as Node).parentNode) {
+      ((this as Node).parentNode as HTMLElement).style.height = 'auto';
     }
   },
 
@@ -390,12 +554,12 @@ window.plugin.missions = {
   },
 
   getMissionBounds: function (mission) {
-    var latlngs = mission.waypoints
+    const latlngs = mission.waypoints
       .filter(function (waypoint) {
         return !!waypoint.portal;
       })
-      .map(function (waypoint) {
-        return [waypoint.portal.latE6 / 1e6, waypoint.portal.lngE6 / 1e6];
+      .map(function (waypoint): L.LatLngTuple {
+        return [waypoint.portal!.latE6 / 1e6, waypoint.portal!.lngE6 / 1e6];
       });
 
     return new L.LatLngBounds(latlngs);
@@ -411,7 +575,7 @@ window.plugin.missions = {
         eastE6: (bounds.getEast() * 1000000) | 0,
       },
       function (data) {
-        var missions = data.result.map(decodeMissionSummary);
+        const missions: MissionSummary[] = data.result.map(decodeMissionSummary);
         if (!missions) {
           if (errorcallback) {
             errorcallback('Invalid data');
@@ -421,6 +585,7 @@ window.plugin.missions = {
         callback(missions, 'Missions in View');
       },
       function (error) {
+        // eslint-disable-next-line prefer-rest-params -- the arguments of the failed request, as ever
         console.error('Error loading missions in bounds', arguments);
         if (errorcallback) {
           errorcallback(error);
@@ -430,7 +595,8 @@ window.plugin.missions = {
   },
 
   loadPortalMissions: function (guid, callback, errorcallback) {
-    var me = this;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
     // Mission summary rarely goes stale.
     if (me.cacheByPortalGuid[guid] && this.cacheByPortalGuid[guid].time > Date.now() - this.portalMissionsCacheTime) {
       callback(me.cacheByPortalGuid[guid].data);
@@ -442,7 +608,7 @@ window.plugin.missions = {
         guid: guid,
       },
       function (data) {
-        var missions = data.result.map(decodeMissionSummary);
+        const missions: MissionSummary[] = data.result.map(decodeMissionSummary);
         if (!missions) {
           if (errorcallback) {
             errorcallback('Invalid data');
@@ -460,6 +626,7 @@ window.plugin.missions = {
         callback(missions);
       },
       function (error) {
+        // eslint-disable-next-line prefer-rest-params -- the arguments of the failed request, as ever
         console.error('Error loading portal missions', arguments);
         if (errorcallback) {
           errorcallback(error);
@@ -470,10 +637,11 @@ window.plugin.missions = {
   },
 
   loadMission: function (guid, callback, errorcallback) {
-    var me = this;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
     // TODO: we need to refresh data often enough, portal data can quickly go stale
     if (this.cacheByMissionGuid[guid] && this.cacheByMissionGuid[guid].time > Date.now() - this.missionCacheTime) {
-      callback(this.getMissionCache(guid, true));
+      callback(this.getMissionCache(guid, true) as Mission);
       return;
     }
     window.postAjax(
@@ -482,7 +650,7 @@ window.plugin.missions = {
         guid: guid,
       },
       function (data) {
-        var mission = decodeMission(data.result);
+        const mission = decodeMission(data.result);
         if (!mission) {
           if (errorcallback) {
             errorcallback('Invalid data');
@@ -501,6 +669,7 @@ window.plugin.missions = {
         callback(mission);
       },
       function (error) {
+        // eslint-disable-next-line prefer-rest-params -- the arguments of the failed request, as ever
         console.error('Error loading mission data: ' + guid + ', ' + Array.prototype.slice.call(arguments));
 
         if (errorcallback) {
@@ -512,7 +681,7 @@ window.plugin.missions = {
   },
 
   renderMissionList: function (missions) {
-    var container = document.createElement('div');
+    const container = document.createElement('div');
 
     // Natural Alphanumeric Sort
     const collator = new Intl.Collator(undefined, {
@@ -521,25 +690,25 @@ window.plugin.missions = {
     });
     missions.sort((a, b) => collator.compare(a.title, b.title));
 
-    missions.forEach(function (mission) {
+    missions.forEach(function (this: Missions, mission) {
       container.appendChild(this.renderMissionSummary(mission));
     }, this);
     return container;
   },
 
   renderMissionSummary: function (mission) {
-    var cachedMission = this.getMissionCache(mission.guid);
+    const cachedMission = this.getMissionCache(mission.guid);
 
-    var checked = this.checkedMissions[mission.guid];
+    const checked = this.checkedMissions[mission.guid];
 
-    var container = document.createElement('div');
+    const container = document.createElement('div');
     container.className = 'plugin-mission-summary';
     container.dataset['mission_mid'] = mission.guid;
     if (checked) {
       container.classList.add('checked');
     }
 
-    var img = container.appendChild(document.createElement('img'));
+    let img = container.appendChild(document.createElement('img'));
     img.src = mission.image;
     img.addEventListener(
       'click',
@@ -549,12 +718,12 @@ window.plugin.missions = {
       false
     );
 
-    var title = container.appendChild(document.createElement('a'));
+    const title = container.appendChild(document.createElement('a'));
     title.textContent = mission.title;
     title.href = '/mission/' + mission.guid;
     title.addEventListener(
       'click',
-      function (ev) {
+      function (this: Missions, ev: MouseEvent) {
         this.openMission(mission.guid);
         // prevent browser from following link
         ev.preventDefault();
@@ -564,34 +733,35 @@ window.plugin.missions = {
     );
 
     if (cachedMission) {
-      var span = container.appendChild(document.createElement('span'));
+      const span = container.appendChild(document.createElement('span'));
       span.className = 'nickname ' + (cachedMission.authorTeam === 'R' ? 'res' : 'enl');
       span.textContent = cachedMission.authorNickname;
 
-      var len = cachedMission.waypoints
+      const distance = cachedMission.waypoints
         .filter(function (waypoint) {
           return !!waypoint.portal;
         })
         .map(function (waypoint) {
-          return new L.LatLng(waypoint.portal.latE6 / 1e6, waypoint.portal.lngE6 / 1e6);
+          return new L.LatLng(waypoint.portal!.latE6 / 1e6, waypoint.portal!.lngE6 / 1e6);
         })
         .map(function (latlng1, i, latlngs) {
           if (i === 0) return 0;
-          var latlng2 = latlngs[i - 1];
+          const latlng2 = latlngs[i - 1];
           return latlng1.distanceTo(latlng2);
         })
         .reduce(function (a, b) {
           return a + b;
         }, 0);
 
-      if (len > 0) {
-        if (len > 1000) {
-          len = Math.round(len / 100) / 10 + 'km';
+      if (distance > 0) {
+        let len;
+        if (distance > 1000) {
+          len = Math.round(distance / 100) / 10 + 'km';
         } else {
-          len = Math.round(len * 10) / 10 + 'm';
+          len = Math.round(distance * 10) / 10 + 'm';
         }
 
-        var infoLength = container.appendChild(document.createElement('span'));
+        const infoLength = container.appendChild(document.createElement('span'));
         infoLength.className = 'plugin-mission-info length help';
         infoLength.dataset.popover = 'Length of this mission.\n\nNOTE: The actual distance required to cover may vary depending on several factors!';
         infoLength.textContent = len;
@@ -600,7 +770,7 @@ window.plugin.missions = {
       }
 
       if (window.plugin.distanceToPortal && window.plugin.distanceToPortal.currentLoc) {
-        var infoDistance = container.appendChild(document.createElement('span'));
+        const infoDistance = container.appendChild(document.createElement('span'));
         infoDistance.className = 'plugin-mission-info distance help';
         infoDistance.dataset.popover = 'Distance to this mission. Click to update.';
         infoDistance.addEventListener(
@@ -616,14 +786,14 @@ window.plugin.missions = {
 
     container.appendChild(document.createElement('br'));
 
-    var infoTime = container.appendChild(document.createElement('span'));
+    const infoTime = container.appendChild(document.createElement('span'));
     infoTime.className = 'plugin-mission-info time help';
     infoTime.dataset.popover = 'Typical duration';
     infoTime.textContent = timeToRemaining((mission.medianCompletionTimeMs / 1000) | 0) + ' ';
     img = infoTime.insertBefore(document.createElement('img'), infoTime.firstChild);
     img.src = 'https://commondatastorage.googleapis.com/ingress.com/img/tm_icons/time.png';
 
-    var infoRating = container.appendChild(document.createElement('span'));
+    const infoRating = container.appendChild(document.createElement('span'));
     infoRating.className = 'plugin-mission-info rating help';
     infoRating.dataset.popover = 'Average rating';
     infoRating.textContent = ((mission.ratingE6 / 100) | 0) / 100 + '%' + ' ';
@@ -631,14 +801,14 @@ window.plugin.missions = {
     img.src = 'https://commondatastorage.googleapis.com/ingress.com/img/tm_icons/like.png';
 
     if (cachedMission) {
-      var infoPlayers = container.appendChild(document.createElement('span'));
+      const infoPlayers = container.appendChild(document.createElement('span'));
       infoPlayers.className = 'plugin-mission-info players help';
       infoPlayers.dataset.popover = 'Unique players who have completed this mission';
       infoPlayers.textContent = cachedMission.numUniqueCompletedPlayers + ' ';
       img = infoPlayers.insertBefore(document.createElement('img'), infoPlayers.firstChild);
       img.src = 'https://commondatastorage.googleapis.com/ingress.com/img/tm_icons/players.png';
 
-      var infoWaypoints = container.appendChild(document.createElement('span'));
+      const infoWaypoints = container.appendChild(document.createElement('span'));
       infoWaypoints.className = 'plugin-mission-info waypoints help';
       infoWaypoints.title =
         (cachedMission.type ? cachedMission.type + ' mission' : 'Unknown mission type') + ' with ' + cachedMission.waypoints.length + ' waypoints';
@@ -653,13 +823,13 @@ window.plugin.missions = {
   renderMissionDistance: function (mission, container) {
     if (!(window.plugin.distanceToPortal && window.plugin.distanceToPortal.currentLoc)) return;
 
-    var distances = mission.waypoints
+    const distances = mission.waypoints
       .filter(function (waypoint) {
         return !!waypoint.portal;
       })
       .map(function (waypoint) {
-        var position = new L.LatLng(waypoint.portal.latE6 / 1e6, waypoint.portal.lngE6 / 1e6);
-        var distance = position.distanceTo(window.plugin.distanceToPortal.currentLoc);
+        const position = new L.LatLng(waypoint.portal!.latE6 / 1e6, waypoint.portal!.lngE6 / 1e6);
+        const distance = position.distanceTo(window.plugin.distanceToPortal.currentLoc);
         return {
           waypoint: waypoint,
           distance: distance,
@@ -675,36 +845,31 @@ window.plugin.missions = {
       });
     }
 
-    var position = distances[0].position;
-    var distance = distances[0].distance;
+    const position = distances[0].position;
+    const distance = distances[0].distance;
 
-    var bearing = window.plugin.distanceToPortal.currentLoc.bearingTo(position);
+    const bearing = window.plugin.distanceToPortal.currentLoc.bearingTo(position);
 
-    $(container)
-      .text(window.plugin.distanceToPortal.formatDistance(distance))
-      .prepend(
-        $('<span>')
-          .addClass('portal-distance-bearing')
-          .css({
-            transform: 'rotate(' + bearing + 'deg)',
-            '-moz-transform': 'rotate(' + bearing + 'deg)',
-            '-webkit-transform': 'rotate(' + bearing + 'deg)',
-          })
-      );
+    container.textContent = window.plugin.distanceToPortal.formatDistance(distance);
+    const bearingIndicator = document.createElement('span');
+    bearingIndicator.className = 'portal-distance-bearing';
+    // the prefixed properties jQuery also set are aliases of transform
+    bearingIndicator.style.transform = 'rotate(' + bearing + 'deg)';
+    container.prepend(bearingIndicator);
   },
 
   renderMission: function (mission) {
-    var container = document.createElement('div');
+    const container = document.createElement('div');
     container.className = 'plugin-mission-details';
 
-    var summary = container.appendChild(this.renderMissionSummary(mission));
+    const summary = container.appendChild(this.renderMissionSummary(mission));
 
-    var desc = summary.appendChild(document.createElement('p'));
+    const desc = summary.appendChild(document.createElement('p'));
     desc.className = 'description';
     desc.textContent = mission.description;
 
-    var list = container.appendChild(document.createElement('ol'));
-    mission.waypoints.forEach(function (waypoint, index) {
+    const list = container.appendChild(document.createElement('ol'));
+    mission.waypoints.forEach(function (this: Missions, waypoint, index) {
       list.appendChild(this.renderMissionWaypoint(waypoint, index, mission));
     }, this);
 
@@ -712,20 +877,20 @@ window.plugin.missions = {
   },
 
   renderMissionWaypoint: function (waypoint, index, mission) {
-    var container = document.createElement('li');
+    const container = document.createElement('li');
     container.className = 'plugin-mission-waypoint';
-    let title;
+    let title: HTMLAnchorElement | HTMLSpanElement;
 
     if (waypoint.portal) {
       container.appendChild(this.renderPortalCircle(waypoint.portal));
 
       title = container.appendChild(document.createElement('a'));
 
-      var lat = waypoint.portal.latE6 / 1e6;
-      var lng = waypoint.portal.lngE6 / 1e6;
-      var perma = IITC.portal.display.makePermalink([lat, lng]);
+      const lat = waypoint.portal.latE6 / 1e6;
+      const lng = waypoint.portal.lngE6 / 1e6;
+      const perma = IITC.portal.display.makePermalink([lat, lng]);
 
-      title.href = perma;
+      (title as HTMLAnchorElement).href = perma;
       title.addEventListener(
         'click',
         function (ev) {
@@ -744,7 +909,7 @@ window.plugin.missions = {
           if (IITC.utils.isSmartphone()) {
             window.show('map');
           }
-          IITC.portal.zoomToAndShow(waypoint.portal.guid, [lat, lng]);
+          IITC.portal.zoomToAndShow(waypoint.portal!.guid as string, [lat, lng]);
           ev.preventDefault();
           return false;
         },
@@ -767,11 +932,11 @@ window.plugin.missions = {
       title.textContent = 'Unknown';
     }
 
-    var mwpid = mission.guid + '-' + index + '-' + waypoint.guid;
+    const mwpid = mission.guid + '-' + index + '-' + waypoint.guid;
 
-    var label = container.appendChild(document.createElement('label'));
+    const label = container.appendChild(document.createElement('label'));
 
-    var checkbox = label.appendChild(document.createElement('input'));
+    const checkbox = label.appendChild(document.createElement('input'));
     checkbox.type = 'checkbox';
     checkbox.addEventListener(
       'change',
@@ -782,24 +947,24 @@ window.plugin.missions = {
     );
     checkbox.dataset['mission_mwpid'] = mwpid;
 
-    var objective = label.appendChild(document.createElement('span'));
+    const objective = label.appendChild(document.createElement('span'));
     objective.textContent = waypoint.objective ? waypoint.objective : '?';
 
     return container;
   },
 
   renderPortalCircle: function (portal) {
-    var team = window.TEAM_TO_CSS[window.getTeam(portal)];
-    var resCount = portal.resCount;
-    var level = resCount === 0 ? 0 : portal.level; // we want neutral portals to be level 0
+    const team = window.TEAM_TO_CSS[window.getTeam(portal as { team: string })];
+    const resCount = portal.resCount as number;
+    const level = resCount === 0 ? 0 : portal.level; // we want neutral portals to be level 0
 
-    var container = document.createElement('div');
+    const container = document.createElement('div');
     container.className = 'plugin-mission-portal-indicator help ' + team;
-    container.textContent = level;
+    container.textContent = level as unknown as string;
     container.dataset.popover = 'Level:\t' + level + '\nResonators:\t' + resCount + '\nHealth:\t' + portal.health + '%';
 
-    for (var i = 0; i < resCount; i++) {
-      var resonator = container.appendChild(document.createElement('div'));
+    for (let i = 0; i < resCount; i++) {
+      const resonator = container.appendChild(document.createElement('div'));
       /* Firefox supports transform* without vendor prefix, but Android does not yet */
       resonator.style.webkitTransform = 'rotate(' + i * 45 + 'deg)';
       resonator.style.transform = 'rotate(' + i * 45 + 'deg)';
@@ -824,18 +989,18 @@ window.plugin.missions = {
   },
 
   onWaypointChanged: function (data) {
-    var mwpid = data.mwpid;
+    const mwpid = data.mwpid;
 
-    var checked = !!this.checkedWaypoints[mwpid];
+    const checked = !!this.checkedWaypoints[mwpid];
 
-    $('[data-mission_mwpid="' + mwpid + '"]').prop('checked', checked);
+    document.querySelectorAll<HTMLInputElement>('[data-mission_mwpid="' + mwpid + '"]').forEach((element) => (element.checked = checked));
   },
 
   onWaypointsRefreshed: function () {
-    var checkedWaypoints = this.checkedWaypoints;
-    $('[data-mission_mwpid]').each(function (i, element) {
-      var mwpid = element.dataset['mission_mwpid'];
-      var checked = !!checkedWaypoints[mwpid];
+    const checkedWaypoints = this.checkedWaypoints;
+    document.querySelectorAll<HTMLInputElement>('[data-mission_mwpid]').forEach(function (element) {
+      const mwpid = element.dataset['mission_mwpid'] as string;
+      const checked = !!checkedWaypoints[mwpid];
       element.checked = checked;
     });
   },
@@ -855,36 +1020,40 @@ window.plugin.missions = {
   },
 
   onMissionChanged: function (data) {
-    var mid = data.mid;
+    const mid = data.mid;
 
-    var checked = !!this.checkedMissions[mid];
+    const checked = !!this.checkedMissions[mid];
 
-    $('[data-mission_mid="' + mid + '"]').toggleClass('checked', checked);
+    document.querySelectorAll('[data-mission_mid="' + mid + '"]').forEach((element) => element.classList.toggle('checked', checked));
   },
 
   onMissionsRefreshed: function () {
-    var checkedMissions = this.checkedMissions;
-    $('[data-mission_mid]').each(function (i, element) {
-      var mid = element.dataset['mission_mid'];
-      var checked = !!checkedMissions[mid];
-      $(element).toggleClass('checked', checked);
+    const checkedMissions = this.checkedMissions;
+    document.querySelectorAll<HTMLElement>('[data-mission_mid]').forEach(function (element) {
+      const mid = element.dataset['mission_mid'] as string;
+      const checked = !!checkedMissions[mid];
+      element.classList.toggle('checked', checked);
     });
   },
 
   getMissionCache: function (guid, updatePortals) {
     if (this.cacheByMissionGuid[guid]) {
-      var cache = this.cacheByMissionGuid[guid];
+      const cache = this.cacheByMissionGuid[guid];
       // Update portal data from map if older then 2 minutes.
       if (updatePortals && cache.time < Date.now() - 2 * 60 * 1000) {
         cache.data.waypoints.map(function (waypoint) {
           if (!waypoint.portal) {
             return;
           }
-          var wp = window.portals[waypoint.portal.guid];
+          const wp = window.portals[waypoint.portal.guid as string];
           if (!wp) {
             return;
           }
-          $.extend(waypoint.portal, wp.options.data);
+          // as $.extend did: the values the map has, not those it lacks
+          const data = wp.options.data as unknown as Record<string, unknown>;
+          for (const key in data) {
+            if (data[key] !== undefined) (waypoint.portal as Record<string, unknown>)[key] = data[key];
+          }
         });
       }
       return cache.data;
@@ -914,7 +1083,7 @@ window.plugin.missions = {
     this.cacheByMissionGuid = JSON.parse(localStorage['plugins-missions-missioncache'] || '{}');
 
     if ('plugins-missions-settings' in localStorage) {
-      var settings = JSON.parse(localStorage['plugins-missions-settings'] || '{}');
+      const settings = JSON.parse(localStorage['plugins-missions-settings'] || '{}');
       localStorage['plugins-missions-checkedMissions'] = JSON.stringify(settings.checkedMissions);
       localStorage['plugins-missions-checkedWaypoints'] = JSON.stringify(settings.checkedWaypoints);
       delete localStorage['plugins-missions-settings'];
@@ -947,12 +1116,13 @@ window.plugin.missions = {
 
   // Cleanup oldest half of the data.
   cleanupPortalCache: function () {
-    var me = this;
-    var cache = Object.keys(this.cacheByPortalGuid);
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
+    const cache = Object.keys(this.cacheByPortalGuid);
     cache.sort(function (a, b) {
       return me.cacheByPortalGuid[a].time - me.cacheByPortalGuid[b].time;
     });
-    var toDelete = (cache.length / 2) | 0;
+    const toDelete = (cache.length / 2) | 0;
     cache.splice(0, toDelete + 1).forEach(function (el) {
       delete me.cacheByPortalGuid[el];
     });
@@ -960,44 +1130,45 @@ window.plugin.missions = {
 
   // Cleanup oldest half of the data.
   cleanupMissionCache: function () {
-    var me = this;
-    var cache = Object.keys(this.cacheByMissionGuid);
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
+    const cache = Object.keys(this.cacheByMissionGuid);
     cache.sort(function (a, b) {
       return me.cacheByMissionGuid[a].time - me.cacheByMissionGuid[b].time;
     });
-    var toDelete = (cache.length / 2) | 0;
+    const toDelete = (cache.length / 2) | 0;
     cache.splice(0, toDelete + 1).forEach(function (el) {
       delete me.cacheByMissionGuid[el];
     });
   },
 
   drawMission: function (mission) {
-    var markers = [];
-    var latlngs = [];
+    const markers: L.Path[] = [];
+    const latlngs: L.LatLngTuple[] = [];
 
-    mission.waypoints.forEach(function (waypoint) {
+    mission.waypoints.forEach(function (this: Missions, waypoint) {
       if (!waypoint.portal) {
         return;
       }
 
-      var radius = window.portals[waypoint.portal.guid] ? window.portals[waypoint.portal.guid].options.radius * 1.75 : 5;
-      var ll = [waypoint.portal.latE6 / 1e6, waypoint.portal.lngE6 / 1e6];
+      const radius = window.portals[waypoint.portal.guid as string] ? (window.portals[waypoint.portal.guid as string].options.radius as number) * 1.75 : 5;
+      const ll: L.LatLngTuple = [waypoint.portal.latE6 / 1e6, waypoint.portal.lngE6 / 1e6];
       latlngs.push(ll);
 
-      var marker = L.circleMarker(ll, {
+      const marker = L.circleMarker(ll, {
         radius: radius,
         weight: 3,
         opacity: 1,
         color: this.MISSION_COLOR,
         fill: false,
-        dashArray: null,
+        dashArray: null as unknown as undefined,
         interactive: false,
       });
       this.missionLayer.addLayer(marker);
       markers.push(marker);
     }, this);
 
-    var line = L.geodesicPolyline(latlngs, {
+    const line = (L as unknown as { geodesicPolyline(latlngs: L.LatLngExpression[], options: L.PolylineOptions): L.Polyline }).geodesicPolyline(latlngs, {
       color: this.MISSION_COLOR,
       opacity: 1,
       weight: 2,
@@ -1010,26 +1181,26 @@ window.plugin.missions = {
   },
 
   removeMissionLayers: function (markers) {
-    markers.forEach(function (marker) {
+    markers.forEach(function (this: Missions, marker) {
       this.missionLayer.removeLayer(marker);
     }, this);
   },
 
   highlightMissionLayers: function (markers) {
     // layer.bringToFront() will break if the layer is not visible
-    var bringToFront = window.map.hasLayer(window.plugin.missions.missionLayer);
+    const bringToFront = window.map.hasLayer(window.plugin.missions.missionLayer);
 
-    this.missionLayer.eachLayer(function (layer) {
-      var active = markers.indexOf(layer) !== -1;
-      layer.setStyle({
+    this.missionLayer.eachLayer(function (this: Missions, layer) {
+      const active = markers.indexOf(layer) !== -1;
+      (layer as L.Path).setStyle({
         color: active ? this.MISSION_COLOR_ACTIVE : this.MISSION_COLOR,
       });
-      if (active && bringToFront) layer.bringToFront();
+      if (active && bringToFront) (layer as L.Path).bringToFront();
     }, this);
   },
 
   onPortalChanged: function (type, guid, oldval) {
-    var portal;
+    let portal;
     if (type === 'add' || type === 'update') {
       // Compatibility
       portal = window.portals[guid] || oldval;
@@ -1041,12 +1212,12 @@ window.plugin.missions = {
       }
 
       this.markedStarterPortals[guid] = L.circleMarker(new L.LatLng(portal.options.data.latE6 / 1e6, portal.options.data.lngE6 / 1e6), {
-        radius: portal.options.radius + Math.ceil(portal.options.radius / 2),
+        radius: (portal.options.radius as number) + Math.ceil((portal.options.radius as number) / 2),
         weight: 3,
         opacity: 1,
         color: this.MISSION_COLOR_START,
         fill: false,
-        dashArray: null,
+        dashArray: null as unknown as undefined,
         interactive: false,
       });
       this.missionStartLayer.addLayer(this.markedStarterPortals[guid]);
@@ -1064,19 +1235,19 @@ window.plugin.missions = {
   syncQueue: function () {
     if (!this.enableSync) return;
 
-    clearTimeout(this.syncTimer);
+    clearTimeout(this.syncTimer as ReturnType<typeof setTimeout>);
 
     this.syncTimer = setTimeout(
-      function () {
+      function (this: Missions) {
         this.syncTimer = null;
 
-        $.extend(this.checkedMissionsUpdatingQueue, this.checkedMissionsUpdateQueue);
+        Object.assign(this.checkedMissionsUpdatingQueue, this.checkedMissionsUpdateQueue);
         this.checkedMissionsUpdateQueue = {};
         this.storeLocal('checkedMissionsUpdatingQueue');
         this.storeLocal('checkedMissionsUpdateQueue');
         window.plugin.sync.updateMap('missions', 'checkedMissions', Object.keys(this.checkedMissionsUpdatingQueue));
 
-        $.extend(this.checkedWaypointsUpdatingQueue, this.checkedWaypointsUpdateQueue);
+        Object.assign(this.checkedWaypointsUpdatingQueue, this.checkedWaypointsUpdateQueue);
         this.checkedWaypointsUpdateQueue = {};
         this.storeLocal('checkedWaypointsUpdatingQueue');
         this.storeLocal('checkedWaypointsUpdateQueue');
@@ -1088,13 +1259,13 @@ window.plugin.missions = {
 
   // called after IITC and all plugin loaded
   onIITCLoaded: function () {
-    var match = location.pathname.match(/\/mission\/([0-9a-z.]+)/);
+    const match = location.pathname.match(/\/mission\/([0-9a-z.]+)/);
     if (match && match[1]) {
-      var mid = match[1];
+      const mid = match[1];
 
       this.loadMission(
         mid,
-        function (mission) {
+        function (this: Missions, mission: Mission) {
           this.openMission(mid);
           this.zoomToMission(mission);
         }.bind(this)
@@ -1119,11 +1290,11 @@ window.plugin.missions = {
     if (!e) return;
     if (e.isLocal) {
       // Update pushed successfully, remove it from updatingQueue
-      delete this[fieldName + 'UpdatingQueue'][e.property];
+      delete this[(fieldName + 'UpdatingQueue') as StoredField][e.property];
     } else {
       // Remote update
-      delete this[fieldName + 'UpdateQueue'][e.property];
-      this.storeLocal(fieldName + 'UpdateQueue');
+      delete this[(fieldName + 'UpdateQueue') as StoredField][e.property];
+      this.storeLocal((fieldName + 'UpdateQueue') as StoredField);
 
       if (fieldName === 'checkedMissions') {
         window.runHooks('plugin-missions-mission-changed', { mid: e.property, local: false });
@@ -1136,7 +1307,7 @@ window.plugin.missions = {
   // syncing of the field is initialed, upload all queued update
   syncInitialed: function (pluginName, fieldName) {
     this.enableSync = true;
-    if (Object.keys(this[fieldName + 'UpdateQueue']).length > 0) {
+    if (Object.keys(this[(fieldName + 'UpdateQueue') as StoredField]).length > 0) {
       this.syncQueue();
     }
   },
@@ -1163,9 +1334,10 @@ window.plugin.missions = {
   },
 
   onSearch: function (query) {
-    var self = this;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const self = this;
 
-    var bounds = window.map.getBounds();
+    const bounds = window.map.getBounds();
 
     if (query.confirmed) {
       this.loadMissionsInBounds(bounds, function (missions) {
@@ -1173,11 +1345,11 @@ window.plugin.missions = {
       });
     }
 
-    var cachedMissions = Object.keys(this.cacheByMissionGuid).map(function (guid) {
+    const cachedMissions = Object.keys(this.cacheByMissionGuid).map(function (guid) {
       return self.cacheByMissionGuid[guid].data;
     });
 
-    var cachedMissionsInView = cachedMissions.filter(function (mission) {
+    const cachedMissionsInView = cachedMissions.filter(function (mission) {
       return (
         mission.waypoints &&
         mission.waypoints.some(function (waypoint) {
@@ -1192,39 +1364,44 @@ window.plugin.missions = {
   },
 
   addMissionsToQuery: function (query, missions) {
-    var term = query.term.toLowerCase();
+    const term = query.term.toLowerCase();
 
-    missions.forEach(function (mission) {
-      if (mission.title.toLowerCase().indexOf(term) === -1 && (!mission.description || mission.description.toLowerCase().indexOf(term) === -1)) {
+    missions.forEach(function (this: Missions, mission) {
+      if (
+        mission.title.toLowerCase().indexOf(term) === -1 &&
+        (!(mission as Mission).description || (mission as Mission).description.toLowerCase().indexOf(term) === -1)
+      ) {
         return;
       }
 
       if (
         query.results.some(function (result) {
-          return result.mission && result.mission.guid === mission.guid;
+          return (result as MissionSearchResult).mission && (result as MissionSearchResult).mission.guid === mission.guid;
         })
       ) {
         // mission already in list (a cached mission may be found again via missions in bounds)
         return;
       }
 
-      var result = {
+      const result: MissionSearchResult = {
         title: window.escapeHtmlSpecialChars(mission.title),
-        description: mission.description
-          ? 'Recently viewed mission: <small class="plugin-mission-search-result-desc">' + window.escapeHtmlSpecialChars(mission.description) + '</small>'
+        description: (mission as Mission).description
+          ? 'Recently viewed mission: <small class="plugin-mission-search-result-desc">' +
+            window.escapeHtmlSpecialChars((mission as Mission).description) +
+            '</small>'
           : 'Mission in view',
         icon: 'https://commondatastorage.googleapis.com/ingress.com/img/tm_icons/tm_cyan.png',
-        onSelected: this.onSearchResultSelected.bind(this),
+        onSelected: this.onSearchResultSelected.bind(this) as unknown as SearchResult['onSelected'],
         mission: mission,
         layer: null, // prevent a preview, we'll handle this
       };
 
       // mission may be a cached mission or contain the full details
-      if (mission.waypoints) {
-        result.bounds = this.getMissionBounds(mission);
+      if ((mission as Mission).waypoints) {
+        result.bounds = this.getMissionBounds(mission as Mission);
       }
-      if (mission.typeNum) {
-        result.icon = this.missionTypeImages[mission.typeNum] || this.missionTypeImages[0];
+      if ((mission as Mission).typeNum) {
+        result.icon = this.missionTypeImages[(mission as Mission).typeNum] || this.missionTypeImages[0];
       }
 
       query.addResult(result);
@@ -1249,7 +1426,11 @@ window.plugin.missions = {
 
     this.loadData();
 
-    $('<style>').prop('type', 'text/css').html('@include_string:missions.css@').appendTo('head');
+    const style = document.createElement('style');
+    style.type = 'text/css';
+    // set as HTML, as jQuery did
+    style.innerHTML = '@include_string:missions.css@';
+    document.head.append(style);
     IITC.toolbox.addButton({
       label: 'Missions in view',
       action: () => window.plugin.missions.openTopMissions(),
@@ -1259,11 +1440,11 @@ window.plugin.missions = {
       this.mobilePane = document.createElement('div');
       this.mobilePane.className = 'plugin-mission-pane';
 
-      var button = this.mobilePane.appendChild(document.createElement('button'));
+      const button = this.mobilePane.appendChild(document.createElement('button'));
       button.textContent = 'Missions in view';
       button.addEventListener(
         'click',
-        function () {
+        function (this: Missions) {
           this.openTopMissions();
         }.bind(this),
         false
@@ -1274,23 +1455,24 @@ window.plugin.missions = {
       this.tabHeaders = {};
       this.tabMarkers = {};
 
-      $(this.tabs)
-        .tabs({
-          activate: function (event, ui) {
-            if (!ui.newTab) return;
+      (
+        ($(this.tabs) as UiTabs)
+          .tabs({
+            activate: function (this: Missions, event: Event, ui: { newTab?: JQuery }) {
+              if (!ui.newTab) return;
 
-            var header = $(ui.newTab)[0];
-            var id = header.dataset['mission_id'];
-            this.highlightMissionLayers(this.tabMarkers[id]);
-          }.bind(this),
-        })
-        .find('.ui-tabs-nav')
-        .sortable({
-          axis: 'x',
-          stop: function () {
-            $(this.tabs).tabs('refresh');
-          },
-        });
+              const header = $(ui.newTab)[0];
+              const id = header.dataset['mission_id'] as string;
+              this.highlightMissionLayers(this.tabMarkers[id]);
+            }.bind(this),
+          })
+          .find('.ui-tabs-nav') as UiTabs
+      ).sortable({
+        axis: 'x',
+        stop: function (this: Missions) {
+          ($(this.tabs) as UiTabs).tabs('refresh');
+        },
+      });
 
       window.app.addPane('plugin-missions', 'Missions', 'route');
       window.addHook('paneChanged', this.onPaneChanged.bind(this));
@@ -1303,7 +1485,8 @@ window.plugin.missions = {
 
     window.map.on('moveend', this.onMoveEnd, this);
 
-    var me = this;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- as ever
+    const me = this;
     window.addHook('portalAdded', function (data) {
       me.onPortalChanged('add', data.portal.options.guid, data.portal);
     });
@@ -1343,7 +1526,7 @@ window.plugin.missions = {
 
     setTimeout(this.onIITCLoaded.bind(this));
   },
-};
+} satisfies ThisType<Missions> & Partial<Missions> as Partial<Missions> as Missions;
 
-var setup = window.plugin.missions.setup.bind(window.plugin.missions);
+const setup = window.plugin.missions.setup.bind(window.plugin.missions) as (() => void) & { priority?: string };
 setup.priority = 'low';
