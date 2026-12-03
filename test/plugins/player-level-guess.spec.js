@@ -213,6 +213,7 @@ describe('player-level-guess', () => {
   describe('guess', () => {
     let savedPortal;
     let savedIsSystemPlayer;
+    let savedGetTeam;
     let dialog;
 
     beforeEach(() => {
@@ -224,6 +225,7 @@ describe('player-level-guess', () => {
       IITC.portal = { details: { get: (guid) => all[guid] } };
       savedIsSystemPlayer = IITC.utils.isSystemPlayer;
       IITC.utils.isSystemPlayer = (nick) => nick === '__MACHINA__';
+      savedGetTeam = window.getTeam;
       window.getTeam = (details) => (details.team === 'E' ? window.TEAM_ENL : window.TEAM_RES);
       window.portals = { p1: {}, p2: {}, p3: {} };
       dialog = sinon.stub(window, 'dialog');
@@ -235,7 +237,7 @@ describe('player-level-guess', () => {
     afterEach(() => {
       IITC.portal = savedPortal;
       IITC.utils.isSystemPlayer = savedIsSystemPlayer;
-      delete window.getTeam;
+      window.getTeam = savedGetTeam;
       delete window.portals;
     });
 

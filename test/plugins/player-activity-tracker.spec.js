@@ -193,6 +193,7 @@ describe('player-activity-tracker', () => {
     };
     const savedFormat = IITC.utils.formatTimestamp;
     IITC.utils.formatTimestamp = (time) => `at ${time}`;
+    const savedGetTeam = window.getTeam;
     window.getTeam = (data) => window.teamStringToId(data.team);
     const results = [];
 
@@ -200,7 +201,7 @@ describe('player-activity-tracker', () => {
       playerTracker.onSearch({ term: '@ALI', addResult: (result) => results.push(result) });
     } finally {
       IITC.utils.formatTimestamp = savedFormat;
-      delete window.getTeam;
+      window.getTeam = savedGetTeam;
     }
 
     expect(results.map(({ title, nickname, description, position }) => ({ title, nickname, description, position }))).to.deep.equal([
