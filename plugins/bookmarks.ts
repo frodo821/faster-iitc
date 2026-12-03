@@ -4,10 +4,208 @@
 // @version        0.5.0
 // @description    Save your favorite Maps and Portals and move the intel map with a click. Works with sync. Supports Multi-Project-Extension
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { DialogOptions } from '../core/code/dialog';
+import type { RepeatItem } from '../core/code/options';
+import type { HighlightData } from '../core/code/portal_highlighter';
+import type { PortalMarker } from '../core/code/portal_marker';
+import type { SearchQuery, SearchResult } from '../core/code/search';
+import type { PortalsListField } from './portals-list';
 
-var changelog = [
+/* eslint-disable @typescript-eslint/no-explicit-any -- MPE and Draw Tools, which have no types here */
+
+/** A bookmark of a map: label as HTML (escaped by escapeHtml), 'lat,lng' and zoom. */
+export interface BookmarkMap {
+  label: string;
+  latlng: string;
+  z: number;
+}
+
+/** A bookmark of a portal: label as HTML (escaped by escapeHtml), 'lat,lng'. */
+export interface BookmarkPortal {
+  guid: string;
+  latlng: string;
+  label: string;
+}
+
+/** A folder; its label is HTML, escaped by escapeHtml; state 1 when open. */
+export interface BookmarkFolder<B> {
+  label: string;
+  state?: number;
+  bkmrk: Record<string, B>;
+}
+
+/** The folders of a kind of bookmarks, by id; the bookmarks outside any folder are in the folder KEY_OTHER_BKMRK. */
+export type BookmarkList<B> = Record<string, BookmarkFolder<B>>;
+
+/** The bookmarks of a project, as stored under KEY_STORAGE. */
+export interface BookmarksProject {
+  maps: BookmarkList<BookmarkMap>;
+  portals: BookmarkList<BookmarkPortal>;
+}
+
+export type BookmarksListType = 'maps' | 'portals';
+
+/** The state of the box, as stored under KEY_STATUS_BOX; pos.x is the top and pos.y the left of the box. */
+export interface BookmarksStatusBox {
+  show: number;
+  page: number;
+  pos: { x: number; y: number };
+}
+
+/** A queue kept in localStorage, as JSON. */
+export interface BookmarksLocalMapping {
+  key: string;
+  field: 'updateQueue' | 'updatingQueue';
+}
+
+/** The data of the hooks pluginBkmrksEdit and pluginBkmrksSyncEnd. */
+export interface BookmarksEditEvent {
+  target: string;
+  action: string;
+  id?: string;
+  folder?: string;
+  guid?: string;
+}
+
+/** Where a portal is bookmarked. */
+export interface BookmarkPlace {
+  id_folder: string;
+  id_bookmark: string;
+}
+
+/** A folder, as the options page lists it. */
+export interface BookmarksFolderItem extends RepeatItem {
+  title: string;
+  type: BookmarksListType;
+  folderId: string;
+}
+
+export interface Bookmarks {
+  (): void;
+  SYNC_DELAY: number;
+  KEY_OTHER_BKMRK: string;
+  /** the localStorage key of the selected project; MPE changes it */
+  KEY_STORAGE: string;
+  DEFAULT_KEY_STORAGE: string;
+  KEY_STATUS_BOX: string;
+  UPDATE_QUEUE: BookmarksLocalMapping;
+  UPDATING_QUEUE: BookmarksLocalMapping;
+  /** the bookmarks of the selected project */
+  currentProject: BookmarksProject;
+  SYNC_FIELD: string;
+  SYNC_KEY_DELIMITER: string;
+  DELETED_MARK: string;
+  DELETED_MARK_TTL: number;
+  /** the map handed to sync: the lists of every project by sync key, and the time of the marks of deleted projects */
+  bkmrksObj: Record<string, BookmarkList<BookmarkMap | BookmarkPortal> | number>;
+  LIST_TYPES: BookmarksListType[];
+  emptyList: () => BookmarkList<never>;
+  statusBox: BookmarksStatusBox;
+  updateQueue: Record<string, boolean>;
+  updatingQueue: Record<string, boolean>;
+  IDcount: number;
+  enableSync: boolean;
+  starLayers: Record<string, L.Marker>;
+  starLayerGroup: L.LayerGroup | null;
+  isSmart: boolean | undefined;
+  generateID(): string;
+  escapeHtml(text: string): string;
+  unescapeHtml: (html: string) => string;
+  escapeUnicode(str: string): string;
+  saveStorage(): void;
+  loadStorage(): void;
+  saveStorageBox(): void;
+  loadStorageBox(): void;
+  upgradeToNewStorage(): void;
+  createStorage(): void;
+  refreshBkmrks(): void;
+  /** 1 shows the box, 0 hides it, 'switch' does the other */
+  switchStatusBkmrksBox(status: number | 'switch'): void;
+  addBoxButton(): void;
+  boxButton?: HTMLElement;
+  updateBoxButton(boxShown: boolean): void;
+  onPaneChanged(pane: string): void;
+  switchPageBkmrksBox(elem: Element, page: number): void;
+  openFolder(elem: Element): void;
+  loadList(typeList: BookmarksListType): void;
+  findByGuid(guid: string): BookmarkPlace | undefined;
+  onPortalSelectedPending: boolean;
+  onPortalSelected(): void;
+  updateStarPortal(): void;
+  /** of the selected portal without a guid */
+  switchStarPortal(guid?: string): void;
+  addPortalBookmarkByMarker(marker: PortalMarker, doPostProcess: boolean): void;
+  addPortalBookmarkByGuid(guid: string, doPostProcess: boolean): void;
+  /** @deprecated use addPortalBookmarkByGuid or addPortalBookmarkByMarker */
+  addPortalBookmark(guid: string, latlng: string, label: string): void;
+  addElement(elem: Element, type: 'map' | 'folder'): void;
+  removeElement(elem: Element, type: BookmarksListType | 'folder'): void;
+  deleteMode(): void;
+  moveMode(): void;
+  mobileSortIDb: string;
+  mobileSortIDf: string;
+  dialogMobileSort(type: BookmarksListType, elem: Element): void;
+  mobileSort(elem: HTMLElement): void;
+  onSearch(query: SearchQuery): void;
+  onSearchResultSelected(result: SearchResult & { guid?: string; zoom?: number }, event: Event | { type: string }): boolean;
+  sortFolder(typeList: string): void;
+  sortBookmark(typeList: string): void;
+  jquerySortableScript(): void;
+  /** @deprecated use `IITC.options.open('bookmarks')` */
+  manualOpt: () => void;
+  exportData: () => string;
+  optExport(): void;
+  importData: (text: string) => string;
+  optImport: () => Promise<string | undefined>;
+  optReset(): string | undefined;
+  optBox(command: 'save' | 'reset'): string | undefined;
+  /** scanType: 0 maps and portals, 1 maps, 2 portals */
+  dialogLoadListFolders(idBox: string, clickAction: string, showOthersF: boolean, scanType: number): string;
+  folders: () => BookmarksFolderItem[];
+  renameFolder: (type: BookmarksListType, idFold: string) => Promise<string | undefined>;
+  registerOptions: () => void;
+  dialogDrawer(): void;
+  draw(view: number): void;
+  autoDrawOnSelect(): void;
+  dialogLoadList(): string;
+  delaySync: { (): void; timer?: ReturnType<typeof setTimeout> | null };
+  syncNow(): void;
+  getAllProjectKeys: () => string[];
+  makeSyncKey: (storageKey: string, list: string) => string;
+  parseSyncKey: (syncKey: string) => { storageKey: string; list: string };
+  seedProject: (storageKey: string) => void;
+  seedSyncMap: () => void;
+  queueProject: (storageKey: string) => void;
+  reconcileAfterMpeChange: (data: { data?: { namespace?: string } } | undefined) => void;
+  registerFieldForSyncing: () => void;
+  /** called without arguments too, after each load */
+  syncCallback: (pluginName?: string, fieldName?: string, e?: unknown, fullUpdated?: boolean) => void;
+  syncInitialized: (pluginName: string, fieldName: string) => void;
+  storeLocal(mapping: BookmarksLocalMapping): void;
+  syncBkmrks(): void;
+  highlight(data: HighlightData): void;
+  highlightRefresh(data: BookmarksEditEvent): void;
+  addAllStars(): void;
+  resetAllStars(): void;
+  addStar(guid: string, latlng: L.LatLngExpression, lbl: string | undefined): void;
+  editStar(data: BookmarksEditEvent): void;
+  setupPortalsList(): void;
+  setupContent(): void;
+  htmlBkmrksBox: string;
+  htmlDisabledMessage: string;
+  htmlStar: string;
+  htmlMoveBtn: string;
+  initMPE(): void;
+  setupCSS(): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    bookmarks: Bookmarks;
+  }
+}
+
+const changelog = [
   {
     version: '0.5.0',
     changes: [
@@ -45,7 +243,7 @@ var changelog = [
 ********************************************************************** */
 
 // use own namespace for plugin
-window.plugin.bookmarks = function () {};
+window.plugin.bookmarks = function () {} as Bookmarks;
 
 window.plugin.bookmarks.SYNC_DELAY = 5000;
 
@@ -59,7 +257,7 @@ window.plugin.bookmarks.UPDATE_QUEUE = { key: 'plugin-bookmarks-queue', field: '
 window.plugin.bookmarks.UPDATING_QUEUE = { key: 'plugin-bookmarks-updating-queue', field: 'updatingQueue' };
 
 // bookmarks of the selected project, what the rest of the plugin reads
-window.plugin.bookmarks.currentProject = {};
+window.plugin.bookmarks.currentProject = {} as BookmarksProject;
 // every project's bookmarks, the map handed to sync: the name is also the Drive file name
 window.plugin.bookmarks.SYNC_FIELD = 'bkmrksObj';
 window.plugin.bookmarks.SYNC_KEY_DELIMITER = '|';
@@ -70,7 +268,7 @@ window.plugin.bookmarks.DELETED_MARK_TTL = 30 * 24 * 60 * 60 * 1000;
 window.plugin.bookmarks.bkmrksObj = {};
 window.plugin.bookmarks.LIST_TYPES = ['portals', 'maps'];
 window.plugin.bookmarks.emptyList = () => ({ [window.plugin.bookmarks.KEY_OTHER_BKMRK]: { label: 'Others', state: 1, bkmrk: {} } });
-window.plugin.bookmarks.statusBox = {};
+window.plugin.bookmarks.statusBox = {} as BookmarksStatusBox;
 window.plugin.bookmarks.updateQueue = {};
 window.plugin.bookmarks.updatingQueue = {};
 
@@ -87,8 +285,8 @@ window.plugin.bookmarks.isSmart = undefined;
 
 // Generate an ID for the bookmark (date time + random number)
 window.plugin.bookmarks.generateID = function () {
-  var d = new Date();
-  var ID = d.getTime().toString() + window.plugin.bookmarks.IDcount.toString() + (Math.floor(Math.random() * 99) + 1);
+  const d = new Date();
+  let ID = d.getTime().toString() + window.plugin.bookmarks.IDcount.toString() + (Math.floor(Math.random() * 99) + 1);
   window.plugin.bookmarks.IDcount++;
   ID = 'id' + ID.toString();
   return ID;
@@ -118,7 +316,8 @@ window.plugin.bookmarks.unescapeHtml = (html) =>
     .replace(/&amp;/g, '&');
 
 window.plugin.bookmarks.escapeUnicode = function (str) {
-  for (var result = '', index = 0, charCode; !isNaN((charCode = str.charCodeAt(index))); ) {
+  let result = '';
+  for (let index = 0, charCode; !isNaN((charCode = str.charCodeAt(index)));) {
     if ((charCode & 127) === charCode) {
       result += str[index];
     } else {
@@ -151,10 +350,10 @@ window.plugin.bookmarks.loadStorageBox = function () {
 
 window.plugin.bookmarks.upgradeToNewStorage = function () {
   if (localStorage['plugin-bookmarks-portals-data'] && localStorage['plugin-bookmarks-maps-data']) {
-    var oldStor_1 = JSON.parse(localStorage['plugin-bookmarks-maps-data']);
-    var oldStor_2 = JSON.parse(localStorage['plugin-bookmarks-portals-data']);
+    const oldStor_1 = JSON.parse(localStorage['plugin-bookmarks-maps-data']);
+    const oldStor_2 = JSON.parse(localStorage['plugin-bookmarks-portals-data']);
 
-    window.plugin.bookmarks.currentProject = {};
+    window.plugin.bookmarks.currentProject = {} as BookmarksProject;
     window.plugin.bookmarks.currentProject.maps = oldStor_1.bkmrk_maps;
     window.plugin.bookmarks.currentProject.portals = oldStor_2.bkmrk_portals;
     window.plugin.bookmarks.saveStorage();
@@ -167,13 +366,13 @@ window.plugin.bookmarks.upgradeToNewStorage = function () {
 
 window.plugin.bookmarks.createStorage = function () {
   if (!localStorage[window.plugin.bookmarks.KEY_STORAGE]) {
-    window.plugin.bookmarks.currentProject = {};
+    window.plugin.bookmarks.currentProject = {} as BookmarksProject;
     window.plugin.bookmarks.currentProject.maps = { idOthers: { label: 'Others', state: 1, bkmrk: {} } };
     window.plugin.bookmarks.currentProject.portals = { idOthers: { label: 'Others', state: 1, bkmrk: {} } };
     window.plugin.bookmarks.saveStorage();
   }
   if (!localStorage[window.plugin.bookmarks.KEY_STATUS_BOX]) {
-    window.plugin.bookmarks.statusBox = {};
+    window.plugin.bookmarks.statusBox = {} as BookmarksStatusBox;
     window.plugin.bookmarks.statusBox.show = 1;
     window.plugin.bookmarks.statusBox.page = 0;
     window.plugin.bookmarks.statusBox.pos = { x: 100, y: 100 };
@@ -182,6 +381,7 @@ window.plugin.bookmarks.createStorage = function () {
 };
 
 window.plugin.bookmarks.refreshBkmrks = function () {
+  // the lists are jQuery UI sortables, which jQuery's remove() destroys
   $('#bkmrk_maps > ul, #bkmrk_portals > ul').remove();
 
   window.plugin.bookmarks.loadStorage();
@@ -198,7 +398,7 @@ window.plugin.bookmarks.refreshBkmrks = function () {
 
 // Show/hide the bookmarks box
 window.plugin.bookmarks.switchStatusBkmrksBox = function (status) {
-  var newStatus = status;
+  let newStatus = status;
 
   if (newStatus === 'switch') {
     if (window.plugin.bookmarks.statusBox.show === 1) {
@@ -208,7 +408,8 @@ window.plugin.bookmarks.switchStatusBkmrksBox = function (status) {
     }
   }
 
-  $('#bookmarksBox').css('height', newStatus === 1 ? 'auto' : '0');
+  const box = document.getElementById('bookmarksBox');
+  if (box) box.style.height = newStatus === 1 ? 'auto' : '0';
   window.plugin.bookmarks.updateBoxButton(newStatus === 1);
 
   window.plugin.bookmarks.statusBox['show'] = newStatus;
@@ -246,7 +447,7 @@ window.plugin.bookmarks.updateBoxButton = function (boxShown) {
   const container = window.plugin.bookmarks.boxButton;
   if (!container) return;
   container.style.display = boxShown ? 'none' : '';
-  container.querySelector('a').accessKey = boxShown ? '' : 'v';
+  container.querySelector('a')!.accessKey = boxShown ? '' : 'v';
   const minimize = document.getElementById('bookmarksMin');
   if (minimize) {
     minimize.accessKey = boxShown ? 'v' : '';
@@ -255,8 +456,8 @@ window.plugin.bookmarks.updateBoxButton = function (boxShown) {
 };
 
 window.plugin.bookmarks.onPaneChanged = function (pane) {
-  if (pane === 'plugin-bookmarks') $('#bookmarksBox').css('display', '');
-  else $('#bookmarksBox').css('display', 'none');
+  const box = document.getElementById('bookmarksBox');
+  if (box) box.style.display = pane === 'plugin-bookmarks' ? '' : 'none';
 };
 
 // Switch list (maps/portals)
@@ -264,23 +465,26 @@ window.plugin.bookmarks.switchPageBkmrksBox = function (elem, page) {
   window.plugin.bookmarks.statusBox.page = page;
   window.plugin.bookmarks.saveStorageBox();
 
-  $('h5').removeClass('current');
-  $(elem).addClass('current');
+  document.querySelectorAll('h5').forEach((h5) => h5.classList.remove('current'));
+  elem.classList.add('current');
 
-  var sectList = '#' + $(elem).attr('class').replace(' current', '');
-  $('#bookmarksBox .bookmarkList').removeClass('current');
-  $(sectList).addClass('current');
+  const sectList = '#' + elem.getAttribute('class')!.replace(' current', '');
+  document.querySelectorAll('#bookmarksBox .bookmarkList').forEach((list) => list.classList.remove('current'));
+  document.querySelectorAll(sectList).forEach((list) => list.classList.add('current'));
 };
 
 // Switch the status folder to open/close (in the localStorage)
 window.plugin.bookmarks.openFolder = function (elem) {
-  $(elem).parent().parent('li').toggleClass('open');
+  // the folder, and the list of the folder
+  const folder = elem.parentElement?.parentElement;
+  const list = folder?.parentElement?.parentElement;
+  if (folder?.matches('li')) folder.classList.toggle('open');
 
-  var typeList = $(elem).parent().parent().parent().parent('div').attr('id').replace('bkmrk_', '');
-  var ID = $(elem).parent().parent('li').attr('id');
+  const typeList = (list?.matches('div') ? list.getAttribute('id')! : undefined)!.replace('bkmrk_', '') as BookmarksListType;
+  const ID = (folder?.matches('li') ? folder.getAttribute('id')! : undefined)!;
 
-  var newFlag;
-  var flag = window.plugin.bookmarks.currentProject[typeList][ID]['state'];
+  let newFlag;
+  const flag = window.plugin.bookmarks.currentProject[typeList][ID]['state'];
   if (flag) {
     newFlag = 0;
   } else if (!flag) {
@@ -294,28 +498,29 @@ window.plugin.bookmarks.openFolder = function (elem) {
 
 // Load the HTML bookmarks
 window.plugin.bookmarks.loadList = function (typeList) {
-  var element = '';
-  var elementTemp = '';
-  var elementExc = '';
-  var returnToMap = '';
+  let element = '';
+  let elementTemp = '';
+  let elementExc = '';
+  let returnToMap = '';
+  let btn_link;
 
   if (window.plugin.bookmarks.isSmart) {
     returnToMap = "window.show('map');";
   }
 
   // For each folder
-  var list = window.plugin.bookmarks.currentProject[typeList];
+  const list: BookmarkList<BookmarkMap | BookmarkPortal> = window.plugin.bookmarks.currentProject[typeList];
 
-  for (var idFolders in list) {
-    var folders = list[idFolders];
-    var active = '';
+  for (const idFolders in list) {
+    const folders = list[idFolders];
+    let active = '';
 
     // Create a label and a anchor for the sortable
-    var folderDelete =
+    const folderDelete =
       '<span class="folderLabel"><a class="bookmarksRemoveFrom" onclick="window.plugin.bookmarks.removeElement(this, \'folder\');return false;" data-popover="Remove this folder" aria-label="Remove this folder"><iitc-icon fallback="X">close</iitc-icon></a>';
-    var folderName =
+    const folderName =
       '<a class="bookmarksAnchor" onclick="window.plugin.bookmarks.openFolder(this);return false"><span></span>' + folders['label'] + '</a></span>'; // <span><span></span></span>';
-    var folderLabel = folderDelete + folderName;
+    let folderLabel = folderDelete + folderName;
 
     if (folders['state']) {
       active = ' open';
@@ -328,31 +533,30 @@ window.plugin.bookmarks.loadList = function (typeList) {
     elementTemp = `<li class="bookmarkFolder${active}" id="${idFolders}">${folderLabel}<ul>`;
 
     // For each bookmark
-    var fold = folders['bkmrk'];
-    for (var idBkmrk in fold) {
-      var btn_link;
-      var btn_remove = `<a class="bookmarksRemoveFrom" onclick="window.plugin.bookmarks.removeElement(this, '${typeList}');return false;" data-popover="Remove from bookmarks" aria-label="Remove from bookmarks"><iitc-icon fallback="X">close</iitc-icon></a>`;
+    const fold = folders['bkmrk'];
+    for (const idBkmrk in fold) {
+      const btn_remove = `<a class="bookmarksRemoveFrom" onclick="window.plugin.bookmarks.removeElement(this, '${typeList}');return false;" data-popover="Remove from bookmarks" aria-label="Remove from bookmarks"><iitc-icon fallback="X">close</iitc-icon></a>`;
 
-      var btn_move = '';
+      let btn_move = '';
       if (window.plugin.bookmarks.isSmart) {
         btn_move = `<a class="bookmarksMoveIn" onclick="window.plugin.bookmarks.dialogMobileSort('${typeList}', this);return false;">=</a>`;
       }
 
-      var bkmrk = fold[idBkmrk];
-      var label = bkmrk['label'];
-      var latlng = bkmrk['latlng'];
+      const bkmrk = fold[idBkmrk];
+      let label = bkmrk['label'];
+      const latlng = bkmrk['latlng'];
 
       // If it's a map
       if (typeList === 'maps') {
         if (bkmrk['label'] === '') {
-          label = bkmrk['latlng'] + ' [' + bkmrk['z'] + ']';
+          label = bkmrk['latlng'] + ' [' + (bkmrk as BookmarkMap)['z'] + ']';
         }
-        btn_link = `<a class="bookmarksLink" onclick="${returnToMap}window.map.setView([${latlng}], ${bkmrk['z']});return false;">${label}</a>`;
+        btn_link = `<a class="bookmarksLink" onclick="${returnToMap}window.map.setView([${latlng}], ${(bkmrk as BookmarkMap)['z']});return false;">${label}</a>`;
       }
       // If it's a portal
       else if (typeList === 'portals') {
-        var guid = bkmrk['guid'];
-        const bookmarks_onclick = `$('a.bookmarksLink.selected').removeClass('selected');${returnToMap}IITC.portal.zoomToAndShow('${guid}', [${latlng}]);return false;`;
+        const guid = (bkmrk as BookmarkPortal)['guid'];
+        const bookmarks_onclick = `document.querySelectorAll('a.bookmarksLink.selected').forEach((link) => link.classList.remove('selected'));${returnToMap}IITC.portal.zoomToAndShow('${guid}', [${latlng}]);return false;`;
         btn_link = `<a class="bookmarksLink" onclick="${bookmarks_onclick}">${label}</a>`;
       }
       // Create the bookmark
@@ -371,17 +575,17 @@ window.plugin.bookmarks.loadList = function (typeList) {
   element = '<ul>' + element + '</ul>';
 
   // Append all folders and bookmarks
-  $('#bkmrk_' + typeList).append(element);
+  document.getElementById('bkmrk_' + typeList)?.insertAdjacentHTML('beforeend', element);
 };
 
 /** *************************************************************************************************************************************************************/
 
 window.plugin.bookmarks.findByGuid = function (guid) {
-  var list = window.plugin.bookmarks.currentProject['portals'];
+  const list = window.plugin.bookmarks.currentProject['portals'];
 
-  for (var idFolders in list) {
-    for (var idBkmrk in list[idFolders]['bkmrk']) {
-      var portalGuid = list[idFolders]['bkmrk'][idBkmrk]['guid'];
+  for (const idFolders in list) {
+    for (const idBkmrk in list[idFolders]['bkmrk']) {
+      const portalGuid = list[idFolders]['bkmrk'][idBkmrk]['guid'];
       if (guid === portalGuid) {
         return { id_folder: idFolders, id_bookmark: idBkmrk };
       }
@@ -392,7 +596,7 @@ window.plugin.bookmarks.findByGuid = function (guid) {
 // Append a 'star' flag in sidebar.
 window.plugin.bookmarks.onPortalSelectedPending = false;
 window.plugin.bookmarks.onPortalSelected = function () {
-  $('.bkmrksStar').remove();
+  document.querySelectorAll('.bkmrksStar').forEach((star) => star.remove());
 
   if (window.selectedPortal === null) return;
 
@@ -403,20 +607,22 @@ window.plugin.bookmarks.onPortalSelected = function () {
       // the sidebar is constructed after firing the hook
       window.plugin.bookmarks.onPortalSelectedPending = false;
 
-      $('.bkmrksStar').remove();
+      document.querySelectorAll('.bkmrksStar').forEach((star) => star.remove());
 
       if (typeof Storage === 'undefined') {
-        $('#portaldetails > .imgpreview').after(window.plugin.bookmarks.htmlDisabledMessage);
+        document
+          .querySelectorAll('#portaldetails > .imgpreview')
+          .forEach((preview) => preview.insertAdjacentHTML('afterend', window.plugin.bookmarks.htmlDisabledMessage));
         return;
       }
 
       // Prepend a star to mobile status-bar
       if (window.plugin.bookmarks.isSmart) {
-        $('#updatestatus').prepend(window.plugin.bookmarks.htmlStar);
-        $('#updatestatus .bkmrksStar').removeAttr('data-popover');
+        document.getElementById('updatestatus')?.insertAdjacentHTML('afterbegin', window.plugin.bookmarks.htmlStar);
+        document.querySelectorAll('#updatestatus .bkmrksStar').forEach((star) => star.removeAttribute('data-popover'));
       }
 
-      $('#portaldetails > h3.title').prepend(window.plugin.bookmarks.htmlStar);
+      document.querySelectorAll('#portaldetails > h3.title').forEach((title) => title.insertAdjacentHTML('afterbegin', window.plugin.bookmarks.htmlStar));
       window.plugin.bookmarks.updateStarPortal();
     }, 0);
   }
@@ -424,30 +630,30 @@ window.plugin.bookmarks.onPortalSelected = function () {
 
 // Update the status of the star (when a portal is selected from the map/bookmarks-list)
 window.plugin.bookmarks.updateStarPortal = function () {
-  var guid = window.selectedPortal;
-  $('.bkmrksStar').removeClass('favorite');
-  $('.bkmrk a.bookmarksLink.selected').removeClass('selected');
+  const guid = window.selectedPortal;
+  document.querySelectorAll('.bkmrksStar').forEach((star) => star.classList.remove('favorite'));
+  document.querySelectorAll('.bkmrk a.bookmarksLink.selected').forEach((link) => link.classList.remove('selected'));
 
   // If current portal is into bookmarks: select bookmark portal from portals list and select the star
   if (localStorage[window.plugin.bookmarks.KEY_STORAGE].search(guid) !== -1) {
-    var bkmrkData = window.plugin.bookmarks.findByGuid(guid);
+    const bkmrkData = window.plugin.bookmarks.findByGuid(guid);
     if (bkmrkData) {
-      $('.bkmrk#' + bkmrkData['id_bookmark'] + ' a.bookmarksLink').addClass('selected');
-      $('.bkmrksStar').addClass('favorite');
+      document.querySelectorAll('.bkmrk#' + bkmrkData['id_bookmark'] + ' a.bookmarksLink').forEach((link) => link.classList.add('selected'));
+      document.querySelectorAll('.bkmrksStar').forEach((star) => star.classList.add('favorite'));
     }
   }
 };
 
 // Switch the status of the star
 window.plugin.bookmarks.switchStarPortal = function (guid) {
-  if (guid === undefined) guid = window.selectedPortal;
+  if (guid === undefined) guid = window.selectedPortal as string;
 
   // If portal is saved in bookmarks: Remove this bookmark
-  var bkmrkData = window.plugin.bookmarks.findByGuid(guid);
+  const bkmrkData = window.plugin.bookmarks.findByGuid(guid);
   if (bkmrkData) {
-    var list = window.plugin.bookmarks.currentProject['portals'];
+    const list = window.plugin.bookmarks.currentProject['portals'];
     delete list[bkmrkData['id_folder']]['bkmrk'][bkmrkData['id_bookmark']];
-    $('.bkmrk#' + bkmrkData['id_bookmark'] + '').remove();
+    document.querySelectorAll('.bkmrk#' + bkmrkData['id_bookmark'] + '').forEach((item) => item.remove());
 
     window.plugin.bookmarks.saveStorage();
     window.plugin.bookmarks.updateStarPortal();
@@ -473,7 +679,7 @@ window.plugin.bookmarks.switchStarPortal = function (guid) {
  */
 window.plugin.bookmarks.addPortalBookmarkByMarker = function (marker, doPostProcess) {
   const guid = marker.options.guid;
-  const label = marker.options.data.title;
+  const label = marker.options.data.title!;
   const ll = marker.getLatLng();
   const latlng = `${ll.lat},${ll.lng}`;
   const ID = window.plugin.bookmarks.generateID();
@@ -530,7 +736,7 @@ window.plugin.bookmarks.addPortalBookmarkByGuid = function (guid, doPostProcess)
  * window.portals entry, though nothing enforces this.
  */
 window.plugin.bookmarks.addPortalBookmark = function (guid, latlng, label) {
-  var ID = window.plugin.bookmarks.generateID();
+  const ID = window.plugin.bookmarks.generateID();
 
   // Add bookmark in the localStorage
   window.plugin.bookmarks.currentProject['portals'][window.plugin.bookmarks.KEY_OTHER_BKMRK]['bkmrk'][ID] = { guid: guid, latlng: latlng, label: label };
@@ -543,30 +749,32 @@ window.plugin.bookmarks.addPortalBookmark = function (guid, latlng, label) {
 
 // Add BOOKMARK/FOLDER
 window.plugin.bookmarks.addElement = function (elem, type) {
-  var ID = window.plugin.bookmarks.generateID();
-  var typeList = $(elem).parent().parent('div').attr('id');
+  const ID = window.plugin.bookmarks.generateID();
+  const list = elem.parentElement?.parentElement;
+  const typeList = list?.matches('div') ? list.getAttribute('id')! : undefined;
 
   // Get the label | Convert some characters | Set the input (empty)
-  var input = `#${typeList} .addForm input`;
-  var label = $(input).val();
+  const input = `#${typeList} .addForm input`;
+  const inputs = document.querySelectorAll<HTMLInputElement>(input);
+  let label = inputs[0]?.value;
   label = window.plugin.bookmarks.escapeHtml(label);
-  $(input).val('');
+  inputs.forEach((field) => (field.value = ''));
 
   // Add a map
   if (type === 'map') {
     // Get the coordinates and zoom
-    var c = window.map.getCenter();
-    var lat = Math.round(c.lat * 1e6) / 1e6;
-    var lng = Math.round(c.lng * 1e6) / 1e6;
-    var latlng = lat + ',' + lng;
-    var zoom = parseInt(window.map.getZoom());
+    const c = window.map.getCenter();
+    const lat = Math.round(c.lat * 1e6) / 1e6;
+    const lng = Math.round(c.lng * 1e6) / 1e6;
+    const latlng = lat + ',' + lng;
+    const zoom = parseInt(window.map.getZoom() as unknown as string);
     // Add bookmark in the localStorage
     window.plugin.bookmarks.currentProject['maps'][window.plugin.bookmarks.KEY_OTHER_BKMRK]['bkmrk'][ID] = { label: label, latlng: latlng, z: zoom };
   } else {
     if (label === '') {
       label = 'Folder';
     }
-    var short_type = typeList.replace('bkmrk_', '');
+    const short_type = typeList!.replace('bkmrk_', '') as BookmarksListType;
     // Add new folder in the localStorage
     window.plugin.bookmarks.currentProject[short_type][ID] = { label: label, state: 1, bkmrk: {} };
   }
@@ -579,13 +787,17 @@ window.plugin.bookmarks.addElement = function (elem, type) {
 // Remove BOOKMARK/FOLDER
 window.plugin.bookmarks.removeElement = function (elem, type) {
   if (type === 'maps' || type === 'portals') {
-    const typeList = $(elem).parent().parent().parent().parent().parent('div').attr('id');
-    const ID = $(elem).parent('li').attr('id');
-    var IDfold = $(elem).parent().parent().parent('li').attr('id');
-    var guid = window.plugin.bookmarks.currentProject[typeList.replace('bkmrk_', '')][IDfold]['bkmrk'][ID].guid;
+    // the bookmark, its folder and the list of the folder
+    const item = elem.parentElement;
+    const folder = item?.parentElement?.parentElement;
+    const list = folder?.parentElement?.parentElement;
+    const typeList = (list?.matches('div') ? list.getAttribute('id')! : undefined)!.replace('bkmrk_', '') as BookmarksListType;
+    const ID = (item?.matches('li') ? item.getAttribute('id')! : undefined)!;
+    const IDfold = (folder?.matches('li') ? folder.getAttribute('id')! : undefined)!;
+    const guid = (window.plugin.bookmarks.currentProject[typeList][IDfold]['bkmrk'][ID] as BookmarkPortal).guid;
 
-    delete window.plugin.bookmarks.currentProject[typeList.replace('bkmrk_', '')][IDfold]['bkmrk'][ID];
-    $(elem).parent('li').remove();
+    delete window.plugin.bookmarks.currentProject[typeList][IDfold]['bkmrk'][ID];
+    if (item?.matches('li')) item.remove();
 
     if (type === 'portals') {
       window.plugin.bookmarks.updateStarPortal();
@@ -599,10 +811,13 @@ window.plugin.bookmarks.removeElement = function (elem, type) {
       console.log('BOOKMARKS: removed map ' + ID);
     }
   } else if (type === 'folder') {
-    const typeList = $(elem).parent().parent().parent().parent('div').attr('id');
-    const ID = $(elem).parent().parent('li').attr('id');
+    const folder = elem.parentElement?.parentElement;
+    const list = folder?.parentElement?.parentElement;
+    const typeList = (list?.matches('div') ? list.getAttribute('id')! : undefined)!.replace('bkmrk_', '') as BookmarksListType;
+    const ID = (folder?.matches('li') ? folder.getAttribute('id')! : undefined)!;
 
-    delete window.plugin.bookmarks.currentProject[typeList.replace('bkmrk_', '')][ID];
+    delete window.plugin.bookmarks.currentProject[typeList][ID];
+    // its list of bookmarks is a jQuery UI sortable, which jQuery's remove() destroys
     $(elem).parent().parent('li').remove();
     window.plugin.bookmarks.saveStorage();
     window.plugin.bookmarks.updateStarPortal();
@@ -612,27 +827,36 @@ window.plugin.bookmarks.removeElement = function (elem, type) {
 };
 
 window.plugin.bookmarks.deleteMode = function () {
-  $('#bookmarksBox').removeClass('moveMode').toggleClass('deleteMode');
+  const box = document.getElementById('bookmarksBox');
+  box?.classList.remove('moveMode');
+  box?.classList.toggle('deleteMode');
 };
 
 window.plugin.bookmarks.moveMode = function () {
-  $('#bookmarksBox').removeClass('deleteMode').toggleClass('moveMode');
+  const box = document.getElementById('bookmarksBox');
+  box?.classList.remove('deleteMode');
+  box?.classList.toggle('moveMode');
 };
 
 window.plugin.bookmarks.mobileSortIDb = '';
 window.plugin.bookmarks.mobileSortIDf = '';
 window.plugin.bookmarks.dialogMobileSort = function (type, elem) {
-  window.plugin.bookmarks.mobileSortIDb = $(elem).parent('li.bkmrk').attr('id');
-  window.plugin.bookmarks.mobileSortIDf = $(elem).parent('li.bkmrk').parent('ul').parent('li.bookmarkFolder').attr('id');
+  // the bookmark, the list of its folder, and the folder
+  const item = elem.parentElement?.matches('li.bkmrk') ? elem.parentElement : undefined;
+  const list = item?.parentElement?.matches('ul') ? item.parentElement : undefined;
+  const folder = list?.parentElement?.matches('li.bookmarkFolder') ? list.parentElement : undefined;
+  window.plugin.bookmarks.mobileSortIDb = item?.getAttribute('id') ?? (undefined as unknown as string);
+  window.plugin.bookmarks.mobileSortIDf = folder?.getAttribute('id') ?? (undefined as unknown as string);
 
-  if (type === 'maps') {
-    type = 1;
-  } else if (type === 'portals') {
-    type = 2;
+  let scanType: BookmarksListType | number = type;
+  if (scanType === 'maps') {
+    scanType = 1;
+  } else if (scanType === 'portals') {
+    scanType = 2;
   }
 
   window.dialog({
-    html: window.plugin.bookmarks.dialogLoadListFolders('bookmarksDialogMobileSort', 'window.plugin.bookmarks.mobileSort', true, type),
+    html: window.plugin.bookmarks.dialogLoadListFolders('bookmarksDialogMobileSort', 'window.plugin.bookmarks.mobileSort', true, scanType as number),
     dialogClass: 'ui-dialog-bkmrksSet-copy',
     id: 'plugin-bookmarks-move-bookmark',
     title: 'Bookmarks - Move Bookmark',
@@ -640,16 +864,16 @@ window.plugin.bookmarks.dialogMobileSort = function (type, elem) {
 };
 
 window.plugin.bookmarks.mobileSort = function (elem) {
-  var type = $(elem).data('type');
-  var idBkmrk = window.plugin.bookmarks.mobileSortIDb;
-  var newFold = $(elem).data('id');
-  var oldFold = window.plugin.bookmarks.mobileSortIDf;
+  const type = elem.dataset.type as BookmarksListType;
+  const idBkmrk = window.plugin.bookmarks.mobileSortIDb;
+  const newFold = elem.dataset.id!;
+  const oldFold = window.plugin.bookmarks.mobileSortIDf;
 
-  var Bkmrk = window.plugin.bookmarks.currentProject[type][oldFold].bkmrk[idBkmrk];
+  const Bkmrk = window.plugin.bookmarks.currentProject[type][oldFold].bkmrk[idBkmrk];
 
   delete window.plugin.bookmarks.currentProject[type][oldFold].bkmrk[idBkmrk];
 
-  window.plugin.bookmarks.currentProject[type][newFold].bkmrk[idBkmrk] = Bkmrk;
+  (window.plugin.bookmarks.currentProject[type][newFold].bkmrk as Record<string, BookmarkMap | BookmarkPortal>)[idBkmrk] = Bkmrk;
 
   window.plugin.bookmarks.saveStorage();
   window.plugin.bookmarks.refreshBkmrks();
@@ -659,49 +883,54 @@ window.plugin.bookmarks.mobileSort = function (elem) {
 };
 
 window.plugin.bookmarks.onSearch = function (query) {
-  var term = query.term.toLowerCase();
+  const term = query.term.toLowerCase();
 
-  $.each(window.plugin.bookmarks.currentProject.maps, function (id, folder) {
-    $.each(folder.bkmrk, function (id, bookmark) {
-      if (bookmark.label.toLowerCase().indexOf(term) === -1) return;
+  for (const id in window.plugin.bookmarks.currentProject.maps) {
+    const folder = window.plugin.bookmarks.currentProject.maps[id];
+    for (const id in folder.bkmrk) {
+      const bookmark = folder.bkmrk[id];
+      if (bookmark.label.toLowerCase().indexOf(term) === -1) continue;
 
       query.addResult({
         title: window.escapeHtmlSpecialChars(bookmark.label),
         description: `Map in folder "${window.escapeHtmlSpecialChars(folder.label)}"`,
         icon: '@include_img:images/icon-bookmark-map.png@',
-        position: new L.LatLng(...bookmark.latlng.split(',')),
+        // the coordinates as text, as ever
+        position: new L.LatLng(...(bookmark.latlng.split(',') as unknown as [number, number])),
         zoom: bookmark.z,
         onSelected: window.plugin.bookmarks.onSearchResultSelected,
-      });
-    });
-  });
+      } as SearchResult);
+    }
+  }
 
-  $.each(window.plugin.bookmarks.currentProject.portals, function (id, folder) {
-    $.each(folder.bkmrk, function (id, bookmark) {
-      if (bookmark.label.toLowerCase().indexOf(term) === -1) return;
+  for (const id in window.plugin.bookmarks.currentProject.portals) {
+    const folder = window.plugin.bookmarks.currentProject.portals[id];
+    for (const id in folder.bkmrk) {
+      const bookmark = folder.bkmrk[id];
+      if (bookmark.label.toLowerCase().indexOf(term) === -1) continue;
 
       query.addResult({
         title: window.escapeHtmlSpecialChars(bookmark.label),
         description: `Bookmark in folder "${window.escapeHtmlSpecialChars(folder.label)}"`,
         icon: '@include_img:images/icon-bookmark.png@',
-        position: new L.LatLng(...bookmark.latlng.split(',')),
+        position: new L.LatLng(...(bookmark.latlng.split(',') as unknown as [number, number])),
         guid: bookmark.guid,
         onSelected: window.plugin.bookmarks.onSearchResultSelected,
-      });
-    });
-  });
+      } as SearchResult);
+    }
+  }
 };
 
 window.plugin.bookmarks.onSearchResultSelected = function (result, event) {
   if (result.guid) {
     // portal
-    var guid = result.guid;
-    if (event.type === 'dblclick') IITC.portal.zoomToAndShow(guid, result.position);
+    const guid = result.guid;
+    if (event.type === 'dblclick') IITC.portal.zoomToAndShow(guid, result.position!);
     else if (window.portals[guid]) IITC.portal.display.renderDetails(guid);
-    else IITC.portal.selectByLatLng(result.position);
+    else IITC.portal.selectByLatLng(result.position!);
   } else if (result.zoom) {
     // map
-    window.map.setView(result.position, result.zoom);
+    window.map.setView(result.position!, result.zoom);
   }
   return true; // prevent default behavior
 };
@@ -710,11 +939,11 @@ window.plugin.bookmarks.onSearchResultSelected = function (result, event) {
 
 // Saved the new sort of the folders (in the localStorage)
 window.plugin.bookmarks.sortFolder = function (typeList) {
-  var keyType = typeList.replace('bkmrk_', '');
+  const keyType = typeList.replace('bkmrk_', '') as BookmarksListType;
 
-  var newArr = {};
-  $(`#${typeList} li.bookmarkFolder`).each(function () {
-    var idFold = $(this).attr('id');
+  const newArr: BookmarkList<any> = {};
+  document.querySelectorAll(`#${typeList} li.bookmarkFolder`).forEach(function (folder) {
+    const idFold = folder.getAttribute('id')!;
     newArr[idFold] = window.plugin.bookmarks.currentProject[keyType][idFold];
   });
   window.plugin.bookmarks.currentProject[keyType] = newArr;
@@ -726,24 +955,25 @@ window.plugin.bookmarks.sortFolder = function (typeList) {
 
 // Saved the new sort of the bookmarks (in the localStorage)
 window.plugin.bookmarks.sortBookmark = function (typeList) {
-  var keyType = typeList.replace('bkmrk_', '');
-  var newArr = {};
+  const keyType = typeList.replace('bkmrk_', '') as BookmarksListType;
+  const newArr: BookmarkList<any> = {};
 
-  $(`#${typeList} li.bookmarkFolder`).each(function () {
-    var idFold = $(this).attr('id');
+  document.querySelectorAll(`#${typeList} li.bookmarkFolder`).forEach(function (folder) {
+    const idFold = folder.getAttribute('id')!;
     newArr[idFold] = window.plugin.bookmarks.currentProject[keyType][idFold];
     newArr[idFold].bkmrk = {};
   });
 
-  $(`#${typeList} li.bkmrk`).each(function () {
+  document.querySelectorAll(`#${typeList} li.bkmrk`).forEach(function (item) {
     window.plugin.bookmarks.loadStorage();
 
-    var idFold = $(this).parent().parent('li').attr('id');
-    var id = $(this).attr('id');
+    const folder = item.parentElement?.parentElement;
+    const idFold = (folder?.matches('li') ? folder.getAttribute('id')! : undefined)!;
+    const id = item.getAttribute('id')!;
 
-    var list = window.plugin.bookmarks.currentProject[keyType];
-    for (var idFoldersOrigin in list) {
-      for (var idBkmrk in list[idFoldersOrigin]['bkmrk']) {
+    const list: BookmarkList<any> = window.plugin.bookmarks.currentProject[keyType];
+    for (const idFoldersOrigin in list) {
+      for (const idBkmrk in list[idFoldersOrigin]['bkmrk']) {
         if (idBkmrk === id) {
           newArr[idFold].bkmrk[id] = window.plugin.bookmarks.currentProject[keyType][idFoldersOrigin].bkmrk[id];
         }
@@ -756,28 +986,29 @@ window.plugin.bookmarks.sortBookmark = function (typeList) {
   console.log('BOOKMARKS: sorted bookmark (portal/map)');
 };
 
+// jQuery UI sortables
 window.plugin.bookmarks.jquerySortableScript = function () {
-  $('.bookmarkList > ul').sortable({
+  ($('.bookmarkList > ul') as any).sortable({
     items: 'li.bookmarkFolder:not(.othersBookmarks)',
     handle: '.bookmarksAnchor',
     placeholder: 'sortable-placeholder',
     helper: 'clone', // fix accidental click in firefox
     forcePlaceholderSize: true,
-    update: function (event, ui) {
-      var typeList = ui.item.parent().parent('.bookmarkList').attr('id');
+    update: function (event: Event, ui: { item: JQuery }) {
+      const typeList = ui.item.parent().parent('.bookmarkList').attr('id')!;
       window.plugin.bookmarks.sortFolder(typeList);
     },
   });
 
-  $('.bookmarkList ul li ul').sortable({
+  ($('.bookmarkList ul li ul') as any).sortable({
     items: 'li.bkmrk',
     connectWith: '.bookmarkList ul ul',
     handle: '.bookmarksLink',
     placeholder: 'sortable-placeholder',
     helper: 'clone', // fix accidental click in firefox
     forcePlaceholderSize: true,
-    update: function (event, ui) {
-      var typeList = ui.item.parent().parent().parent().parent('.bookmarkList').attr('id');
+    update: function (event: Event, ui: { item: JQuery }) {
+      const typeList = ui.item.parent().parent().parent().parent('.bookmarkList').attr('id')!;
       window.plugin.bookmarks.sortBookmark(typeList);
     },
   });
@@ -794,7 +1025,7 @@ window.plugin.bookmarks.jquerySortableScript = function () {
 window.plugin.bookmarks.manualOpt = () => IITC.options.open('bookmarks');
 
 // the stored bookmarks, with characters beyond ASCII escaped, for an export
-window.plugin.bookmarks.exportData = () => window.plugin.bookmarks.escapeUnicode(localStorage.getItem(window.plugin.bookmarks.KEY_STORAGE));
+window.plugin.bookmarks.exportData = () => window.plugin.bookmarks.escapeUnicode(localStorage.getItem(window.plugin.bookmarks.KEY_STORAGE)!);
 
 window.plugin.bookmarks.optExport = function () {
   IITC.utils.exportFile(window.plugin.bookmarks.exportData(), 'IITC-bookmarks.json', 'application/json');
@@ -816,7 +1047,7 @@ window.plugin.bookmarks.importData = (text) => {
     throw new Error('These are not bookmarks');
   }
   // stored as is, so anything else would break the plugin on the next load
-  const isList = (list) => list !== null && typeof list === 'object' && !Array.isArray(list);
+  const isList = (list: unknown) => list !== null && typeof list === 'object' && !Array.isArray(list);
   if (!isList(data) || !isList(data.maps) || !isList(data.portals)) throw new Error('These are not bookmarks');
   localStorage.setItem(window.plugin.bookmarks.KEY_STORAGE, text);
   window.plugin.bookmarks.refreshBkmrks();
@@ -836,7 +1067,7 @@ window.plugin.bookmarks.optImport = async () => {
 };
 
 window.plugin.bookmarks.optReset = function () {
-  var promptAction = confirm('All bookmarks will be deleted. Are you sure?', '');
+  const promptAction = (confirm as (message: string, value: string) => boolean)('All bookmarks will be deleted. Are you sure?', '');
   if (promptAction) {
     delete localStorage[window.plugin.bookmarks.KEY_STORAGE];
     window.plugin.bookmarks.createStorage();
@@ -853,16 +1084,23 @@ window.plugin.bookmarks.optReset = function () {
 window.plugin.bookmarks.optBox = function (command) {
   if (!window.isApp) {
     switch (command) {
-      case 'save':
-        var boxX = parseInt($('#bookmarksBox').css('top'));
-        var boxY = parseInt($('#bookmarksBox').css('left'));
+      case 'save': {
+        const box = document.getElementById('bookmarksBox');
+        const boxX = parseInt(box ? getComputedStyle(box).top : (undefined as unknown as string));
+        const boxY = parseInt(box ? getComputedStyle(box).left : (undefined as unknown as string));
         window.plugin.bookmarks.statusBox.pos = { x: boxX, y: boxY };
         window.plugin.bookmarks.saveStorageBox();
         return 'Position saved';
-      case 'reset':
-        $('#bookmarksBox').css({ top: 100, left: 100 });
+      }
+      case 'reset': {
+        const box = document.getElementById('bookmarksBox');
+        if (box) {
+          box.style.top = '100px';
+          box.style.left = '100px';
+        }
         window.plugin.bookmarks.optBox('save');
         return 'Position reset';
+      }
     }
   } else {
     throw new Error('Only on IITC for desktop');
@@ -871,18 +1109,18 @@ window.plugin.bookmarks.optBox = function (command) {
 };
 
 window.plugin.bookmarks.dialogLoadListFolders = function (idBox, clickAction, showOthersF, scanType /* 0 = maps&portals; 1 = maps; 2 = portals*/) {
-  var list = JSON.parse(localStorage[window.plugin.bookmarks.KEY_STORAGE]);
-  var listHTML = '';
-  var foldHTML = '';
-  var elemGenericFolder = '';
+  const list = JSON.parse(localStorage[window.plugin.bookmarks.KEY_STORAGE]);
+  let listHTML = '';
+  let foldHTML = '';
+  let elemGenericFolder = '';
 
   // For each type and folder
-  for (var type in list) {
+  for (const type in list) {
     if (scanType === 0 || (scanType === 1 && type === 'maps') || (scanType === 2 && type === 'portals')) {
       listHTML += '<h3>' + type + ':</h3>';
 
-      for (var idFolders in list[type]) {
-        var label = list[type][idFolders]['label'];
+      for (const idFolders in list[type]) {
+        const label = list[type][idFolders]['label'];
 
         // Create a folder
         foldHTML = `<div class="bookmarkFolder" id="${idFolders}" data-type="${type}" data-id="${idFolders}" onclick="${clickAction}(this);return false;">${label}</div>`;
@@ -901,17 +1139,22 @@ window.plugin.bookmarks.dialogLoadListFolders = function (idBox, clickAction, sh
   }
 
   // Append all folders
-  var r = `<div class="bookmarksDialog" id="${idBox}">${listHTML}</div>`;
+  const r = `<div class="bookmarksDialog" id="${idBox}">${listHTML}</div>`;
   return r;
 };
 
 // the folders of both kinds of bookmarks, except the folder of the bookmarks outside any folder
 window.plugin.bookmarks.folders = () =>
   ['maps', 'portals'].flatMap((type) =>
-    Object.entries(window.plugin.bookmarks.currentProject?.[type] ?? {})
+    Object.entries((window.plugin.bookmarks.currentProject?.[type as BookmarksListType] ?? {}) as BookmarkList<unknown>)
       .filter(([id]) => id !== window.plugin.bookmarks.KEY_OTHER_BKMRK)
       // labels are stored escaped for the bookmarks box, which shows them as HTML
-      .map(([id, folder]) => ({ id: `${type}/${id}`, title: `${window.plugin.bookmarks.unescapeHtml(folder.label)} (${type})`, type, folderId: id }))
+      .map(([id, folder]) => ({
+        id: `${type}/${id}`,
+        title: `${window.plugin.bookmarks.unescapeHtml(folder.label)} (${type})`,
+        type: type as BookmarksListType,
+        folderId: id,
+      }))
   );
 
 /**
@@ -964,7 +1207,7 @@ window.plugin.bookmarks.registerOptions = () => {
       {
         type: 'repeat',
         over: () => window.plugin.bookmarks.folders(),
-        blocks: [{ type: 'action', title: 'Rename', action: (folder) => window.plugin.bookmarks.renameFolder(folder.type, folder.folderId) }],
+        blocks: [{ type: 'action', title: 'Rename', action: (folder?: RepeatItem) => window.plugin.bookmarks.renameFolder(folder!.type, folder!.folderId) }],
       },
       { type: 'heading', title: 'Bookmarks box', visible: () => !window.isApp },
       {
@@ -1000,7 +1243,8 @@ window.plugin.bookmarks.registerOptions = () => {
 /** ************************************************************************************************************************************************************/
 window.plugin.bookmarks.dialogDrawer = function () {
   window.dialog({
-    html: window.plugin.bookmarks.dialogLoadList,
+    // jQuery calls it for the content
+    html: window.plugin.bookmarks.dialogLoadList as unknown as DialogOptions['html'],
     dialogClass: 'ui-dialog-autodrawer',
     id: 'plugin-bookmarks-move-bookmark',
     title: 'Bookmarks - Auto Draw',
@@ -1017,21 +1261,28 @@ window.plugin.bookmarks.dialogDrawer = function () {
 };
 
 window.plugin.bookmarks.draw = function (view) {
-  var latlngs = [];
-  $('#bkmrksAutoDrawer a.bkmrk.selected').each(function (i) {
-    var tt = $(this).data('latlng');
-    latlngs[i] = tt;
+  const latlngs: [number, number][] = [];
+  document.querySelectorAll('#bkmrksAutoDrawer a.bkmrk.selected').forEach(function (link, i) {
+    // as jQuery's data() reads it: JSON if it parses
+    let tt = link.getAttribute('data-latlng');
+    try {
+      tt = JSON.parse(tt!);
+    } catch {
+      // the text
+    }
+    latlngs[i] = tt as unknown as [number, number];
   });
 
   if (latlngs.length >= 2 && latlngs.length <= 3) {
     // TODO: add an API to draw-tools rather than assuming things about its internals
 
-    var layer, layerType;
+    let layer, layerType;
     if (latlngs.length === 2) {
-      layer = L.geodesicPolyline(latlngs, window.plugin.drawTools.lineOptions);
+      // geodesic layers of Leaflet.Geodesic, which has no types here
+      layer = (L as any).geodesicPolyline(latlngs, window.plugin.drawTools.lineOptions);
       layerType = 'polyline';
     } else {
-      layer = L.geodesicPolygon(latlngs, window.plugin.drawTools.polygonOptions);
+      layer = (L as any).geodesicPolygon(latlngs, window.plugin.drawTools.polygonOptions);
       layerType = 'polygon';
     }
 
@@ -1040,7 +1291,9 @@ window.plugin.bookmarks.draw = function (view) {
       layerType: layerType,
     });
 
-    if ($('#bkmrkClearSelection').prop('checked')) $('#bkmrksAutoDrawer a.bkmrk.selected').removeClass('selected');
+    if ((document.getElementById('bkmrkClearSelection') as HTMLInputElement | null)?.checked) {
+      document.querySelectorAll('#bkmrksAutoDrawer a.bkmrk.selected').forEach((link) => link.classList.remove('selected'));
+    }
 
     if (window.plugin.bookmarks.isSmart) {
       window.show('map');
@@ -1058,67 +1311,85 @@ window.plugin.bookmarks.draw = function (view) {
 };
 
 window.plugin.bookmarks.autoDrawOnSelect = function () {
-  var latlngs = [];
-  $('#bkmrksAutoDrawer a.bkmrk.selected').each(function (i) {
-    var tt = $(this).data('latlng');
-    latlngs[i] = tt;
+  const latlngs: [number, number][] = [];
+  document.querySelectorAll('#bkmrksAutoDrawer a.bkmrk.selected').forEach(function (link, i) {
+    // as jQuery's data() reads it: JSON if it parses
+    let tt = link.getAttribute('data-latlng');
+    try {
+      tt = JSON.parse(tt!);
+    } catch {
+      // the text
+    }
+    latlngs[i] = tt as unknown as [number, number];
   });
 
-  var text = 'You must select 2 or 3 portals!';
-  var color = 'red';
+  let text = 'You must select 2 or 3 portals!';
+  let color = 'red';
 
-  function distanceElement(distance) {
-    var text = window.formatDistance(distance);
+  function distanceElement(distance: number) {
+    const text = window.formatDistance(distance);
     return distance >= 200000 ? '<em data-popover="Long distance link" class="help longdistance">' + text + '</em>' : text;
   }
 
   if (latlngs.length === 2) {
-    var distance = new L.LatLng(...latlngs[0]).distanceTo(latlngs[1]);
+    const distance = new L.LatLng(...latlngs[0]).distanceTo(latlngs[1]);
     text = 'Distance between portals: ' + distanceElement(distance);
     color = '';
   } else if (latlngs.length === 3) {
-    var distances = latlngs.map(function (ll1, i, latlngs) {
-      var ll2 = latlngs[(i + 1) % 3];
+    const distances = latlngs.map(function (ll1, i, latlngs) {
+      const ll2 = latlngs[(i + 1) % 3];
       return distanceElement(new L.LatLng(...ll1).distanceTo(ll2));
     });
     text = 'Distances: ' + distances.join(', ');
     color = '';
   }
 
-  $('#bkmrksAutoDrawer p').html(text).css('color', color);
+  document.querySelectorAll<HTMLElement>('#bkmrksAutoDrawer p').forEach((p) => {
+    p.innerHTML = text;
+    p.style.color = color;
+  });
 };
 
 window.plugin.bookmarks.dialogLoadList = function () {
-  var r = 'The "<a href="' + '@url_homepage@' + '" target="_BLANK"><strong>Draw Tools</strong></a>" plugin is required.</span>';
+  // on its own, as the build fills it in only there; esbuild would join the strings
+  const homepage = '@url_homepage@';
+  let r = 'The "<a href="' + homepage + '" target="_BLANK"><strong>Draw Tools</strong></a>" plugin is required.</span>';
 
-  if (!window.plugin.bookmarks || !window.plugin.drawTools) {
-    $('.ui-dialog-autodrawer .ui-dialog-buttonset .ui-button:not(:first)').hide();
+  if (!(window.plugin as Partial<IITCPlugins>).bookmarks || !window.plugin.drawTools) {
+    // all buttons but the first
+    document.querySelectorAll<HTMLElement>('.ui-dialog-autodrawer .ui-dialog-buttonset .ui-button').forEach((button, i) => {
+      if (i > 0) button.style.display = 'none';
+    });
   } else {
-    var portalsList = JSON.parse(localStorage[window.plugin.bookmarks.KEY_STORAGE]);
-    var element = '';
-    var elementTemp = '';
-    var elemGenericFolder = '';
+    const portalsList = JSON.parse(localStorage[window.plugin.bookmarks.KEY_STORAGE]);
+    let element = '';
+    let elementTemp = '';
+    let elemGenericFolder = '';
 
     // For each folder
-    var list = portalsList.portals;
-    for (var idFolders in list) {
-      var folders = list[idFolders];
+    const list = portalsList.portals;
+    for (const idFolders in list) {
+      const folders = list[idFolders];
 
-      // Create a label and a anchor for the sortable
-      var folderLabel = `<a class="folderLabel" onclick="$(this).siblings('div').toggle();return false;">${folders['label']}</a>`;
+      // Create a label and a anchor for the sortable; the stylesheet hides the bookmarks, which jQuery's toggle() showed
+      // as blocks, and hid again
+      const folderLabel =
+        `<a class="folderLabel" onclick="for (const div of this.parentNode.children) if (div !== this && div.tagName === 'DIV') ` +
+        `div.style.display = div.style.display === 'none' || (!div.style.display && getComputedStyle(div).display === 'none') ? 'block' : 'none';` +
+        `return false;">${folders['label']}</a>`;
 
       // Create a folder
       elementTemp = `<div class="bookmarkFolder" id="${idFolders}">${folderLabel}<div>`;
 
       // For each bookmark
-      var fold = folders['bkmrk'];
-      for (var idBkmrk in fold) {
-        var bkmrk = fold[idBkmrk];
-        var label = bkmrk['label'];
-        var latlng = bkmrk['latlng'];
+      const fold = folders['bkmrk'];
+      for (const idBkmrk in fold) {
+        const bkmrk = fold[idBkmrk];
+        const label = bkmrk['label'];
+        const latlng = bkmrk['latlng'];
 
         // Create the bookmark
-        elementTemp += `<a class="bkmrk" id="${idBkmrk}" onclick="$(this).toggleClass('selected');return false" data-latlng="[${latlng}]">${label}</a>`;
+        elementTemp += `<a class="bkmrk" id="${idBkmrk}" onclick="this.classList.toggle('selected');return false" data-latlng="[${latlng}]">${label}</a>`;
       }
       elementTemp += '</div></div>';
 
@@ -1151,7 +1422,7 @@ window.plugin.bookmarks.dialogLoadList = function () {
 // Delay the syncing to group a few updates in a single request
 window.plugin.bookmarks.delaySync = function () {
   if (!window.plugin.bookmarks.enableSync) return;
-  clearTimeout(window.plugin.bookmarks.delaySync.timer);
+  clearTimeout(window.plugin.bookmarks.delaySync.timer as ReturnType<typeof setTimeout> | undefined);
   window.plugin.bookmarks.delaySync.timer = setTimeout(function () {
     window.plugin.bookmarks.delaySync.timer = null;
     window.plugin.bookmarks.syncNow();
@@ -1161,7 +1432,7 @@ window.plugin.bookmarks.delaySync = function () {
 // Store the updateQueue in updatingQueue and upload
 window.plugin.bookmarks.syncNow = function () {
   if (!window.plugin.bookmarks.enableSync) return;
-  $.extend(window.plugin.bookmarks.updatingQueue, window.plugin.bookmarks.updateQueue);
+  Object.assign(window.plugin.bookmarks.updatingQueue, window.plugin.bookmarks.updateQueue);
   window.plugin.bookmarks.updateQueue = {};
   window.plugin.bookmarks.storeLocal(window.plugin.bookmarks.UPDATING_QUEUE);
   window.plugin.bookmarks.storeLocal(window.plugin.bookmarks.UPDATE_QUEUE);
@@ -1187,7 +1458,7 @@ window.plugin.bookmarks.parseSyncKey = (syncKey) => {
 };
 
 window.plugin.bookmarks.seedProject = (storageKey) => {
-  let data = {};
+  let data: Partial<BookmarksProject> = {};
   const raw = localStorage[storageKey];
   if (raw) {
     try {
@@ -1218,7 +1489,7 @@ window.plugin.bookmarks.reconcileAfterMpeChange = (data) => {
   if (data?.data?.namespace !== 'bookmarks') return;
 
   const valid = new Set(window.plugin.bookmarks.getAllProjectKeys());
-  const gone = new Set();
+  const gone = new Set<string>();
   const dropped = Object.keys(window.plugin.bookmarks.bkmrksObj).filter((syncKey) => {
     const { storageKey, list } = window.plugin.bookmarks.parseSyncKey(syncKey);
     // a mark outlives the project it belongs to
@@ -1276,8 +1547,8 @@ window.plugin.bookmarks.registerFieldForSyncing = () => {
 window.plugin.bookmarks.syncCallback = (pluginName, fieldName, e, fullUpdated) => {
   if (fieldName !== window.plugin.bookmarks.SYNC_FIELD || !fullUpdated) return;
 
-  const byProject = {};
-  const marked = new Map();
+  const byProject: Record<string, Partial<BookmarksProject>> = {};
+  const marked = new Map<string, unknown>();
   Object.entries(window.plugin.bookmarks.bkmrksObj).forEach(([syncKey, folders]) => {
     const { storageKey, list } = window.plugin.bookmarks.parseSyncKey(syncKey);
     if (list === window.plugin.bookmarks.DELETED_MARK) {
@@ -1285,8 +1556,8 @@ window.plugin.bookmarks.syncCallback = (pluginName, fieldName, e, fullUpdated) =
       return;
     }
     // a key some other client keeps in the same file
-    if (!window.plugin.bookmarks.LIST_TYPES.includes(list)) return;
-    (byProject[storageKey] ??= {})[list] = folders;
+    if (!window.plugin.bookmarks.LIST_TYPES.includes(list as BookmarksListType)) return;
+    (byProject[storageKey] ??= {})[list as BookmarksListType] = folders as BookmarkList<any>;
   });
   Object.entries(byProject).forEach(([storageKey, data]) => {
     window.plugin.bookmarks.LIST_TYPES.forEach((list) => (data[list] ??= window.plugin.bookmarks.emptyList()));
@@ -1302,7 +1573,7 @@ window.plugin.bookmarks.syncCallback = (pluginName, fieldName, e, fullUpdated) =
     if (!recreated) delete localStorage[storageKey];
 
     // a mark is dropped once the project is back, or once it has outlived its purpose
-    const age = Date.now() - (Number.isFinite(markedAt) ? markedAt : Date.now());
+    const age = Date.now() - (Number.isFinite(markedAt) ? (markedAt as number) : Date.now());
     if (recreated || age > window.plugin.bookmarks.DELETED_MARK_TTL) {
       const mark = window.plugin.bookmarks.makeSyncKey(storageKey, window.plugin.bookmarks.DELETED_MARK);
       delete window.plugin.bookmarks.bkmrksObj[mark];
@@ -1365,7 +1636,7 @@ window.plugin.bookmarks.syncBkmrks = function () {
 /** HIGHLIGHTER ************************************************************************************************************************************************/
 /** ************************************************************************************************************************************************************/
 window.plugin.bookmarks.highlight = function (data) {
-  var guid = data.portal.options.ent[0];
+  const guid = data.portal.options.ent[0];
   if (window.plugin.bookmarks.findByGuid(guid)) {
     data.portal.setStyle({ fillColor: 'red' });
   }
@@ -1390,13 +1661,14 @@ window.plugin.bookmarks.highlightRefresh = function (data) {
 /** BOOKMARKED PORTALS LAYER ***********************************************************************************************************************************/
 /** ************************************************************************************************************************************************************/
 window.plugin.bookmarks.addAllStars = function () {
-  var list = window.plugin.bookmarks.currentProject.portals;
+  const list = window.plugin.bookmarks.currentProject.portals;
 
-  for (var idFolders in list) {
-    for (var idBkmrks in list[idFolders]['bkmrk']) {
-      var latlng = list[idFolders]['bkmrk'][idBkmrks].latlng.split(',');
-      var guid = list[idFolders]['bkmrk'][idBkmrks].guid;
-      var lbl = list[idFolders]['bkmrk'][idBkmrks].label;
+  for (const idFolders in list) {
+    for (const idBkmrks in list[idFolders]['bkmrk']) {
+      // the coordinates as text, as ever
+      const latlng = list[idFolders]['bkmrk'][idBkmrks].latlng.split(',') as unknown as L.LatLngTuple;
+      const guid = list[idFolders]['bkmrk'][idBkmrks].guid;
+      const lbl = list[idFolders]['bkmrk'][idBkmrks].label;
       window.plugin.bookmarks.addStar(guid, latlng, lbl);
     }
   }
@@ -1404,8 +1676,8 @@ window.plugin.bookmarks.addAllStars = function () {
 
 window.plugin.bookmarks.resetAllStars = function () {
   for (const guid in window.plugin.bookmarks.starLayers) {
-    var starInLayer = window.plugin.bookmarks.starLayers[guid];
-    window.plugin.bookmarks.starLayerGroup.removeLayer(starInLayer);
+    const starInLayer = window.plugin.bookmarks.starLayers[guid];
+    window.plugin.bookmarks.starLayerGroup!.removeLayer(starInLayer);
     delete window.plugin.bookmarks.starLayers[guid];
   }
   window.plugin.bookmarks.addAllStars();
@@ -1413,12 +1685,12 @@ window.plugin.bookmarks.resetAllStars = function () {
 };
 
 window.plugin.bookmarks.addStar = function (guid, latlng, lbl) {
-  var star = new L.Marker(latlng, {
+  const star = new L.Marker(latlng, {
     icon: new L.Icon({
       iconUrl: '@include_img:images/marker-star.png@',
       iconAnchor: [15, 40],
       iconSize: [30, 40],
-      tooltipAnchor: IITC.map.tooltipAnchors.pinHead,
+      tooltipAnchor: IITC.map.tooltipAnchors.pinHead as unknown as L.PointTuple,
     }),
   });
   // a portal loaded without its details has no title
@@ -1429,20 +1701,20 @@ window.plugin.bookmarks.addStar = function (guid, latlng, lbl) {
   });
 
   window.plugin.bookmarks.starLayers[guid] = star;
-  star.addTo(window.plugin.bookmarks.starLayerGroup);
+  star.addTo(window.plugin.bookmarks.starLayerGroup!);
 };
 
 window.plugin.bookmarks.editStar = function (data) {
   if (data.target === 'portal') {
     if (data.action === 'add') {
-      var guid = data.guid;
-      var latlng = window.portals[guid].getLatLng();
-      var lbl = window.portals[guid].options.data.title;
+      const guid = data.guid!;
+      const latlng = window.portals[guid].getLatLng();
+      const lbl = window.portals[guid].options.data.title;
       window.plugin.bookmarks.addStar(guid, latlng, lbl);
     } else if (data.action === 'remove') {
-      var starInLayer = window.plugin.bookmarks.starLayers[data.guid];
-      window.plugin.bookmarks.starLayerGroup.removeLayer(starInLayer);
-      delete window.plugin.bookmarks.starLayers[data.guid];
+      const starInLayer = window.plugin.bookmarks.starLayers[data.guid!];
+      window.plugin.bookmarks.starLayerGroup!.removeLayer(starInLayer);
+      delete window.plugin.bookmarks.starLayers[data.guid!];
     }
   } else if ((data.target === 'all' && (data.action === 'import' || data.action === 'reset')) || (data.target === 'folder' && data.action === 'remove')) {
     window.plugin.bookmarks.resetAllStars();
@@ -1452,17 +1724,18 @@ window.plugin.bookmarks.editStar = function (data) {
 /** ************************************************************************************************************************************************************/
 
 window.plugin.bookmarks.setupPortalsList = function () {
-  function onBookmarkChanged(data) {
+  function onBookmarkChanged(data: BookmarksEditEvent) {
     console.log(data, data.target, data.guid);
 
     if (data.target === 'portal' && data.guid) {
-      if (window.plugin.bookmarks.findByGuid(data.guid)) $('[data-list-bookmark="' + data.guid + '"]').addClass('favorite');
-      else $('[data-list-bookmark="' + data.guid + '"]').removeClass('favorite');
+      const cells = document.querySelectorAll('[data-list-bookmark="' + data.guid + '"]');
+      if (window.plugin.bookmarks.findByGuid(data.guid)) cells.forEach((cell) => cell.classList.add('favorite'));
+      else cells.forEach((cell) => cell.classList.remove('favorite'));
     } else {
-      $('[data-list-bookmark]').each(function (i, element) {
-        var guid = element.getAttribute('data-list-bookmark');
-        if (window.plugin.bookmarks.findByGuid(guid)) $(element).addClass('favorite');
-        else $(element).removeClass('favorite');
+      document.querySelectorAll('[data-list-bookmark]').forEach(function (element) {
+        const guid = element.getAttribute('data-list-bookmark')!;
+        if (window.plugin.bookmarks.findByGuid(guid)) element.classList.add('favorite');
+        else element.classList.remove('favorite');
       });
     }
   }
@@ -1477,33 +1750,33 @@ window.plugin.bookmarks.setupPortalsList = function () {
       return portal.options.guid;
     }, // we store the guid, but implement a custom comparator so the list does sort properly without closing and reopening the dialog
     sort: function (guidA, guidB) {
-      var infoA = window.plugin.bookmarks.findByGuid(guidA);
-      var infoB = window.plugin.bookmarks.findByGuid(guidB);
+      const infoA = window.plugin.bookmarks.findByGuid(guidA);
+      const infoB = window.plugin.bookmarks.findByGuid(guidB);
       if (infoA && !infoB) return 1;
       if (infoB && !infoA) return -1;
       return 0;
     },
     format: function (cell, portal, guid) {
-      $(cell).addClass('portal-list-bookmark').attr('data-list-bookmark', guid);
+      cell.classList.add('portal-list-bookmark');
+      cell.setAttribute('data-list-bookmark', guid);
 
       // for some reason, jQuery removes event listeners when the list is sorted. Therefore we use DOM's addEventListener
-      $('<iitc-icon filled>star</iitc-icon>')
-        .appendTo(cell)[0]
-        .addEventListener(
-          'click',
-          function () {
-            if (window.plugin.bookmarks.findByGuid(guid)) {
-              window.plugin.bookmarks.switchStarPortal(guid);
-            } else {
-              window.plugin.bookmarks.addPortalBookmarkByMarker(portal, true);
-            }
-          },
-          false
-        );
+      cell.insertAdjacentHTML('beforeend', '<iitc-icon filled>star</iitc-icon>');
+      cell.lastElementChild!.addEventListener(
+        'click',
+        function () {
+          if (window.plugin.bookmarks.findByGuid(guid)) {
+            window.plugin.bookmarks.switchStarPortal(guid);
+          } else {
+            window.plugin.bookmarks.addPortalBookmarkByMarker(portal, true);
+          }
+        },
+        false
+      );
 
       if (window.plugin.bookmarks.findByGuid(guid)) cell.className += ' favorite';
     },
-  });
+  } satisfies PortalsListField<string>);
 };
 
 window.plugin.bookmarks.setupContent = function () {
@@ -1556,14 +1829,14 @@ window.plugin.bookmarks.initMPE = function () {
     icon: 'bookmark',
     fa: 'fa-bookmark',
     defaultKey: window.plugin.bookmarks.DEFAULT_KEY_STORAGE,
-    func_setKey: function (newKey) {
+    func_setKey: function (newKey: string) {
       window.plugin.bookmarks.KEY_STORAGE = newKey;
     },
     func_post: function () {
       // Delete all Markers (stared portals)
-      for (var guid in window.plugin.bookmarks.starLayers) {
-        var starInLayer = window.plugin.bookmarks.starLayers[guid];
-        window.plugin.bookmarks.starLayerGroup.removeLayer(starInLayer);
+      for (const guid in window.plugin.bookmarks.starLayers) {
+        const starInLayer = window.plugin.bookmarks.starLayers[guid];
+        window.plugin.bookmarks.starLayerGroup!.removeLayer(starInLayer);
         delete window.plugin.bookmarks.starLayers[guid];
       }
       // Create Storage if not exist
@@ -1586,7 +1859,7 @@ window.plugin.bookmarks.initMPE = function () {
 
 /** ************************************************************************************************************************************************************/
 
-var setup = function () {
+const setup = function () {
   window.plugin.bookmarks.isSmart = IITC.utils.isSmartphone();
   window.plugin.bookmarks.registerOptions();
 
@@ -1606,16 +1879,23 @@ var setup = function () {
   window.plugin.bookmarks.setupCSS();
 
   if (!window.plugin.bookmarks.isSmart) {
-    $('body').append(window.plugin.bookmarks.htmlBkmrksBox);
+    document.body.insertAdjacentHTML('beforeend', window.plugin.bookmarks.htmlBkmrksBox);
     window.plugin.bookmarks.addBoxButton();
-    $('#bookmarksBox').draggable({ handle: '.handle', containment: 'window' });
-    $(
-      '#bookmarksBox #bookmarksMin , #bookmarksBox ul li, #bookmarksBox ul li a, #bookmarksBox ul li a span, #bookmarksBox h5, #bookmarksBox .addForm a'
+    // jQuery UI
+    ($('#bookmarksBox') as any).draggable({ handle: '.handle', containment: 'window' });
+    (
+      $(
+        '#bookmarksBox #bookmarksMin , #bookmarksBox ul li, #bookmarksBox ul li a, #bookmarksBox ul li a span, #bookmarksBox h5, #bookmarksBox .addForm a'
+      ) as any
     ).disableSelection();
-    $('#bookmarksBox').css({ top: window.plugin.bookmarks.statusBox.pos.x, left: window.plugin.bookmarks.statusBox.pos.y });
+    // pixels for numbers, as jQuery's css() took them
+    const box = document.getElementById('bookmarksBox')!;
+    const { x, y } = window.plugin.bookmarks.statusBox.pos;
+    box.style.top = typeof x === 'number' ? x + 'px' : x;
+    box.style.left = typeof y === 'number' ? y + 'px' : y;
   } else {
-    $('body').append(window.plugin.bookmarks.htmlBkmrksBox);
-    $('#bookmarksBox').css('display', 'none');
+    document.body.insertAdjacentHTML('beforeend', window.plugin.bookmarks.htmlBkmrksBox);
+    document.getElementById('bookmarksBox')!.style.display = 'none';
 
     if (window.useAppPanes()) window.app.addPane('plugin-bookmarks', 'Bookmarks', 'bookmark');
     window.addHook('paneChanged', window.plugin.bookmarks.onPaneChanged);
@@ -1629,7 +1909,7 @@ var setup = function () {
 
   if (window.plugin.bookmarks.isSmart) {
     // $('#bookmarksBox #topBar').prepend(window.plugin.bookmarks.htmlCallSetBox+window.plugin.bookmarks.htmlCalldrawBox); // work in progress
-    $('#bookmarksBox #topBar').append(window.plugin.bookmarks.htmlMoveBtn);
+    document.querySelectorAll('#bookmarksBox #topBar').forEach((bar) => bar.insertAdjacentHTML('beforeend', window.plugin.bookmarks.htmlMoveBtn));
   }
 
   window.plugin.bookmarks.loadList('maps');
@@ -1640,7 +1920,7 @@ var setup = function () {
     window.plugin.bookmarks.switchStatusBkmrksBox(0);
   }
   if (window.plugin.bookmarks.statusBox['page'] === 1) {
-    $('#bookmarksBox h5.bkmrk_portals').trigger('click');
+    document.querySelector<HTMLElement>('#bookmarksBox h5.bkmrk_portals')?.click();
   }
 
   window.addHook('portalSelected', window.plugin.bookmarks.onPortalSelected);
@@ -1666,11 +1946,15 @@ var setup = function () {
   window.addHook('pluginBkmrksEdit', window.plugin.bookmarks.editStar);
   window.addHook('pluginBkmrksSyncEnd', window.plugin.bookmarks.resetAllStars);
 
-  if (window.plugin.portalslist) {
+  // the plugin may not be there
+  if ((window.plugin as Partial<IITCPlugins>).portalslist) {
     window.plugin.bookmarks.setupPortalsList();
   }
 };
 // moved setupCSS to the end to improve readability of built script
 window.plugin.bookmarks.setupCSS = function () {
-  $('<style>').prop('type', 'text/css').html('@include_css:bookmarks.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.innerHTML = '@include_css:bookmarks.css@';
+  document.head.append(style);
 };
