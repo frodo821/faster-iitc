@@ -4,10 +4,59 @@
 // @version        0.5.13
 // @description    Try to determine player levels from the data available in the current view.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { ChatDataAvailableData, PortalMarkup } from '../core/code/comm';
+import type { PortalMod } from '../core/code/entity_decode';
+import type { PortalData } from '../core/code/portal';
 
-var changelog = [
+/** The levels known of a player: the least level for sure, and the level guessed. */
+interface LevelDetails {
+  min: number;
+  guessed: number;
+}
+
+/** A point of the plane the attacks are measured in: longitude as x, latitude as y. */
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface Circle extends Point {
+  radius: number;
+}
+
+interface GuessPlayerLevels {
+  (): void;
+  BURSTER_RANGES: number[];
+  setupCallback(): void;
+  fetchLevelByPlayer(nick: string): number;
+  fetchLevelDetailsByPlayer(nick: string): LevelDetails;
+  /** The levels by `#` and the nickname; older versions stored the guessed level alone. */
+  _nameToLevelCache: Record<string, LevelDetails | number>;
+  _localStorageLastUpdate: number;
+  _writeTimeout?: ReturnType<typeof setTimeout>;
+  _loadLevels(): Record<string, LevelDetails | number>;
+  setLevelTitle(dom: HTMLElement): void;
+  setupChatNickHelper(): void;
+  extractPortalData(data: { success: boolean; details: PortalData }): void;
+  extractChatData(data: Pick<ChatDataAvailableData, 'result'>): void;
+  handleAttackData(nick: string, latlngs: Point[]): void;
+  calculateCircleWithAnchor(latlngs: Point[], anchor: Point): Circle;
+  calculateCircleWithAnchors(latlngs: Point[], a: Point, b: Point): Circle;
+  calculateCircleFromBisector(p: Point, q: Point): Circle;
+  isPointInCircle(point: Point, circle: Circle): boolean;
+  getDistance(a: Point, b: Point): number;
+  savePlayerLevel(nick: string, level: number, certain: boolean): void;
+  guess(): void;
+  sort(playerHash: Record<string, number>): string[];
+}
+
+declare global {
+  interface IITCPlugins {
+    guessPlayerLevels: GuessPlayerLevels;
+  }
+}
+
+const changelog = [
   {
     version: '0.5.13',
     changes: ['Replace inline styles with CSS classes', 'Refactoring: use IITC.portal and IITC.utils APIs instead of legacy globals'],
@@ -32,7 +81,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.guessPlayerLevels = function () {};
+window.plugin.guessPlayerLevels = function () {} as GuessPlayerLevels;
 window.plugin.guessPlayerLevels.BURSTER_RANGES = [0, 42, 48, 58, 72, 90, 112, 138, 168];
 
 // we prepend a hash sign (#) in front of the player name in storage in order to prevent accessing a pre-defined property
@@ -49,24 +98,24 @@ window.plugin.guessPlayerLevels.setupCallback = function () {
 };
 
 // This function is intended to be called by other plugins
-window.plugin.guessPlayerLevels.fetchLevelByPlayer = function (nick) {
-  var cache = window.plugin.guessPlayerLevels._nameToLevelCache;
+window.plugin.guessPlayerLevels.fetchLevelByPlayer = function (nick: string) {
+  let cache = window.plugin.guessPlayerLevels._nameToLevelCache;
 
   if (cache['#' + nick] === undefined) cache = window.plugin.guessPlayerLevels._loadLevels();
 
-  var details = cache['#' + nick];
+  const details = cache['#' + nick];
   if (details === undefined) return 1;
   if (typeof details === 'number') return details;
   return details.guessed;
 };
 
 // This function is intended to be called by other plugins
-window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer = function (nick) {
-  var cache = window.plugin.guessPlayerLevels._nameToLevelCache;
+window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer = function (nick: string) {
+  let cache = window.plugin.guessPlayerLevels._nameToLevelCache;
 
   if (cache['#' + nick] === undefined) cache = window.plugin.guessPlayerLevels._loadLevels();
 
-  var details = cache['#' + nick];
+  const details = cache['#' + nick];
   if (details === undefined) return { min: 1, guessed: 1 };
   if (typeof details === 'number') return { min: 1, guessed: details };
   return details;
@@ -79,7 +128,7 @@ window.plugin.guessPlayerLevels._loadLevels = function () {
   // no use in reading localStorage repeatedly
   if (window.plugin.guessPlayerLevels._localStorageLastUpdate < Date.now() - 10 * 1000) {
     try {
-      var cache = JSON.parse(localStorage['plugin-guess-player-levels']);
+      const cache = JSON.parse(localStorage['plugin-guess-player-levels']);
       window.plugin.guessPlayerLevels._nameToLevelCache = cache;
       window.plugin.guessPlayerLevels._localStorageLastUpdate = Date.now();
     } catch {
@@ -90,24 +139,24 @@ window.plugin.guessPlayerLevels._loadLevels = function () {
   return window.plugin.guessPlayerLevels._nameToLevelCache;
 };
 
-window.plugin.guessPlayerLevels.setLevelTitle = function (dom) {
+window.plugin.guessPlayerLevels.setLevelTitle = function (dom: HTMLElement) {
   // expects dom node with nick in its child text node
 
-  var el = $(dom);
-  var nick = el.text();
+  const el = $(dom);
+  let nick = el.text();
   if (nick[0] === '@') nick = nick.substring(1);
 
-  var details = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick);
+  const details = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick);
 
-  function getLevel(lvl) {
+  function getLevel(lvl: number) {
     return `<span style="display:inline-block;padding:4px;color:white;background-color:${window.COLORS_LVL[lvl]}">${lvl}</span>`;
   }
 
-  var text = `<span style="color: ${el.css('color')}">${nick}</span>\n`;
+  let text = `<span style="color: ${el.css('color')}">${nick}</span>\n`;
   text += 'Min player level: ' + getLevel(details.min);
   if (details.min !== details.guessed) text += '\nGuessed player level: ' + getLevel(details.guessed);
 
-  window.setupTooltips(el);
+  (window.setupTooltips as (element?: JQuery) => void)(el);
 
   /*
   This code looks hacky but since we are a little late within the mouseenter so
@@ -122,15 +171,15 @@ window.plugin.guessPlayerLevels.setLevelTitle = function (dom) {
 };
 
 window.plugin.guessPlayerLevels.setupChatNickHelper = function () {
-  $(document).on('mouseenter', '.nickname, .pl_nudge_player', function () {
+  $(document).on('mouseenter', '.nickname, .pl_nudge_player', function (this: HTMLElement) {
     window.plugin.guessPlayerLevels.setLevelTitle(this);
   });
 };
 
-window.plugin.guessPlayerLevels.extractPortalData = function (data) {
+window.plugin.guessPlayerLevels.extractPortalData = function (data: { success: boolean; details: PortalData }) {
   if (!data.success) return;
 
-  var r = data.details.resonators;
+  const r = data.details.resonators;
 
   /* Due to the Jarvis Virus/ADA Refactor it's possible for a player to own resonators on a portal at a higher level
      than the player themselves. It is not possible to detect for sure when this has happened, but in many cases it will
@@ -139,26 +188,27 @@ window.plugin.guessPlayerLevels.extractPortalData = function (data) {
      Hint: This can only happen to the owner of the portal, so resonators by other players can be used to determine
      their minimal level */
 
-  var owner = (data.details.owner && data.details.owner) || '';
-  var ownerModCount = 0;
-  data.details.mods.forEach(function (mod) {
+  const owner = (data.details.owner && data.details.owner) || '';
+  let ownerModCount = 0;
+  (data.details.mods as (PortalMod | null)[]).forEach(function (mod) {
     if (mod && mod.owner === owner) ownerModCount++;
   });
 
-  var players = {};
+  const players: Record<string, number[]> = {};
 
-  $.each(r, function (ind, reso) {
-    if (!reso) return true;
+  r?.forEach(function (reso) {
+    if (!reso) return;
 
     if (!players[reso.owner]) players[reso.owner] = [];
 
-    if (players[reso.owner][reso.level] === undefined) players[reso.owner][reso.level] = 1;
-    else players[reso.owner][reso.level]++;
+    const level = reso.level as number;
+    if (players[reso.owner][level] === undefined) players[reso.owner][level] = 1;
+    else players[reso.owner][level]++;
   });
 
   for (const nickname in players) {
-    var ignore = false;
-    var minLevel = 0;
+    let ignore = false;
+    let minLevel = 0;
     let certain;
 
     if (nickname === owner) {
@@ -183,10 +233,10 @@ window.plugin.guessPlayerLevels.extractPortalData = function (data) {
   }
 };
 
-window.plugin.guessPlayerLevels.extractChatData = function (data) {
-  var attackData = {};
-  function addAttackMessage(nick, timestamp, portal) {
-    var details = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick);
+window.plugin.guessPlayerLevels.extractChatData = function (data: Pick<ChatDataAvailableData, 'result'>) {
+  const attackData: Record<string, Record<number, PortalMarkup[]>> = {};
+  function addAttackMessage(nick: string, timestamp: number, portal: PortalMarkup) {
+    const details = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick);
     if (details.guessed === 8 || details.min === 8) return; // we wouldn't get better results, so skip the calcula
     if (!attackData[nick]) attackData[nick] = {};
     if (!attackData[nick][timestamp]) attackData[nick][timestamp] = [];
@@ -194,7 +244,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
   }
 
   data.result.forEach(function (msg) {
-    var plext = msg[2].plext;
+    const plext = msg[2].plext;
 
     // search for "x deployed an Ly Resonator on z"
     if (
@@ -208,7 +258,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
       plext.markup[3][1].plain === ' Resonator on '
     ) {
       const nick = plext.markup[0][1].plain;
-      var lvl = parseInt(plext.markup[2][1].plain.slice(1), 10);
+      const lvl = parseInt(plext.markup[2][1].plain.slice(1), 10);
       window.plugin.guessPlayerLevels.savePlayerLevel(nick, lvl, true);
     }
 
@@ -224,7 +274,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
       plext.markup[3][1].plain === ' Resonator on '
     ) {
       const nick = plext.markup[0][1].plain;
-      const portal = plext.markup[4][1];
+      const portal = plext.markup[4][1] as PortalMarkup;
       addAttackMessage(nick, msg[1], portal);
     }
 
@@ -243,7 +293,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
       plext.markup[5][0] === 'PLAYER'
     ) {
       const nick = plext.markup[5][1].plain;
-      const portal = plext.markup[3][1];
+      const portal = plext.markup[3][1] as PortalMarkup;
       addAttackMessage(nick, msg[1], portal);
     }
 
@@ -260,7 +310,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
       plext.markup[3][0] === 'PLAYER'
     ) {
       const nick = plext.markup[3][1].plain;
-      const portal = plext.markup[1][1];
+      const portal = plext.markup[1][1] as PortalMarkup;
       addAttackMessage(nick, msg[1], portal);
     }
   });
@@ -268,11 +318,11 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
   for (const nick in attackData) {
     for (const timestamp in attackData[nick]) {
       // remove duplicates
-      var latlngs = [];
-      var portals = {};
-      attackData[nick][timestamp].forEach(function (portal) {
+      const latlngs: Point[] = [];
+      const portals: Record<string, number> = {};
+      attackData[nick][timestamp as unknown as number].forEach(function (portal) {
         // no GUID in the data any more - but we need some unique string. use the latE6,lngE6
-        var id = portal.latE6 + ',' + portal.lngE6;
+        const id = portal.latE6 + ',' + portal.lngE6;
         if (id in portals) return;
         portals[id] = 1;
         latlngs.push({ x: portal.lngE6 / 1e6, y: portal.latE6 / 1e6 });
@@ -286,7 +336,7 @@ window.plugin.guessPlayerLevels.extractChatData = function (data) {
   }
 };
 
-window.plugin.guessPlayerLevels.handleAttackData = function (nick, latlngs) {
+window.plugin.guessPlayerLevels.handleAttackData = function (nick: string, latlngs: Point[]) {
   /*
     This is basically the smallest enclosing circle problem. The algorithm is for points on a plane, but for our ranges
     (X8 has 168m) this should work.
@@ -294,7 +344,7 @@ window.plugin.guessPlayerLevels.handleAttackData = function (nick, latlngs) {
     http://nayuki.eigenstate.org/page/smallest-enclosing-circle
     http://everything2.com/title/Circumcenter
   */
-  var circle = {
+  let circle: Circle = {
     x: latlngs[0].x,
     y: latlngs[0].y,
     radius: 0,
@@ -306,10 +356,10 @@ window.plugin.guessPlayerLevels.handleAttackData = function (nick, latlngs) {
   }
 
   // circle.range is useless, because it is calculated in degrees (simplified algorithm!)
-  var latlng = new L.LatLng(circle.y, circle.x);
-  var range = 0;
+  const latlng = new L.LatLng(circle.y, circle.x);
+  let range = 0;
   for (let i = 0; i < latlngs.length; i++) {
-    var d = latlng.distanceTo([latlngs[i].y, latlngs[i].x]);
+    const d = latlng.distanceTo([latlngs[i].y, latlngs[i].x]);
     if (d > range) range = d;
   }
 
@@ -319,12 +369,12 @@ window.plugin.guessPlayerLevels.handleAttackData = function (nick, latlngs) {
     return;
   }
 
-  var burster = window.plugin.guessPlayerLevels.BURSTER_RANGES;
+  const burster = window.plugin.guessPlayerLevels.BURSTER_RANGES;
 
   // res can be up to 40m from a portal, so attack notifications for portals, say, 100m apart could
   // actually be a weapon range as low as 20m. however, typical deployments are a bit less than 40m, and resonators
   // can only be deployed on the 8 compass points. a value of 40m x 2 would never be wrong
-  var reso_range_correction = 40 * 2;
+  const reso_range_correction = 40 * 2;
   // however, the full correction often under-estimates.
 
   for (let i = burster.length - 1; i >= 1; i--) {
@@ -340,14 +390,14 @@ window.plugin.guessPlayerLevels.handleAttackData = function (nick, latlngs) {
   // }).addTo(map);
 };
 
-window.plugin.guessPlayerLevels.calculateCircleWithAnchor = function (latlngs, anchor) {
-  var circle = {
+window.plugin.guessPlayerLevels.calculateCircleWithAnchor = function (latlngs: Point[], anchor: Point) {
+  let circle: Circle = {
     x: anchor.x,
     y: anchor.y,
     radius: 0,
   };
-  for (var i = 0; i < latlngs.length; i++) {
-    var p = latlngs[i];
+  for (let i = 0; i < latlngs.length; i++) {
+    const p = latlngs[i];
     if (!window.plugin.guessPlayerLevels.isPointInCircle(p, circle)) {
       if (circle.radius === 0)
         // for the first two points
@@ -358,14 +408,14 @@ window.plugin.guessPlayerLevels.calculateCircleWithAnchor = function (latlngs, a
   return circle;
 };
 
-window.plugin.guessPlayerLevels.calculateCircleWithAnchors = function (latlngs, a, b) {
-  var circle = window.plugin.guessPlayerLevels.calculateCircleFromBisector(a, b);
-  for (var i = 0; i < latlngs.length; i++) {
-    var c = latlngs[i];
+window.plugin.guessPlayerLevels.calculateCircleWithAnchors = function (latlngs: Point[], a: Point, b: Point) {
+  const circle = window.plugin.guessPlayerLevels.calculateCircleFromBisector(a, b);
+  for (let i = 0; i < latlngs.length; i++) {
+    const c = latlngs[i];
     if (!window.plugin.guessPlayerLevels.isPointInCircle(c, circle)) {
-      var dA = a.x * a.x + a.y * a.y;
-      var dB = b.x * b.x + b.y * b.y;
-      var dC = c.x * c.x + c.y * c.y;
+      const dA = a.x * a.x + a.y * a.y;
+      const dB = b.x * b.x + b.y * b.y;
+      const dC = c.x * c.x + c.y * c.y;
 
       circle.x = (dA * (c.y - b.y) + dB * (a.y - c.y) + dC * (b.y - a.y)) / (2 * (a.x * (c.y - b.y) + b.x * (a.y - c.y) + c.x * (b.y - a.y)));
       circle.y = -(dA * (c.x - b.x) + dB * (a.x - c.x) + dC * (b.x - a.x)) / (2 * (a.x * (c.y - b.y) + b.x * (a.y - c.y) + c.x * (b.y - a.y)));
@@ -380,7 +430,7 @@ window.plugin.guessPlayerLevels.calculateCircleWithAnchors = function (latlngs, 
   return circle;
 };
 
-window.plugin.guessPlayerLevels.calculateCircleFromBisector = function (p, q) {
+window.plugin.guessPlayerLevels.calculateCircleFromBisector = function (p: Point, q: Point) {
   return {
     x: (p.x + q.x) / 2,
     y: (p.y + q.y) / 2,
@@ -388,21 +438,21 @@ window.plugin.guessPlayerLevels.calculateCircleFromBisector = function (p, q) {
   };
 };
 
-window.plugin.guessPlayerLevels.isPointInCircle = function (point, circle) {
-  var d = window.plugin.guessPlayerLevels.getDistance(point, circle);
+window.plugin.guessPlayerLevels.isPointInCircle = function (point: Point, circle: Circle) {
+  const d = window.plugin.guessPlayerLevels.getDistance(point, circle);
   return d - 1e-10 <= circle.radius; // subtract a small epsilon to return true even if point is on the edge
 };
 
-window.plugin.guessPlayerLevels.getDistance = function (a, b) {
-  var dx = a.x - b.x;
-  var dy = a.y - b.y;
+window.plugin.guessPlayerLevels.getDistance = function (a: Point, b: Point) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
   return Math.sqrt(dx * dx + dy * dy);
 };
 
-window.plugin.guessPlayerLevels.savePlayerLevel = function (nick, level, certain) {
-  var cache = window.plugin.guessPlayerLevels._loadLevels();
+window.plugin.guessPlayerLevels.savePlayerLevel = function (nick: string, level: number, certain: boolean) {
+  const cache = window.plugin.guessPlayerLevels._loadLevels();
 
-  var details = cache['#' + nick];
+  let details = cache['#' + nick];
   if (details === undefined) details = { min: 1, guessed: 1 };
   if (typeof details === 'number') details = { min: 1, guessed: details };
 
@@ -429,71 +479,71 @@ window.plugin.guessPlayerLevels.savePlayerLevel = function (nick, level, certain
 };
 
 window.plugin.guessPlayerLevels.guess = function () {
-  var playersRes = {};
-  var playersEnl = {};
-  $.each(window.portals, function (guid) {
-    var details = IITC.portal.details.get(guid);
+  const playersRes: Record<string, number> = {};
+  const playersEnl: Record<string, number> = {};
+  for (const guid in window.portals) {
+    const details: PortalData | undefined = IITC.portal.details.get(guid);
     if (details) {
-      var r = details.resonators;
-      $.each(r, function (ind, reso) {
-        if (!reso) return true;
-        var nick = reso.owner;
-        if (IITC.utils.isSystemPlayer(nick)) return true;
+      const r = details.resonators;
+      r?.forEach(function (reso) {
+        if (!reso) return;
+        const nick = reso.owner;
+        if (IITC.utils.isSystemPlayer(nick)) return;
 
-        var lvl = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick).min;
-        if (!lvl) return true;
+        const lvl = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick).min;
+        if (!lvl) return;
 
         if (window.getTeam(details) === window.TEAM_ENL) playersEnl[nick] = lvl;
         else playersRes[nick] = lvl;
       });
 
-      if (details.captured) {
-        var nick = details.owner;
-        if (IITC.utils.isSystemPlayer(nick)) return true;
-        var lvl = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick).min;
-        if (!lvl) return true;
+      if ((details as PortalData & { captured?: boolean }).captured) {
+        const nick = details.owner as string;
+        if (IITC.utils.isSystemPlayer(nick)) continue;
+        const lvl = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick).min;
+        if (!lvl) continue;
 
         if (window.getTeam(details) === window.TEAM_ENL) playersEnl[nick] = lvl;
         else playersRes[nick] = lvl;
       }
     }
-  });
+  }
 
-  var s = 'Players have at least the following level:\n\n';
+  let s = 'Players have at least the following level:\n\n';
   s += 'Resistance:\t\u00A0\u00A0\u00A0\tEnlightened:\t\n';
 
-  var namesR = window.plugin.guessPlayerLevels.sort(playersRes);
-  var namesE = window.plugin.guessPlayerLevels.sort(playersEnl);
-  var totallvlR = 0;
-  var totallvlE = 0;
-  var max = Math.max(namesR.length, namesE.length);
+  const namesR = window.plugin.guessPlayerLevels.sort(playersRes);
+  const namesE = window.plugin.guessPlayerLevels.sort(playersEnl);
+  let totallvlR = 0;
+  let totallvlE = 0;
+  const max = Math.max(namesR.length, namesE.length);
 
-  function makeRow(nick, lvl, team) {
+  function makeRow(nick: string | undefined, lvl: number | undefined, team: number) {
     if (!nick) return '\t';
 
-    var teamClass = team === window.TEAM_ENL ? 'enl' : 'res';
+    let teamClass = team === window.TEAM_ENL ? 'enl' : 'res';
     if (nick === window.PLAYER.nickname) teamClass = 'self';
 
     return `<mark class="nickname ${teamClass}">${nick}</mark>\t${lvl}`;
   }
 
-  var nick, lvl, lineE, lineR;
-  for (var i = 0; i < max; i++) {
+  let nick: string | undefined, lvl: number | undefined, lineE, lineR;
+  for (let i = 0; i < max; i++) {
     nick = namesR[i];
-    lvl = playersRes[nick];
+    lvl = playersRes[nick as string];
     lineR = makeRow(nick, lvl, window.TEAM_RES);
-    if (!isNaN(parseInt(lvl))) totallvlR += parseInt(lvl);
+    if (!isNaN(parseInt(lvl as unknown as string))) totallvlR += parseInt(lvl as unknown as string);
 
     nick = namesE[i];
-    lvl = playersEnl[nick];
+    lvl = playersEnl[nick as string];
     lineE = makeRow(nick, lvl, window.TEAM_ENL);
-    if (!isNaN(parseInt(lvl))) totallvlE += parseInt(lvl);
+    if (!isNaN(parseInt(lvl as unknown as string))) totallvlE += parseInt(lvl as unknown as string);
 
     s += '\n' + lineR + '\t' + lineE + '\n';
   }
   s += '\nTotal level :\t' + totallvlR + '\tTotal level :\t' + totallvlE;
   s += '\nTotal player:\t' + namesR.length + '\tTotal player:\t' + namesE.length;
-  var averageR = 0,
+  let averageR = 0,
     averageE = 0;
   if (namesR.length > 0) averageR = totallvlR / namesR.length;
   if (namesE.length > 0) averageE = totallvlE / namesE.length;
@@ -511,10 +561,10 @@ window.plugin.guessPlayerLevels.guess = function () {
         localStorage.removeItem('plugin-guess-player-levels');
         window.plugin.guessPlayerLevels._nameToLevelCache = {};
         // now force all portals through the callback manually
-        $.each(window.portals, function (guid) {
-          var details = IITC.portal.details.get(guid);
+        for (const guid in window.portals) {
+          const details = IITC.portal.details.get(guid);
           if (details) window.plugin.guessPlayerLevels.extractPortalData({ details: details, success: true });
-        });
+        }
         // and re-open the dialog (on a minimal timeout - so it's not closed while processing this callback)
         setTimeout(window.plugin.guessPlayerLevels.guess, 1);
       },
@@ -522,7 +572,7 @@ window.plugin.guessPlayerLevels.guess = function () {
   });
 };
 
-window.plugin.guessPlayerLevels.sort = function (playerHash) {
+window.plugin.guessPlayerLevels.sort = function (playerHash: Record<string, number>) {
   return Object.keys(playerHash).sort(function (a, b) {
     if (playerHash[a] < playerHash[b]) return 1;
     if (playerHash[a] > playerHash[b]) return -1;
@@ -533,8 +583,8 @@ window.plugin.guessPlayerLevels.sort = function (playerHash) {
   });
 };
 
-var setup = function () {
-  var style = document.createElement('style');
+const setup = function () {
+  const style = document.createElement('style');
   style.textContent = `
     .nickname.res { color: ${window.COLORS[window.TEAM_RES]}; }
     .nickname.enl { color: ${window.COLORS[window.TEAM_ENL]}; }
