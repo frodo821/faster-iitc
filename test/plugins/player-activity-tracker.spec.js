@@ -178,6 +178,22 @@ describe('player-activity-tracker', () => {
     expect(playerTracker.eventHasLatLng(ev, 52, 10)).to.be.false;
   });
 
+  it('colours a portal link by the faction that held the portal, as the data or the newest message names it', () => {
+    const at = { latlngs: [[50, 10]], name: 'A', address: 'A street' };
+    const held = (team) => ['PORTAL', { ...A[1], team }];
+    expect(playerTracker.portalLink({ ...at, team: 'RESISTANCE' }).className).to.equal('res');
+    const ev = {
+      ...at,
+      actions: [
+        { guid: 'a', time: 1, markup: [player('Alice'), text(' captured '), held('ENLIGHTENED')] },
+        { guid: 'b', time: 2, markup: [player('Alice'), text(' deployed a Resonator on '), held('RESISTANCE'), text(' near '), held('ENLIGHTENED')] },
+      ],
+    };
+    expect(playerTracker.portalLink(ev).className).to.equal('res');
+    expect(playerTracker.portalLink(at).className).to.equal('');
+    expect(playerTracker.portalLink(at).textContent).to.equal(IITC.comm.getChatPortalName(at));
+  });
+
   it('finds an agent by any case of the name', () => {
     playerTracker.stored = { Alice: { team: 'ENLIGHTENED', events: [] } };
     expect(playerTracker.findUser('aLICE')).to.equal(playerTracker.stored.Alice);

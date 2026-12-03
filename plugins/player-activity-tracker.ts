@@ -24,12 +24,11 @@ interface TrackerEvent {
   actions?: TrackerAction[];
 }
 
-/** A line of a popup: a message, or an event without messages. */
-interface PopupRow {
-  time: number;
-  markup?: MarkupEntity[];
-  event?: TrackerEvent;
-}
+/** A line of a popup: a message, or an event, shown as its portal. */
+type PopupRow = TrackerAction | TrackerEvent;
+
+/** What a portal link is made from: an event, or a portal of a message. */
+type PortalLinkData = Pick<TrackerEvent, 'latlngs' | 'name' | 'address' | 'actions'> & { team?: string };
 
 /** A marker of the plugin: its popup and its agent are in its options. */
 type TrackerMarker = L.Marker & { options: L.MarkerOptions & { desc?: HTMLElement; player?: string } };
@@ -81,7 +80,7 @@ interface PlayerTracker {
   getLatLngFromEvent(ev: TrackerEvent): L.LatLng;
   drawData(): void;
   getDrawnTracesByTeam(team: string): L.LayerGroup;
-  portalLink: (data: Pick<TrackerEvent, 'latlngs' | 'name' | 'address'>) => HTMLElement;
+  portalLink: (data: PortalLinkData) => HTMLElement;
   actionElement: (markup: MarkupEntity[]) => HTMLElement;
   handleData(data: Pick<ChatDataAvailableData, 'result'>): void;
   findUser(nick: string): PlayerData | false;
@@ -689,17 +688,20 @@ window.plugin.playerTracker.drawData = function () {
       el('div', { className: 'plugin-player-tracker-popup-line' }, 'at ', window.plugin.playerTracker.portalLink(last))
     );
 
-    // the latest locations, or in the detailed view the latest actions, the newest first; an event an extension
+    // the latest actions, or in the compact view the previous locations, the newest first; an event an extension
     // of the plugin stored without its messages shows as its portal
-    const rows = detailed
-      ? playerData.events.flatMap<PopupRow>((ev) => (ev.actions?.length ? ev.actions : [{ time: ev.time, event: ev }])).sort((a, b) => b.time - a.time)
-      : playerData.events.map((ev): PopupRow => ({ time: ev.time, event: ev })).reverse();
-    if (rows.length >= (detailed ? 1 : 2)) {
+    const rows = (
+      detailed
+        ? playerData.events.flatMap<PopupRow>((ev) => (ev.actions?.length ? ev.actions : ev))
+        : playerData.events.slice(-window.PLAYER_TRACKER_MAX_DISPLAY_EVENTS, -1)
+    ).sort((a, b) => b.time - a.time);
+    if (rows.length > 0) {
       const table = el('table', { className: 'plugin-player-tracker-events' });
       for (const row of rows.slice(0, window.PLAYER_TRACKER_MAX_DISPLAY_EVENTS)) {
-        const what = row.markup
-          ? window.plugin.playerTracker.actionElement(row.markup)
-          : el('div', { className: 'plugin-player-tracker-popup-line' }, window.plugin.playerTracker.portalLink(row.event as TrackerEvent));
+        const what =
+          'markup' in row
+            ? window.plugin.playerTracker.actionElement(row.markup)
+            : el('div', { className: 'plugin-player-tracker-popup-line' }, window.plugin.playerTracker.portalLink(row));
         table.append(el('tr', {}, el('td', { className: 'time' }, window.plugin.playerTracker.timeElement(row.time)), el('td', { className: 'entry' }, what)));
       }
       popup.append(table);
@@ -757,17 +759,21 @@ window.plugin.playerTracker.getDrawnTracesByTeam = function (team: string) {
 };
 
 /**
- * Creates a link that selects the portal of an event, and zooms to it on a double click
+ * Creates a link that selects the portal of an event, and zooms to it on a double click; in the colour of the
+ * faction that held the portal then, as the data or the newest message of the event names it
  *
- * @param {Object} data - The event, or anything with its latlngs, name and address
+ * @param {Object} data - The event, or anything with its latlngs, name, address and team
  * @returns {HTMLElement} The link
  */
-window.plugin.playerTracker.portalLink = (data: Pick<TrackerEvent, 'latlngs' | 'name' | 'address'>) => {
+window.plugin.playerTracker.portalLink = (data: PortalLinkData) => {
   const position = data.latlngs[0];
   const name = IITC.comm.getChatPortalName(data as unknown as PortalMarkup);
+  // the portal the player was at comes first in a message
+  const team = data.team ?? data.actions?.at(-1)?.markup.find(([type]) => type === 'PORTAL')?.[1].team;
   return IITC.utils.createElement(
     'a',
     {
+      className: team ? window.TEAM_TO_CSS[IITC.utils.getTeamId(team)] : '',
       title: name,
       href: IITC.portal.display.makePermalink(position),
       onclick: (event: MouseEvent) => {
@@ -801,10 +807,13 @@ window.plugin.playerTracker.actionElement = (markup: MarkupEntity[]) => {
   const line = el('div', { className: 'plugin-player-tracker-popup-line plugin-player-tracker-popup-action' });
   for (const [type, data] of shown) {
     if (type === 'PORTAL') {
-      const portal = { latlngs: [[(data.latE6 as number) / 1e6, (data.lngE6 as number) / 1e6]] as [number, number][], name: data.name, address: data.address };
-      const link = window.plugin.playerTracker.portalLink(portal);
-      link.classList.add(window.TEAM_TO_CSS[IITC.utils.getTeamId(data.team)]);
-      line.append(link);
+      const portal = {
+        latlngs: [[(data.latE6 as number) / 1e6, (data.lngE6 as number) / 1e6]] as [number, number][],
+        name: data.name,
+        address: data.address,
+        team: data.team,
+      };
+      line.append(window.plugin.playerTracker.portalLink(portal));
     } else {
       // in a span, as the line would drop the spaces at the ends of a bare text
       line.append(el('span', {}, data.plain ?? ''));
