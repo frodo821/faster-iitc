@@ -497,8 +497,9 @@ window.plugin.guessPlayerLevels.guess = function () {
         else playersRes[nick] = lvl;
       });
 
-      if ((details as PortalData & { captured?: boolean }).captured) {
-        const nick = details.owner as string;
+      // the owner of a captured portal; a neutral one has none
+      if (details.owner) {
+        const nick = details.owner;
         if (IITC.utils.isSystemPlayer(nick)) continue;
         const lvl = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(nick).min;
         if (!lvl) continue;

@@ -44,9 +44,6 @@ interface PlayerData {
 /** A search result of an agent. */
 type PlayerSearchResult = SearchResult & { nickname: string };
 
-/** L.Point called with an array, as the plugin always has: Leaflet takes it as x, with no y. */
-type PointFromArray = new (xy: [number, number]) => L.Point;
-
 interface PlayerTracker {
   (): void;
   setup(): void;
@@ -202,7 +199,7 @@ window.plugin.playerTracker.setup = function () {
     window.layerChooser.addOverlay(window.plugin.playerTracker.drawnTracesRes, 'Player Tracker Resistance');
   }
   window.plugin.playerTracker.playerPopup = new L.Popup({
-    offset: new (L.Point as unknown as PointFromArray)([1, -34]),
+    offset: L.point(1, -34),
     maxWidth: 400,
     className: 'plugin-player-tracker-leaflet-popup',
   });
@@ -565,41 +562,38 @@ window.plugin.playerTracker.processNewData = function (data: Pick<ChatDataAvaila
     }
 
     const evts = playerData.events;
-    // there’s some data already. Need to find correct place to insert.
+    // a message seen before (COMM loaded again) changes nothing
+    if (evts.some((ev) => ev.actions?.some((known) => known.guid === action.guid))) continue;
+
+    // there’s some data already. Need to find correct place to insert: between the event before and the one after
     let i;
     for (i = 0; i < evts.length; i++) {
       if (evts[i].time > json[1]) break;
     }
-
-    const cmp = Math.max(i - 1, 0);
+    const prev: TrackerEvent | undefined = evts[i - 1];
+    const next: TrackerEvent | undefined = evts[i];
 
     // so we have an event that happened at the same time. Most likely
     // this is multiple resos destroyed at the same time.
-    if (evts[cmp].time === json[1]) {
-      evts[cmp].latlngs.push([lat, lng]);
-      window.plugin.playerTracker.addAction(evts[cmp], action);
+    if (prev && prev.time === json[1]) {
+      prev.latlngs.push([lat, lng]);
+      window.plugin.playerTracker.addAction(prev, action);
       continue;
     }
 
     // the time changed. Is the player still at the same location?
 
-    // assume this is an older event at the same location. Then we need
-    // to look at the next item in the event list. If this event is the
-    // newest one, there may not be a newer event so check for that. If
-    // it really is an older event at the same location, then skip it.
-    if (evts[cmp + 1] && window.plugin.playerTracker.eventHasLatLng(evts[cmp + 1], lat, lng)) {
-      window.plugin.playerTracker.addAction(evts[cmp + 1], action);
+    // an older event at the location of the next one: the player was there already, and the event keeps its time
+    if (next && window.plugin.playerTracker.eventHasLatLng(next, lat, lng)) {
+      window.plugin.playerTracker.addAction(next, action);
       continue;
     }
 
-    // if this event is newer, need to look at the previous one
-    const sameLocation = window.plugin.playerTracker.eventHasLatLng(evts[cmp], lat, lng);
-
-    // if it’s the same location, just update the timestamp. Otherwise
-    // push as new event.
-    if (sameLocation) {
-      evts[cmp].time = json[1];
-      window.plugin.playerTracker.addAction(evts[cmp], action);
+    // a newer event at the location of the one before: the player is still there, and the event takes the newer time.
+    // Otherwise it is a new event.
+    if (prev && window.plugin.playerTracker.eventHasLatLng(prev, lat, lng)) {
+      prev.time = json[1];
+      window.plugin.playerTracker.addAction(prev, action);
     } else {
       evts.splice(i, 0, newEvent);
     }

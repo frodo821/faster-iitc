@@ -219,15 +219,17 @@ describe('player-level-guess', () => {
     beforeEach(() => {
       savedPortal = IITC.portal;
       const all = {
-        p1: { owner: 'alice', captured: true, team: 'E', resonators: [reso('bob', 6), reso('__MACHINA__', 1), null], mods: [] },
-        p2: { owner: 'carol', captured: true, team: 'R', resonators: [reso('carol', 5)], mods: [] },
+        // portal details as decoded: the owner of a captured portal, none for a neutral one
+        p1: { owner: 'alice', team: 'E', resonators: [reso('bob', 6), reso('__MACHINA__', 1), null], mods: [] },
+        p2: { owner: 'carol', team: 'R', resonators: [reso('carol', 5)], mods: [] },
+        p4: { owner: '', team: 'N', resonators: [], mods: [] },
       };
       IITC.portal = { details: { get: (guid) => all[guid] } };
       savedIsSystemPlayer = IITC.utils.isSystemPlayer;
       IITC.utils.isSystemPlayer = (nick) => nick === '__MACHINA__';
       savedGetTeam = window.getTeam;
       window.getTeam = (details) => (details.team === 'E' ? window.TEAM_ENL : window.TEAM_RES);
-      window.portals = { p1: {}, p2: {}, p3: {} };
+      window.portals = { p1: {}, p2: {}, p3: {}, p4: {} };
       dialog = sinon.stub(window, 'dialog');
       guess.savePlayerLevel('alice', 7, true);
       guess.savePlayerLevel('bob', 6, true);

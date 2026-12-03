@@ -190,8 +190,8 @@ window.formatPasscodeLong = function (data: PasscodeRewards) {
 window.formatPasscodeShort = function (data: PasscodeRewards) {
   let awards: string[] = [];
   if (data.other) {
-    // escapeHtmlSpecialChars takes the index for its allowedTags, and throws (as upstream does)
-    awards = data.other.map(window.escapeHtmlSpecialChars as (item: string) => string);
+    // one argument only: given as map's callback, escapeHtmlSpecialChars took the index for its allowedTags, and threw
+    awards = data.other.map((item) => window.escapeHtmlSpecialChars(item));
   }
 
   if (0 < data.xm) awards.push(window.escapeHtmlSpecialChars(data.xm) + ' XM');
@@ -246,9 +246,9 @@ window.setupRedeem = function () {
 
     const jqXHR = window.postAjax('redeemReward', { passcode: passcode }, window.handleRedeemResponse, function (response) {
       let extra = '';
-      // a request blocked gives null, which throws here (as upstream does)
-      if (response!.status) {
-        extra = (window.REDEEM_STATUSES[response!.status] || 'The server indicated an error.') + ' (HTTP ' + response!.status + ')';
+      // a request blocked gives no response at all
+      if (response?.status) {
+        extra = (window.REDEEM_STATUSES[response.status] || 'The server indicated an error.') + ' (HTTP ' + response.status + ')';
       } else {
         extra = 'No status code was returned.';
       }

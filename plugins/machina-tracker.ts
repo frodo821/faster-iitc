@@ -28,9 +28,6 @@ interface MachinaEvent {
   to: MachinaLinkTarget[];
 }
 
-/** L.Point called with an array, as the plugin always has: Leaflet takes it as x, with no y. */
-type PointFromArray = new (xy: [number, number]) => L.Point;
-
 /** A marker of the plugin: its popup is in its options. */
 type TrackerMarker = L.Marker & { options: L.MarkerOptions & { desc?: HTMLElement } };
 
@@ -120,7 +117,7 @@ machinaTracker.setup = () => {
     tooltipAnchor: IITC.map.tooltipAnchors.pinTip as L.PointTuple,
   });
 
-  machinaTracker.popup = new L.Popup({ offset: new (L.Point as unknown as PointFromArray)([1, -34]) });
+  machinaTracker.popup = new L.Popup({ offset: L.point(1, -34) });
   machinaTracker.drawnTraces = new L.LayerGroup([], { minZoom: machinaTracker.MACHINA_TRACKER_MIN_ZOOM } as L.LayerOptions);
   window.addLayerGroup('Machina Tracker', machinaTracker.drawnTraces, true);
 

@@ -1,6 +1,7 @@
 import { describe, it, before, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { UPSTREAM, deviations } from './deviations.js';
 
 /* global IITC */
 /* eslint-disable no-unused-expressions */
@@ -120,7 +121,7 @@ describe('boundary: passcode redeeming', () => {
     });
   });
 
-  // `other` is left out: upstream maps it through escapeHtmlSpecialChars, which takes the index for allowedTags and throws
+  // `other` is covered by its own test below: upstream throws on it (see deviations.passcodeShortOther)
   describe('formatPasscodeShort', () => {
     it('uses the short names, levels and counts', () => {
       expect(window.formatPasscodeShort(SHORT_REWARDS)).to.equal(
@@ -133,6 +134,12 @@ describe('boundary: passcode redeeming', () => {
           '4&nbsp;<span class="itemlevel" style="color:#FFA630">L2</span> Odd Item' +
           '</p>'
       );
+    });
+
+    it(`other rewards: ${UPSTREAM ? deviations.passcodeShortOther.upstream : deviations.passcodeShortOther.fork}`, () => {
+      const format = () => window.formatPasscodeShort({ xm: 0, ap: 0, other: ['Some <thing>', 'More'] });
+      if (UPSTREAM) expect(format).to.throw();
+      else expect(format()).to.equal('<p class="redeemReward">Some &lt;thing&gt;, More</p>');
     });
 
     it('reads REDEEM_SHORT_NAMES when it runs, so plugins can add names', () => {
@@ -252,6 +259,14 @@ describe('boundary: passcode redeeming', () => {
         { title: 'Request failed: abc', html: '<strong>The HTTP request failed.</strong> The server indicated an error. (HTTP 418)' },
         { title: 'Request failed: abc', html: '<strong>The HTTP request failed.</strong> No status code was returned.' },
       ]);
+    });
+
+    it(`a blocked request, with no response: ${UPSTREAM ? deviations.redeemBlockedRequest.upstream : deviations.redeemBlockedRequest.fork}`, () => {
+      enter('abc');
+      const failure = postAjax.firstCall.args[3];
+      if (UPSTREAM) return expect(() => failure(null)).to.throw();
+      failure(null);
+      expect(dialogs).to.deep.equal([{ title: 'Request failed: abc', html: '<strong>The HTTP request failed.</strong> No status code was returned.' }]);
     });
   });
 });

@@ -59,6 +59,17 @@ export const deviations = {
     fork: false,
     why: 'Portal Names and Portal Levels labels are drawn by IITC.map.GLLabelLayer, not as DOM elements (iitc.glVectors only)',
   },
+  // upstream bugs fixed
+  passcodeShortOther: {
+    upstream: 'throws',
+    fork: 'lists the other rewards, escaped',
+    why: 'formatPasscodeShort gave escapeHtmlSpecialChars to map(), which passed the index as its allowedTags and threw',
+  },
+  redeemBlockedRequest: {
+    upstream: 'throws',
+    fork: 'tells that no status code was returned',
+    why: 'the error callback of a blocked request gets no response, and read its status',
+  },
 };
 
 /**

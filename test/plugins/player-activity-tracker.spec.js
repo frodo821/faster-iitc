@@ -75,19 +75,36 @@ describe('player-activity-tracker', () => {
         ],
       });
 
-      // the event takes the time of the action processed last, and each position at its time again
+      // the event keeps its newest time, though an older action came later, and each position once
       expect(eventsOf('alice')).to.deep.equal([
         [
           'A',
-          NOW - 4 * MINUTE,
+          NOW - 3 * MINUTE,
           [
             [50, 10],
-            [50.001, 10.001],
             [50.001, 10.001],
           ],
           ['m1', 'm2', 'm4', 'm3'],
         ],
       ]);
+    });
+
+    it('puts an action older than every event, somewhere else, first as an event of its own', () => {
+      playerTracker.processNewData({ result: [message('m2', NOW - 3 * MINUTE, [player('alice'), text(' captured '), B])] });
+      playerTracker.processNewData({ result: [message('m1', NOW - 9 * MINUTE, [player('alice'), text(' captured '), A])] });
+
+      expect(eventsOf('alice')).to.deep.equal([
+        ['A', NOW - 9 * MINUTE, [[50, 10]], ['m1']],
+        ['B', NOW - 3 * MINUTE, [[50.001, 10.001]], ['m2']],
+      ]);
+    });
+
+    it('changes nothing for a message seen before', () => {
+      const m = message('m1', NOW - 5 * MINUTE, [player('alice'), text(' captured '), A]);
+      playerTracker.processNewData({ result: [m] });
+      playerTracker.processNewData({ result: [m] });
+
+      expect(eventsOf('alice')).to.deep.equal([['A', NOW - 5 * MINUTE, [[50, 10]], ['m1']]]);
     });
 
     it('takes an older action at the place of the next event into that event', () => {
