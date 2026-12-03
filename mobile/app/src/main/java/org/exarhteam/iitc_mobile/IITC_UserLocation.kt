@@ -235,6 +235,36 @@ class IITC_UserLocation(private val mIitc: IITC_Mobile) : CompassListener, Locat
     fun setFollowMode(follow: Boolean) {
         mFollowing = follow
         mIitc.invalidateOptionsMenu()
+        mIitc.pictureInPicture.update()
+    }
+
+    /**
+     * Follows the user's location from here on, or stops following it: one press, where the menu takes two (center,
+     * then follow). Keeps the zoom.
+     */
+    fun toggleFollow() {
+        // do not touch the javascript while iitc boots
+        if (mIitc.isLoading) return
+
+        // locating while following stops it
+        if (mFollowing) {
+            locate(true)
+            return
+        }
+
+        val location = mLastLocation
+        if (location == null) {
+            // no fix yet: the map asks the browser once
+            mIitc.webView.loadJS("window.map.locate({ setView: true, maxZoom: window.map.getZoom() });")
+            return
+        }
+        mIitc.webView.loadJS(
+            "if (window.plugin && window.plugin.userLocation) {" +
+                    "window.plugin.userLocation.follow = true;" +
+                    "if (window.app && window.app.setFollowMode) window.app.setFollowMode(true);" +
+                    "}" +
+                    "window.map.setView([" + location.latitude + ", " + location.longitude + "], window.map.getZoom());"
+        )
     }
 
     /**

@@ -17,6 +17,7 @@ import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.preference.PreferenceManager
@@ -69,6 +70,7 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
     private lateinit var mChannelManager: ChannelManager
     private lateinit var mIitcWebView: IITC_WebView
     private lateinit var mUserLocation: IITC_UserLocation
+    private val mPictureInPicture = IITC_PictureInPicture(this)
     private lateinit var mNavigationHelper: IITC_NavigationHelper
     private lateinit var mMapSettings: IITC_MapSettings
     private lateinit var mMapStatus: IITC_MapStatus
@@ -668,13 +670,23 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
 
     override fun onPause() {
         super.onPause()
+        // in picture-in-picture the map stays live; it pauses once the window closes (onStop)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
         mIitcWebView.pauseTimers()
         mIitcWebView.onPause()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        mPictureInPicture.onModeChanged(isInPictureInPictureMode)
     }
 
     override fun onStop() {
         super.onStop()
         Log.d("stopping iitcm")
+        // a picture-in-picture window closed: the map did not pause with onPause
+        mIitcWebView.pauseTimers()
+        mIitcWebView.onPause()
         mIitcWebView.loadUrl("javascript: window.idleSet();")
         mUserLocation.onStop()
     }
@@ -872,6 +884,8 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
                     item.isChecked = mDebugging
                 }
 
+                R.id.menu_pip -> item.isVisible = mPictureInPicture.isSupported() && !mIsLoading
+
                 else -> item.isVisible = enabled && visible
             }
         }
@@ -890,6 +904,10 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
             }
             R.id.menu_reload -> {
                 reloadIITC()
+                return true
+            }
+            R.id.menu_pip -> {
+                mPictureInPicture.enter()
                 return true
             }
             R.id.menu_toggle_fullscreen -> {
@@ -1282,11 +1300,15 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
                     && !mIsLoading
                     && mIitcWebView.visibility == View.VISIBLE
                     && !mIitcWebView.hidesStatusBar()
+                    && !mPictureInPicture.isActive
         )
     }
 
     val navigationHelper: IITC_NavigationHelper
         get() = mNavigationHelper
+
+    val pictureInPicture: IITC_PictureInPicture
+        get() = mPictureInPicture
 
     val mapSettings: IITC_MapSettings
         get() = mMapSettings

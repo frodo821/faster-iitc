@@ -138,6 +138,11 @@
     <string name="menu_toggle_fullscreen">Fullscreen</string>
     <string name="menu_layer_chooser">Layer Chooser</string>
     <string name="menu_locate">Get Location</string>
+    <string name="menu_pip">Picture-in-picture</string>
+    <string name="pip_follow">Follow location</string>
+    <string name="pip_stop_following">Stop following</string>
+    <string name="pip_zoom_in">Zoom in</string>
+    <string name="pip_zoom_out">Zoom out</string>
     <string name="menu_clear_cookies">Clear cookies</string>
     <string name="menu_search">Search</string>
     <string name="menu_open_plugins">Plugins</string>
