@@ -89,6 +89,16 @@ describe('IITC.map.GLVectorLayer', () => {
       expect(layer.stats.builds).to.equal(builds);
     });
 
+    it('follows a pinch, which fires zoom alone', () => {
+      circleAt(PORTAL);
+      layer._render();
+      // as TouchZoom moves the map: map._move from requestAnimationFrame, its timestamp in supressEvent
+      map._move(map.getCenter(), 16.4, { pinch: true, round: false }, 1234.5);
+      expect(layer._drawZoom).to.equal(16.4);
+      const [x, y] = circles()[0];
+      expectClose(drawnAt(x, y), inCanvas(PORTAL));
+    });
+
     it('places the canvas over the view, grown by the padding', () => {
       circleAt(PORTAL);
       map.panBy([40, 20], { animate: false });

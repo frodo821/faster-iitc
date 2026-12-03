@@ -124,7 +124,8 @@ interface GLLabelLayer {
   accepts(marker: LabelMarker): boolean;
   onAdd(map: VectorMap): void;
   onRemove(): void;
-  getEvents(): Record<string, (this: GLLabelLayer) => void>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each handler takes its own event
+  getEvents(): Record<string, (this: GLLabelLayer, e: any) => void>;
   addLabel(marker: LabelMarker): void;
   removeLabel(marker: LabelMarker): void;
   updateLabel(marker?: LabelMarker): void;
@@ -459,6 +460,11 @@ IITC.map.GLLabelLayer = L.Layer.extend({
   getEvents: function () {
     return {
       move: this._render,
+      // a pinch fires zoom alone: Leaflet's TouchZoom gives map._move to requestAnimationFrame, whose timestamp
+      // lands in its supressEvent; other moves fire move after zoom, and draw once. Inline: the prototype keeps its keys
+      zoom: function (this: GLLabelLayer, e: L.LeafletEvent & { pinch?: boolean }) {
+        if (e.pinch) this._render();
+      },
       moveend: this._render,
       resize: this._render,
       // as icons of the class leaflet-zoom-hide, labels hide while a zoom animates

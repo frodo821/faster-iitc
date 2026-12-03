@@ -1,5 +1,6 @@
 import { describe, it, before, after, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { realLeaflet, createMap, addLabelCss } from './boundary/_leaflet.js';
 
 /* global IITC */
@@ -132,6 +133,20 @@ describe('IITC.map.GLLabelLayer', () => {
       // portal names clip their overflow, so the image is the padding box: 80 + 2 * 2 pixels wide
       expect([image.x, image.y]).to.deep.equal([-40, 0]);
       expect(image.canvas.width).to.equal(Math.ceil(84 * layer._ratio));
+    });
+
+    it('draws again at each step of a pinch, which fires zoom alone', () => {
+      const render = sinon.stub(layer, '_render');
+      // the handlers are taken as the layer is added
+      layer.remove().addTo(map);
+      render.resetHistory();
+      // as TouchZoom moves the map: map._move from requestAnimationFrame, its timestamp in supressEvent
+      map._move(map.getCenter(), 16.4, { pinch: true, round: false }, 1234.5);
+      expect(render.callCount).to.equal(1);
+      // other zooms fire move after zoom, which draws
+      map.fire('zoom');
+      expect(render.callCount).to.equal(1);
+      render.restore();
     });
 
     it('draws each text once, and drops a label as its marker leaves the map', () => {

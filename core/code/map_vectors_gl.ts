@@ -91,7 +91,8 @@ interface GLVectorLayer extends VectorIndexLayer {
   onAdd(map: VectorMap): void;
   onRemove(map: VectorMap): void;
   getContainer(): HTMLCanvasElement;
-  getEvents(): Record<string, (this: GLVectorLayer, e: L.ZoomAnimEvent) => void>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each handler takes its own event
+  getEvents(): Record<string, (this: GLVectorLayer, e: any) => void>;
   redraw(): GLVectorLayer;
   _onZoomEnd(): void;
   _onMoveEnd(): void;
@@ -630,6 +631,11 @@ IITC.map.GLVectorLayer = L.Layer.extend({
     const geometry = this.options.leafletGeometry;
     const events: ReturnType<GLVectorLayer['getEvents']> = {
       move: this._render,
+      // a pinch fires zoom alone: Leaflet's TouchZoom gives map._move to requestAnimationFrame, whose timestamp
+      // lands in its supressEvent; other moves fire move after zoom, and draw once. Inline: the prototype keeps its keys
+      zoom: function (this: GLVectorLayer, e: L.LeafletEvent & { pinch?: boolean }) {
+        if (e.pinch) this._render();
+      },
       moveend: geometry ? this._onMoveEnd : this._render,
       resize: this._render,
       viewreset: geometry ? this._onZoomEnd : this._projectCircles,
