@@ -69,3 +69,34 @@ bundled. So:
 `strict` is on. Prefer precise types for what the module defines; `any` is acceptable, with a short
 `eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason` comment, for data straight from the
 Intel server or from plugins, until it gets its own type. Type data structures in the module that owns them.
+
+# Converting plugins
+
+A plugin in `plugins/` may be written in TypeScript too: `git mv plugins/<name>.js plugins/<name>.ts`. The build
+compiles the code below the metablock with `tools/compile-ts.mjs` (types removed, nothing else), then wraps it as
+before. The same rules hold as for core, and these:
+
+- The metablock stays first, as `//` comments, followed by an empty line.
+- `setup` and `changelog` keep their names (the wrapper reads them); they may become `const`. Drop the
+  `/* exported ... */` and `/* global ... */` lines.
+- What a plugin puts on `window.plugin` is its interface to other plugins and to users' own scripts: keep its
+  shape (a function namespace stays a function, an object stays an object), the kind and arity of its functions,
+  and the free names in their bodies. Declare it in the plugin:
+
+  ```ts
+  declare global {
+    interface IITCPlugins {
+      compAPStats: CompAPStats;
+    }
+  }
+  ```
+
+- Types may come from core and from other plugins with `import type` (`'../core/code/portal_marker'`); nothing else
+  may be imported.
+- Remove the plugin's own use of jQuery where the DOM does the same; keep jQuery UI dialogs (`window.dialog`) and
+  anything handed to other plugins.
+- `npm run test:bundle` boots every built plugin after core and compares `window.plugin` (two levels) and the rest
+  with `test/bundle/surface-plugins.json`, recorded with the plugins in JavaScript. Errors the snapshot lists are
+  plugins that cannot run in jsdom; a new one fails the check.
+- Logic worth testing (calculations, parsing, stored formats) gets a spec in `test/plugins/<name>.spec.js` written
+  against the JavaScript first, importing the plugin source (`../../plugins/<name>.js`; tsx finds the `.ts` later).
