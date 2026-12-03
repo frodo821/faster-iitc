@@ -4,8 +4,55 @@
 // @version        0.3.1
 // @description    Show user location marker on map
 
-/* exported setup, changelog --eslint */
-/* global L -- eslint */
+/** Where the user is, and the direction they face, in degrees from north; null when not known. */
+interface UserPosition {
+  latlng: L.LatLng | null;
+  direction: number | null;
+}
+
+/** The orientation events of the browsers: webkitCompassHeading is of Safari. */
+type CompassEvent = Pick<DeviceOrientationEvent, 'type' | 'alpha' | 'absolute'> & { webkitCompassHeading?: number };
+
+interface UserLocation {
+  (): void;
+  follow: boolean;
+  user: UserPosition;
+  browser: { watchId: number | null; isActive: boolean };
+  locationLayer: L.LayerGroup;
+  marker: L.Marker & { _icon?: HTMLElement };
+  circle: L.Circle;
+  icon: L.DivIcon;
+  setup(): void;
+  hasGeolocation: () => unknown;
+  hasOrientation: () => unknown;
+  initBrowserGeolocation(): Promise<void>;
+  startBrowserGeolocation(): void;
+  onBrowserLocationSuccess(position: GeolocationPosition): void;
+  onBrowserLocationError(error: GeolocationPositionError): void;
+  onBrowserOrientationChange(event: CompassEvent): void;
+  onZoomEnd(): void;
+  locate(lat: number, lng: number, accuracy: number, persistentZoom?: boolean): void;
+  onLocationChange(lat: number, lng: number): void;
+  onOrientationChange(direction: number | null): void;
+  getUser(): UserPosition;
+}
+
+/** The app, which may follow the user as the map does. */
+type FollowModeApp = { setFollowMode?(follow: boolean): void } | undefined;
+
+/** What this plugin sets of Distance to portal: the location distances are from. */
+interface DistanceToPortalLocation {
+  currentLoc: L.LatLng | null;
+}
+
+// iOS asks before it gives the orientation
+type OrientationEventStatics = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
+
+declare global {
+  interface IITCPlugins {
+    userLocation: UserLocation;
+  }
+}
 
 const changelog = [
   { version: '0.3.1', changes: ['Refactoring: update Leaflet API usage'] },
@@ -15,7 +62,7 @@ const changelog = [
   },
 ];
 
-window.plugin.userLocation = function () {};
+window.plugin.userLocation = function () {} as UserLocation;
 
 window.plugin.userLocation.follow = false;
 window.plugin.userLocation.user = { latlng: null, direction: null };
@@ -26,9 +73,13 @@ window.plugin.userLocation.browser = {
 };
 
 window.plugin.userLocation.setup = function () {
-  window.pluginCreateHook('pluginUserLocation');
+  // core declares the function without the name it takes
+  (window.pluginCreateHook as (event: string) => void)('pluginUserLocation');
 
-  $('<style>').prop('type', 'text/css').html('@include_string:user-location.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:user-location.css@';
+  document.head.append(style);
 
   const cssClass = window.PLAYER.team === 'RESISTANCE' ? 'res' : 'enl';
 
@@ -55,7 +106,7 @@ window.plugin.userLocation.setup = function () {
     fillColor: '#ffb900',
     weight: 1.5,
     interactive: false,
-  });
+  } as L.CircleOptions); // the radius is given apart
 
   window.plugin.userLocation.locationLayer = new L.LayerGroup();
 
@@ -91,9 +142,9 @@ window.plugin.userLocation.initBrowserGeolocation = async function () {
   }
 
   // Request orientation permission for iOS 13+ if needed
-  if (window.plugin.userLocation.hasOrientation() && typeof DeviceOrientationEvent.requestPermission === 'function') {
+  if (window.plugin.userLocation.hasOrientation() && typeof (DeviceOrientationEvent as OrientationEventStatics).requestPermission === 'function') {
     try {
-      await DeviceOrientationEvent.requestPermission();
+      await (DeviceOrientationEvent as OrientationEventStatics).requestPermission!();
     } catch {
       console.warn('IITC User Location: Orientation permission denied');
     }
@@ -123,7 +174,7 @@ window.plugin.userLocation.startBrowserGeolocation = function () {
   // Start orientation tracking
   if (window.plugin.userLocation.hasOrientation()) {
     const eventType = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
-    window.addEventListener(eventType, window.plugin.userLocation.onBrowserOrientationChange, true);
+    window.addEventListener(eventType, window.plugin.userLocation.onBrowserOrientationChange as unknown as EventListener, true);
   }
 
   window.plugin.userLocation.browser.isActive = true;
@@ -142,7 +193,7 @@ window.plugin.userLocation.onBrowserLocationError = function (error) {
 window.plugin.userLocation.onBrowserOrientationChange = function (event) {
   const { type, alpha, webkitCompassHeading, absolute } = event;
 
-  let heading = null;
+  let heading: number | null = null;
 
   // Priority: deviceorientationabsolute → webkitCompassHeading → absolute fallback
   if (type === 'deviceorientationabsolute' && alpha !== null) {
@@ -162,7 +213,8 @@ window.plugin.userLocation.onBrowserOrientationChange = function (event) {
 
 window.plugin.userLocation.onZoomEnd = function () {
   const { circle, locationLayer } = window.plugin.userLocation;
-  const shouldShow = window.map.getZoom() >= 16 && !L.Path.CANVAS;
+  // L.Path.CANVAS: of Leaflet 0.7, gone since
+  const shouldShow = window.map.getZoom() >= 16 && !(L.Path as unknown as { CANVAS?: boolean }).CANVAS;
 
   if (shouldShow && !locationLayer.hasLayer(circle)) {
     locationLayer.addLayer(circle);
@@ -174,7 +226,7 @@ window.plugin.userLocation.onZoomEnd = function () {
 window.plugin.userLocation.locate = function (lat, lng, accuracy, persistentZoom) {
   if (window.plugin.userLocation.follow) {
     window.plugin.userLocation.follow = false;
-    window.app?.setFollowMode?.(false);
+    (window.app as FollowModeApp)?.setFollowMode?.(false);
     return;
   }
 
@@ -191,7 +243,7 @@ window.plugin.userLocation.locate = function (lat, lng, accuracy, persistentZoom
 
   if (window.map.getCenter().distanceTo(latlng) < 10) {
     window.plugin.userLocation.follow = true;
-    window.app?.setFollowMode?.(true);
+    (window.app as FollowModeApp)?.setFollowMode?.(true);
   }
 
   window.map.setView(latlng, zoom);
@@ -209,7 +261,7 @@ window.plugin.userLocation.onLocationChange = function (lat, lng) {
 
   // Update distance to portal plugin if available
   if (window.plugin.distanceToPortal) {
-    window.plugin.distanceToPortal.currentLoc = latlng;
+    (window.plugin.distanceToPortal as DistanceToPortalLocation).currentLoc = latlng;
     window.plugin.distanceToPortal.updateDistance();
   }
 
@@ -236,21 +288,18 @@ window.plugin.userLocation.onOrientationChange = function (direction) {
   const icon = marker._icon;
   if (!icon) return;
 
-  const container = $('.container', icon);
-
-  if (direction === null) {
-    container.removeClass('arrow').addClass('circle').css({
-      webkitTransform: '',
-      transform: '',
-    });
-  } else {
-    container
-      .removeClass('circle')
-      .addClass('arrow')
-      .css({
-        webkitTransform: `rotate(${direction}deg)`,
-        transform: `rotate(${direction}deg)`,
-      });
+  for (const container of icon.querySelectorAll<HTMLElement>('.container')) {
+    if (direction === null) {
+      container.classList.remove('arrow');
+      container.classList.add('circle');
+      container.style.setProperty('-webkit-transform', '');
+      container.style.transform = '';
+    } else {
+      container.classList.remove('circle');
+      container.classList.add('arrow');
+      container.style.setProperty('-webkit-transform', `rotate(${direction}deg)`);
+      container.style.transform = `rotate(${direction}deg)`;
+    }
   }
 
   // HOOK: fired when the marker direction is changed
