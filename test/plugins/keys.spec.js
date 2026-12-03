@@ -109,8 +109,16 @@ describe('keys', () => {
   });
 
   describe('sidebar', () => {
+    let storage;
+    beforeEach(() => {
+      // Node 25 and later have Storage built in: hide it, as in a browser without it
+      storage = Object.getOwnPropertyDescriptor(globalThis, 'Storage');
+      delete globalThis.Storage;
+    });
+
     afterEach(() => {
       delete globalThis.Storage;
+      if (storage) Object.defineProperty(globalThis, 'Storage', storage);
     });
 
     it('says when there is no local storage', () => {
