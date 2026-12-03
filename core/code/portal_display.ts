@@ -522,7 +522,7 @@ const select = function (guid: string | null, event?: string) {
   const oldPortalGuid = window.selectedPortal;
   window.selectedPortal = guid;
 
-  const oldPortal: PortalMarker | undefined = window.portals[oldPortalGuid];
+  const oldPortal: PortalMarker | undefined = oldPortalGuid ? window.portals[oldPortalGuid] : undefined;
   const newPortal: PortalMarker | undefined = window.portals[guid!];
 
   // Restore style of unselected portal

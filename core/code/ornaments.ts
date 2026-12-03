@@ -91,6 +91,10 @@ export interface Ornaments {
 
 declare global {
   interface Window {
+    /** set by a plugin or user script to draw ornaments as markers on a canvas map */
+    DISABLE_CANVASICONLAYER?: boolean;
+  }
+  interface Window {
     ornaments: Ornaments;
   }
 }

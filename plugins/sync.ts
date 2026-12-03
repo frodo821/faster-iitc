@@ -226,6 +226,11 @@ export interface Sync {
 }
 
 declare global {
+  interface Window {
+    /** the Google API client, loaded by the plugin */
+
+    gapi: any;
+  }
   interface IITCPlugins {
     sync: Sync;
   }
@@ -375,7 +380,7 @@ window.plugin.sync.RegisteredMap = function (this: RegisteredMap, options: Regis
 
 // the object whose [fieldName] holds the map; plugin[pluginName] is looked up each time, as a plugin may replace it
 window.plugin.sync.RegisteredMap.prototype.getHolder = function () {
-  return this.holder ?? window.plugin[this.pluginName];
+  return this.holder ?? (window.plugin as unknown as Record<string, Record<string, any>>)[this.pluginName];
 };
 
 window.plugin.sync.RegisteredMap.prototype.updateMap = function (keyArray) {

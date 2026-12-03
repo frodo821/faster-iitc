@@ -100,7 +100,7 @@ window.getPortalApGain = function (guid: string) {
     const linkCount = IITC.portal.getLinksCount(guid);
     const fieldCount = IITC.portal.getFieldsCount(guid);
 
-    const result = window.portalApGainMaths(data.resCount, linkCount, fieldCount);
+    const result = window.portalApGainMaths(data.resCount as number, linkCount, fieldCount);
     return result;
   }
 

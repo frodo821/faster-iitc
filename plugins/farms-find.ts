@@ -35,6 +35,10 @@ interface FarmFind {
 }
 
 declare global {
+  interface Window {
+    /** the Google Maps API of the Intel page, as much as the plugin uses */
+    google: { maps: { Circle: new () => GoogleCircle; LatLng: new (lat: number, lng: number) => GoogleLatLng } };
+  }
   interface IITCPlugins {
     farmFind: FarmFind;
   }

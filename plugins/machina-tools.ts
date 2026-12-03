@@ -103,6 +103,10 @@ interface MachinaTools {
 }
 
 declare global {
+  interface Window {
+    /** turf, which the plugin includes */
+    turf: Turf;
+  }
   interface IITCPlugins {
     machinaTools: MachinaTools;
   }
@@ -470,9 +474,9 @@ machinaTools.onPortalDetailsUpdated = function (data: { portalData: { team: stri
 
   if (portalData.team === window.TEAM_CODE_MAC) {
     const linkdetails = $('.linkdetails');
-    linkdetails.append(createInfoLink('Find Parent', 'Find Machina Parent', () => machinaTools.goToParent(window.selectedPortal)));
-    linkdetails.append(createInfoLink('Find Seed', 'Find Machina Seed', () => machinaTools.goToSeed(window.selectedPortal)));
-    linkdetails.append(createInfoLink('Cluster Details', 'Display Machina Cluster', () => machinaTools.displayCluster(window.selectedPortal)));
+    linkdetails.append(createInfoLink('Find Parent', 'Find Machina Parent', () => machinaTools.goToParent(window.selectedPortal!)));
+    linkdetails.append(createInfoLink('Find Seed', 'Find Machina Seed', () => machinaTools.goToSeed(window.selectedPortal!)));
+    linkdetails.append(createInfoLink('Cluster Details', 'Display Machina Cluster', () => machinaTools.displayCluster(window.selectedPortal!)));
 
     // Add this portal's conflict zone to the conflict area
     machinaTools.drawPortalExclusion(window.portals[window.selectedPortal as string]);

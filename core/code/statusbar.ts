@@ -485,7 +485,8 @@ IITC.statusbar.portal = {
 
     // Get portal details object if available
     const details = IITC.portal.details.get(guid);
-    let healthPct = data.health;
+    // a portal with a title has its health and level
+    let healthPct = data.health!;
 
     // Calculate health percentage if we have detailed energy data
     if (details) {
@@ -507,12 +508,12 @@ IITC.statusbar.portal = {
     const result: PortalStatusData = {
       guid,
       team: data.team,
-      level: data.level,
+      level: data.level!,
       isNeutral,
       title: data.title,
       health: healthPct,
       resonators: null,
-      levelColor: !isNeutral ? window.COLORS_LVL[data.level] : null,
+      levelColor: !isNeutral ? window.COLORS_LVL[data.level!] : null,
       isLoading: !hasCompleteDetails, // True until we have complete portal details
     };
 

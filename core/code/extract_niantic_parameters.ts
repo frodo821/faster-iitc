@@ -38,7 +38,8 @@ window.extractFromStock = function () {
     if (minified.test(topLevel)) {
       // a minified object - check for minified prototype entries
 
-      const topObject = window[topLevel];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the minified objects of the Intel page
+      const topObject = (window as unknown as Record<string, any>)[topLevel];
       if (topObject && topObject.prototype) {
         // the object has a prototype - iterate through the properties of that
         for (const secLevel in topObject.prototype) {

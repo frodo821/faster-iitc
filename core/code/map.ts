@@ -9,6 +9,14 @@ interface TooltipAnchors {
 }
 
 declare global {
+  interface Window {
+    /** set by a plugin or user script to draw vectors on SVG instead of a canvas */
+    PREFER_CANVAS?: boolean;
+  }
+  interface Window {
+    /** set by a plugin or user script to change how far beyond the view vectors are drawn */
+    RENDERER_PADDING?: number;
+  }
   interface IITCMap {
     layerOffWarningTemplate: string;
     osmAttributionTemplate: string;
@@ -406,7 +414,7 @@ function flattenMarkerTransforms() {
 
 // to be extended in app.js (or by plugins: `setup.priority = 'boot';`)
 IITC.map.options = {
-  preferCanvas: 'PREFER_CANVAS' in window ? window.PREFER_CANVAS : true, // default is TRUE
+  preferCanvas: 'PREFER_CANVAS' in window ? (window.PREFER_CANVAS as boolean) : true, // default is TRUE
 };
 
 /**

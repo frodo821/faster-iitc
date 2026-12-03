@@ -85,6 +85,9 @@ interface OverlayKML {
 }
 
 declare global {
+  interface Window {
+    toGeoJSON: unknown;
+  }
   interface IITCPlugins {
     overlayKML: OverlayKML;
   }

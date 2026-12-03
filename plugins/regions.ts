@@ -58,6 +58,10 @@ interface Regions {
 }
 
 declare global {
+  interface Window {
+    /** S2, which the plugin includes */
+    S2: S2Library;
+  }
   interface IITCPlugins {
     regions: Regions;
   }

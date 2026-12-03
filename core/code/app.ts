@@ -267,7 +267,7 @@ window.runOnAppAfterBoot = function () {
   if (window.app.setPermalink) {
     const setAppPermalink = function () {
       const p = window.selectedPortal && window.portals[window.selectedPortal];
-      const href = IITC.portal.display.makePermalink(p && p.getLatLng(), {
+      const href = IITC.portal.display.makePermalink(p ? p.getLatLng() : undefined, {
         fullURL: true,
         includeMapView: true,
       });

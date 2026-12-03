@@ -119,7 +119,7 @@ window.plugin.portalNames.updatePortalLabels = function () {
   const portalPoints: Record<string, L.Point> = {};
 
   for (const guid in window.portals) {
-    const p: PortalMarker & { _map?: L.Map } = window.portals[guid];
+    const p = window.portals[guid] as PortalMarker & { _map?: L.Map };
     if (p._map && p.options.data.title) {
       // only consider portals added to the map and with a title
       const point = window.map.project(p.getLatLng());

@@ -357,6 +357,9 @@ IITC.map.Renderer.prototype.endRenderPass = function () {
   this.bringPortalsToFront();
 };
 
+/** Whether a layer is on a map; Leaflet keeps that in its protected `_map`. */
+const onMap = (layer: L.Layer | undefined) => !!(layer as unknown as { _map?: L.Map } | undefined)?._map;
+
 /**
  * Brings portal markers to the front of the map view, ensuring they are rendered above links and fields.
  *
@@ -369,13 +372,13 @@ IITC.map.Renderer.prototype.bringPortalsToFront = function () {
     for (const guid in window.portals) {
       window.portals[guid].bringToFront();
     }
-  } else if (window.portals[window.selectedPortal]?._map) {
+  } else if (window.selectedPortal && onMap(window.portals[window.selectedPortal])) {
     window.portals[window.selectedPortal].bringToFront();
   }
 
   // artifact portals are always brought to the front, above all others
   window.artifact.getInterestingPortals().forEach(function (guid: string) {
-    if (window.portals[guid] && window.portals[guid]._map) {
+    if (window.portals[guid] && onMap(window.portals[guid])) {
       window.portals[guid].bringToFront();
     }
   });

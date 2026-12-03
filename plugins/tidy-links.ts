@@ -31,6 +31,9 @@ interface TidyLinks {
 }
 
 declare global {
+  interface Window {
+    Delaunay?: DelaunayLib;
+  }
   interface IITCPlugins {
     tidyLinks: TidyLinks;
   }

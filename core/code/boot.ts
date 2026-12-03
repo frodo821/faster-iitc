@@ -60,6 +60,10 @@ interface SpiderfierConstructor {
 
 declare global {
   interface Window {
+    /** the device id the Intel page may set */
+    deviceID?: string;
+  }
+  interface Window {
     /** the plugins to start, which boot empties; it then keeps the info of those started in `info` */
     bootPlugins: PluginSetup[] & { info?: ScriptInfo[] };
     /** what the build and the userscript manager tell of IITC itself */

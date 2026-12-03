@@ -275,6 +275,10 @@ interface Vectors {
 }
 
 declare global {
+  interface Window {
+    /** rbush, of core/external/rbush.min.js, when the build includes it */
+    rbush?: new <T>() => RBush<T>;
+  }
   interface IITCMap {
     VectorIndex: VectorIndexMixin;
     VectorLayer: VectorLayerClass<VectorLayer, VectorLayerOptions>;
@@ -376,7 +380,7 @@ IITC.map.VectorIndex = {
 
   _initIndex: function () {
     this._items = new Map();
-    this._tree = new window.rbush();
+    this._tree = new window.rbush!();
     this._front = 0;
     this._back = 0;
     // read by L.Polyline#_clipPoints and L.CircleMarker#_empty

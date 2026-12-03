@@ -10,14 +10,16 @@
 declare global {
   /** `IITC`, the root of the core API shared with plugins. */
   interface IITCNamespace {
-    [key: string]: any;
     map: IITCMap;
+    /**
+     * Makes each `window[oldName]` a getter and setter of `namespace[newName]` (core/total-conversion-build.js).
+     */
+    registerLegacyAliases(namespace: object, mappings: Record<string, string>): void;
   }
 
   /** `IITC.map`: map data, its requests, cache and rendering. */
-  interface IITCMap {
-    [key: string]: any;
-  }
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by the modules
+  interface IITCMap {}
 
   const IITC: IITCNamespace;
 
@@ -40,15 +42,16 @@ declare global {
    * own, with `declare global { interface IITCPlugins { bookmarks: Bookmarks } }`.
    */
   interface IITCPlugins {
-    [key: string]: any;
+    // plugins not bundled, which bundled ones use when they are there
+    destroyedLinks?: { cross: { removeCrossAll(): void } };
+    faIcon?: unknown;
   }
 
   /** What the build passes a plugin as it boots (see pluginwrapper.py), shared with core as `script_info`. */
   const plugin_info: { script?: { version?: string; name?: string; description?: string }; [key: string]: any };
 
   interface Window {
-    // the window properties core and plugins share: declared by their modules as they are converted
-    [key: string]: any;
+    // the window properties core and plugins share: declared by the modules that define them
     plugin: IITCPlugins;
   }
 }

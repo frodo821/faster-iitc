@@ -158,7 +158,8 @@ window.plugin.uniques.onPortalDetailsUpdated = function (data) {
   if (window.plugin.uniques.contentHTML) {
     document.querySelector('#portaldetails > .imgpreview')?.insertAdjacentHTML('afterend', window.plugin.uniques.contentHTML);
   }
-  window.plugin.uniques.updateCheckedAndHighlight(guid);
+  // the details shown are those of the portal selected
+  window.plugin.uniques.updateCheckedAndHighlight(guid!);
 };
 
 window.plugin.uniques.onPublicChatDataAvailable = function (data) {

@@ -367,7 +367,7 @@ flyLinks.updateLayer = function () {
   filters.forEach(function (filter) {
     const points: FlyPoint[] = [];
     for (const guid in window.portals) {
-      const location: PlacedPortal = window.portals[guid];
+      const location = window.portals[guid] as PlacedPortal;
       if (filter(location)) {
         const point = location._point.clone() as FlyPoint;
         point.latlng = location._latlng;

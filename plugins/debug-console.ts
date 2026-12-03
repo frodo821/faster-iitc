@@ -38,6 +38,9 @@ interface UlogLogger {
 }
 
 declare global {
+  interface Window {
+    debug: LegacyDebug;
+  }
   interface IITCPlugins {
     debug: DebugTab;
   }
@@ -310,7 +313,8 @@ function overwriteNative() {
 // level while the console keeps its threshold; assigning the level rebinds the existing loggers
 function installLogSink() {
   if (!window.log) return;
-  const logger: UlogLogger = window.log;
+  // the root logger is ulog itself
+  const logger = window.log as unknown as UlogLogger;
 
   let consoleLevel = logger.level as number;
   // ?debug=<module> raises the level for a single module, which a flat threshold cannot express

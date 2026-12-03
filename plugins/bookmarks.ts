@@ -635,7 +635,7 @@ window.plugin.bookmarks.updateStarPortal = function () {
   document.querySelectorAll('.bkmrk a.bookmarksLink.selected').forEach((link) => link.classList.remove('selected'));
 
   // If current portal is into bookmarks: select bookmark portal from portals list and select the star
-  if (localStorage[window.plugin.bookmarks.KEY_STORAGE].search(guid) !== -1) {
+  if (guid && localStorage[window.plugin.bookmarks.KEY_STORAGE].search(guid) !== -1) {
     const bkmrkData = window.plugin.bookmarks.findByGuid(guid);
     if (bkmrkData) {
       document.querySelectorAll('.bkmrk#' + bkmrkData['id_bookmark'] + ' a.bookmarksLink').forEach((link) => link.classList.add('selected'));

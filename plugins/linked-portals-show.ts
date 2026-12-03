@@ -271,7 +271,7 @@ showLinkedPortal.showLinkOnMap = function () {
   const info = $(this).data() as LinkInfo;
   const position = new L.LatLng(info.lat, info.lng);
   if (!window.map.getBounds().contains(position)) {
-    const targetBounds: L.LatLngBoundsLiteral = [position, window.portals[window.selectedPortal].getLatLng()] as never;
+    const targetBounds: L.LatLngBoundsLiteral = [position, window.portals[window.selectedPortal!].getLatLng()] as never;
     window.map.fitBounds(targetBounds, { padding: [15, 15], maxZoom: window.map.getZoom() });
   }
 };
@@ -281,7 +281,8 @@ showLinkedPortal.showPreview = function () {
 
   const info = $(this).data() as LinkInfo;
   const remote = new L.LatLng(info.lat, info.lng);
-  const local: L.LatLng = window.portals[window.selectedPortal].getLatLng();
+  // the links listed are those of the portal selected
+  const local: L.LatLng = window.portals[window.selectedPortal!].getLatLng();
 
   showLinkedPortal.preview = new L.LayerGroup().addTo(window.map);
 

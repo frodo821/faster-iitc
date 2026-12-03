@@ -122,7 +122,7 @@ window.plugin.keys.addToSidebar = function () {
 
 window.plugin.keys.updateDisplayCount = function () {
   const guid = window.selectedPortal;
-  const count = window.plugin.keys.keys[guid] || 0;
+  const count = (guid && window.plugin.keys.keys[guid]) || 0;
   const display = document.getElementById('keys-count');
   if (display) display.textContent = String(count);
 };

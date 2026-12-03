@@ -924,7 +924,7 @@ window.chat = new Proxy(chat as unknown as Record<string | symbol, unknown>, {
     } else if (legacyFunctions.includes(prop)) {
       // Map the legacy function name to its new name in comm and return the corresponding function
       const commProp = mapLegacyFunctionNameToCommApi(prop);
-      return window.IITC.comm[commProp];
+      return (window.IITC.comm as unknown as Record<string, unknown>)[commProp];
     }
     // Return default value if the property is not found
     return Reflect.get(target, prop, receiver);
@@ -934,7 +934,7 @@ window.chat = new Proxy(chat as unknown as Record<string | symbol, unknown>, {
       // Map the legacy function name to its new name in comm and redirect the assignment there,
       // so IITC.chat (the proxy target) never gains its own copy of a comm-owned function
       const commProp = mapLegacyFunctionNameToCommApi(prop);
-      window.IITC.comm[commProp] = value;
+      (window.IITC.comm as unknown as Record<string, unknown>)[commProp] = value;
       return true;
     }
     // Update or add the property in chat
