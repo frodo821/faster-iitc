@@ -4,10 +4,115 @@
 // @version        0.14.2
 // @description    Draw trails for the path a user took onto the map based on status messages in COMMs. Keeps three hours of data by default. Does not request chat data on its own, even if that would be useful.
 
-/* exported setup, changelog --eslint */
-/* global IITC, L -- eslint */
+import type { ChatDataAvailableData, MarkupEntity, ParsedMessage, PortalMarkup } from '../core/code/comm';
+import type { SearchQuery, SearchResult } from '../core/code/search';
 
-var changelog = [
+/** A message about an agent, kept with the event it happened at. */
+interface TrackerAction {
+  guid: string;
+  time: number;
+  markup: MarkupEntity[];
+}
+
+/** Where an agent was at a time: the portals of the messages, and the first one's name and address. */
+interface TrackerEvent {
+  latlngs: [number, number][];
+  time: number;
+  name?: string;
+  address?: string;
+  /** The messages of the event; an event an extension of the plugin stored may have none. */
+  actions?: TrackerAction[];
+}
+
+/** A line of a popup: a message, or an event without messages. */
+interface PopupRow {
+  time: number;
+  markup?: MarkupEntity[];
+  event?: TrackerEvent;
+}
+
+/** A marker of the plugin: its popup and its agent are in its options. */
+type TrackerMarker = L.Marker & { options: L.MarkerOptions & { desc?: HTMLElement; player?: string } };
+
+/** What the plugin knows of an agent: the faction, the events oldest first, and the marker drawn last. */
+interface PlayerData {
+  team: string;
+  events: TrackerEvent[];
+  marker?: TrackerMarker;
+}
+
+/** A search result of an agent. */
+type PlayerSearchResult = SearchResult & { nickname: string };
+
+/** L.Point called with an array, as the plugin always has: Leaflet takes it as x, with no y. */
+type PointFromArray = new (xy: [number, number]) => L.Point;
+
+interface PlayerTracker {
+  (): void;
+  setup(): void;
+  iconEnl: new () => L.Icon.Default;
+  iconRes: new () => L.Icon.Default;
+  pathRenderer: L.Renderer;
+  mapMoving?: boolean;
+  drawnTracesEnl: L.LayerGroup;
+  drawnTracesRes: L.LayerGroup;
+  playerPopup: L.Popup;
+  popupPlayer?: string;
+  registerOptions: () => void;
+  applyHistoryLength: () => void;
+  formatTime: (time: number, now: number) => string | null;
+  timeElement: (time: number) => HTMLElement;
+  writeTimes: (container: HTMLElement) => void;
+  refreshTimes: () => void;
+  withoutPopupPan: (change: (popup: L.Popup) => void) => void;
+  redraw: () => void;
+  PATH_FRAMES: string[];
+  pathFrame: number;
+  animationTimer?: ReturnType<typeof setTimeout>;
+  animatePaths: () => void;
+  stored: Record<string, PlayerData>;
+  refreshPopup: () => void;
+  onClickListener(event: { target: TrackerMarker }): void;
+  /** @deprecated */
+  closeIconTooltips(): void;
+  zoomListener(): void;
+  getLimit(): number;
+  discardOldData(): void;
+  eventHasLatLng(ev: TrackerEvent, lat: number, lng: number): boolean;
+  processNewData(data: Pick<ChatDataAvailableData, 'result'>): void;
+  addAction: (ev: TrackerEvent, action: TrackerAction) => void;
+  getLatLngFromEvent(ev: TrackerEvent): L.LatLng;
+  drawData(): void;
+  getDrawnTracesByTeam(team: string): L.LayerGroup;
+  portalLink: (data: Pick<TrackerEvent, 'latlngs' | 'name' | 'address'>) => HTMLElement;
+  actionElement: (markup: MarkupEntity[]) => HTMLElement;
+  handleData(data: Pick<ChatDataAvailableData, 'result'>): void;
+  findUser(nick: string): PlayerData | false;
+  centerMapOnUser(nick: string): boolean;
+  onNicknameClicked(info: { event: MouseEvent; nickname: string }): boolean;
+  onSearchResultSelected(result: PlayerSearchResult, event: Event | { type: string; stopPropagation(): void }): boolean;
+  onSearch(query: SearchQuery): void;
+  setupUserSearch(): void;
+}
+
+declare global {
+  interface Window {
+    /** How long actions are kept, in milliseconds: set from the History length option. */
+    PLAYER_TRACKER_MAX_TIME: number;
+    PLAYER_TRACKER_MIN_ZOOM: number;
+    PLAYER_TRACKER_MIN_OPACITY: number;
+    PLAYER_TRACKER_LINE_COLOUR: string;
+    /** The most events listed in a popup. */
+    PLAYER_TRACKER_MAX_DISPLAY_EVENTS: number;
+    /** In milliseconds, for each step of the animated path. */
+    PLAYER_TRACKER_ANIMATE_STEP_TIME: number;
+  }
+  interface IITCPlugins {
+    playerTracker: PlayerTracker;
+  }
+}
+
+const changelog = [
   {
     version: '0.14.2',
     changes: ['Refactoring: use IITC.chat, IITC.portal and IITC.utils APIs instead of legacy globals'],
@@ -47,28 +152,31 @@ window.PLAYER_TRACKER_MAX_DISPLAY_EVENTS = 10; // Maximum number of events in a 
 window.PLAYER_TRACKER_ANIMATE_STEP_TIME = 150; // in milliseconds, for each step of the animated path
 
 // use own namespace for plugin
-window.plugin.playerTracker = function () {};
+window.plugin.playerTracker = function () {} as PlayerTracker;
 
 window.plugin.playerTracker.setup = function () {
-  $('<style>').prop('type', 'text/css').html('@include_string:player-tracker.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:player-tracker.css@';
+  document.head.append(style);
 
-  var iconEnlImage = '@include_img:images/marker-green.png@';
-  var iconEnlRetImage = '@include_img:images/marker-green-2x.png@';
-  var iconResImage = '@include_img:images/marker-blue.png@';
-  var iconResRetImage = '@include_img:images/marker-blue-2x.png@';
+  const iconEnlImage = '@include_img:images/marker-green.png@';
+  const iconEnlRetImage = '@include_img:images/marker-green-2x.png@';
+  const iconResImage = '@include_img:images/marker-blue.png@';
+  const iconResRetImage = '@include_img:images/marker-blue-2x.png@';
 
   window.plugin.playerTracker.iconEnl = L.Icon.Default.extend({
     options: {
       iconUrl: iconEnlImage,
       iconRetinaUrl: iconEnlRetImage,
-      tooltipAnchor: IITC.map.tooltipAnchors.pinTip,
+      tooltipAnchor: IITC.map.tooltipAnchors.pinTip as L.PointTuple,
     },
   });
   window.plugin.playerTracker.iconRes = L.Icon.Default.extend({
     options: {
       iconUrl: iconResImage,
       iconRetinaUrl: iconResRetImage,
-      tooltipAnchor: IITC.map.tooltipAnchors.pinTip,
+      tooltipAnchor: IITC.map.tooltipAnchors.pinTip as L.PointTuple,
     },
   });
 
@@ -76,8 +184,10 @@ window.plugin.playerTracker.setup = function () {
   // the paths take no clicks, so the pane lets them through to the layers below
   const pathPane = window.map.createPane('plugin-player-tracker-paths');
   pathPane.style.pointerEvents = 'none';
-  pathPane.style.zIndex = 400;
-  window.plugin.playerTracker.pathRenderer = window.map.options.preferCanvas ? L.canvas({ pane: pathPane }) : L.svg({ pane: pathPane });
+  pathPane.style.zIndex = 400 as unknown as string;
+  window.plugin.playerTracker.pathRenderer = window.map.options.preferCanvas
+    ? L.canvas({ pane: pathPane as unknown as string })
+    : L.svg({ pane: pathPane as unknown as string });
   window.map.on('movestart', () => (window.plugin.playerTracker.mapMoving = true));
   window.map.on('moveend', () => (window.plugin.playerTracker.mapMoving = false));
 
@@ -91,7 +201,11 @@ window.plugin.playerTracker.setup = function () {
     window.layerChooser.addOverlay(window.plugin.playerTracker.drawnTracesEnl, 'Player Tracker Enlightened');
     window.layerChooser.addOverlay(window.plugin.playerTracker.drawnTracesRes, 'Player Tracker Resistance');
   }
-  window.plugin.playerTracker.playerPopup = new L.Popup({ offset: new L.Point([1, -34]), maxWidth: 400, className: 'plugin-player-tracker-leaflet-popup' });
+  window.plugin.playerTracker.playerPopup = new L.Popup({
+    offset: new (L.Point as unknown as PointFromArray)([1, -34]),
+    maxWidth: 400,
+    className: 'plugin-player-tracker-leaflet-popup',
+  });
 
   window.addHook('publicChatDataAvailable', window.plugin.playerTracker.handleData);
 
@@ -203,7 +317,7 @@ window.plugin.playerTracker.applyHistoryLength = () => {
  * @param {number} now - Current time in milliseconds
  * @returns {string} Time ago, or the clock time with the date when it is not today
  */
-window.plugin.playerTracker.formatTime = (time, now) => {
+window.plugin.playerTracker.formatTime = (time: number, now: number) => {
   if (IITC.options.get('player-activity-tracker.timeFormat') === 'relative') return `${IITC.utils.formatAgo(time, now)} ago`;
   return IITC.utils.formatTimestamp(time, { now });
 };
@@ -215,7 +329,7 @@ window.plugin.playerTracker.formatTime = (time, now) => {
  * @param {number} time - Time of the event in milliseconds
  * @returns {HTMLElement} The element
  */
-window.plugin.playerTracker.timeElement = (time) =>
+window.plugin.playerTracker.timeElement = (time: number) =>
   IITC.utils.createElement(
     'span',
     { dataset: { time, popover: IITC.utils.formatTimestamp(time, { precision: 'seconds' }) } },
@@ -223,22 +337,22 @@ window.plugin.playerTracker.timeElement = (time) =>
   );
 
 // writes the times in a popup again, so they are current and in the chosen format
-window.plugin.playerTracker.writeTimes = (container) => {
+window.plugin.playerTracker.writeTimes = (container: HTMLElement) => {
   const now = Date.now();
-  for (const element of container.querySelectorAll('[data-time]'))
+  for (const element of container.querySelectorAll<HTMLElement>('[data-time]'))
     element.textContent = window.plugin.playerTracker.formatTime(Number(element.dataset.time), now);
 };
 
 // writes the times in open labels and popups again, so they stay current
 window.plugin.playerTracker.refreshTimes = () => {
   for (const group of [window.plugin.playerTracker.drawnTracesEnl, window.plugin.playerTracker.drawnTracesRes]) {
-    group.eachLayer((layer) => {
+    group.eachLayer((layer: L.Layer) => {
       const tooltip = layer.getTooltip();
       if (tooltip?.isOpen()) tooltip.update();
     });
   }
   if (window.plugin.playerTracker.playerPopup.isOpen()) {
-    window.plugin.playerTracker.writeTimes(window.plugin.playerTracker.playerPopup.getContent());
+    window.plugin.playerTracker.writeTimes(window.plugin.playerTracker.playerPopup.getContent() as HTMLElement);
     // a layout for the new width of the times
     window.plugin.playerTracker.withoutPopupPan((popup) => popup.update());
   }
@@ -246,7 +360,7 @@ window.plugin.playerTracker.refreshTimes = () => {
 
 // runs a change to the open popup, which lays it out again, without panning back to it, as the map may have been
 // moved away from it on purpose
-window.plugin.playerTracker.withoutPopupPan = (change) => {
+window.plugin.playerTracker.withoutPopupPan = (change: (popup: L.Popup) => void) => {
   const popup = window.plugin.playerTracker.playerPopup;
   const { autoPan } = popup.options;
   popup.options.autoPan = false;
@@ -298,17 +412,17 @@ window.plugin.playerTracker.stored = {};
 window.plugin.playerTracker.refreshPopup = () => {
   const playerTracker = window.plugin.playerTracker;
   if (!playerTracker.playerPopup.isOpen()) return;
-  const marker = playerTracker.stored[playerTracker.popupPlayer]?.marker;
+  const marker = playerTracker.stored[playerTracker.popupPlayer as string]?.marker;
   if (!marker) {
     window.map.closePopup(playerTracker.playerPopup);
     return;
   }
-  playerTracker.writeTimes(marker.options.desc);
-  playerTracker.withoutPopupPan((popup) => popup.setContent(marker.options.desc));
+  playerTracker.writeTimes(marker.options.desc as HTMLElement);
+  playerTracker.withoutPopupPan((popup) => popup.setContent(marker.options.desc as HTMLElement));
 };
 
-window.plugin.playerTracker.onClickListener = function (event) {
-  var marker = event.target;
+window.plugin.playerTracker.onClickListener = function (event: { target: TrackerMarker }) {
+  const marker = event.target;
 
   if (marker.options.desc) {
     window.plugin.playerTracker.popupPlayer = marker.options.player;
@@ -327,15 +441,24 @@ window.plugin.playerTracker.onClickListener = function (event) {
 window.plugin.playerTracker.closeIconTooltips = function () {};
 
 window.plugin.playerTracker.zoomListener = function () {
-  var ctrl = $('.leaflet-control-layers-selector + span:contains("Player Tracker")').parent();
+  const ctrl = new Set<HTMLElement>();
+  for (const span of document.querySelectorAll('.leaflet-control-layers-selector + span')) {
+    if (span.textContent.includes('Player Tracker') && span.parentElement) ctrl.add(span.parentElement);
+  }
   if (window.map.getZoom() < window.PLAYER_TRACKER_MIN_ZOOM) {
     window.plugin.playerTracker.drawnTracesEnl.clearLayers();
     window.plugin.playerTracker.drawnTracesRes.clearLayers();
-    ctrl.addClass('disabled').attr('data-popover', 'Zoom in to show those.');
+    ctrl.forEach((label) => {
+      label.classList.add('disabled');
+      label.setAttribute('data-popover', 'Zoom in to show those.');
+    });
     // note: zoomListener is also called at init time to set up things, so we only need to do this in here
     IITC.chat.backgroundChannelData('plugin.playerTracker', 'all', false); // disable this plugin's interest in 'all' COMM
   } else {
-    ctrl.removeClass('disabled').removeAttr('data-popover');
+    ctrl.forEach((label) => {
+      label.classList.remove('disabled');
+      label.removeAttribute('data-popover');
+    });
     // note: zoomListener is also called at init time to set up things, so we only need to do this in here
     IITC.chat.backgroundChannelData('plugin.playerTracker', 'all', true); // enable this plugin's interest in 'all' COMM
   }
@@ -346,40 +469,44 @@ window.plugin.playerTracker.getLimit = function () {
 };
 
 window.plugin.playerTracker.discardOldData = function () {
-  var limit = window.plugin.playerTracker.getLimit();
-  $.each(window.plugin.playerTracker.stored, function (plrname, player) {
-    var i;
-    var ev = player.events;
+  const limit = window.plugin.playerTracker.getLimit();
+  for (const plrname in window.plugin.playerTracker.stored) {
+    const player = window.plugin.playerTracker.stored[plrname];
+    let i;
+    const ev = player.events;
     for (i = 0; i < ev.length; i++) {
       if (ev[i].time >= limit) break;
     }
-    if (i === 0) return true;
-    if (i === ev.length) return delete window.plugin.playerTracker.stored[plrname];
+    if (i === 0) continue;
+    if (i === ev.length) {
+      delete window.plugin.playerTracker.stored[plrname];
+      continue;
+    }
     window.plugin.playerTracker.stored[plrname].events.splice(0, i);
-  });
+  }
 };
 
-window.plugin.playerTracker.eventHasLatLng = function (ev, lat, lng) {
-  var hasLatLng = false;
-  $.each(ev.latlngs, function (ind, ll) {
+window.plugin.playerTracker.eventHasLatLng = function (ev: TrackerEvent, lat: number, lng: number) {
+  let hasLatLng = false;
+  for (const ll of ev.latlngs) {
     if (ll[0] === lat && ll[1] === lng) {
       hasLatLng = true;
-      return false;
+      break;
     }
-  });
+  }
   return hasLatLng;
 };
 
-window.plugin.playerTracker.processNewData = function (data) {
-  var limit = window.plugin.playerTracker.getLimit();
-  $.each(data.result, function (ind, json) {
+window.plugin.playerTracker.processNewData = function (data: Pick<ChatDataAvailableData, 'result'>) {
+  const limit = window.plugin.playerTracker.getLimit();
+  for (const json of data.result) {
     // skip old data
-    if (json[1] < limit) return true;
+    if (json[1] < limit) continue;
 
     // find player and portal information
-    var plrname, plrteam, lat, lng, name, address;
-    var skipThisMessage = false;
-    $.each(json[2].plext.markup, function (ind, markup) {
+    let plrname: string | undefined, plrteam: string | undefined, lat: number | undefined, lng: number | undefined, name, address;
+    let skipThisMessage = false;
+    markups: for (const markup of json[2].plext.markup) {
       switch (markup[0]) {
         case 'TEXT':
           // Destroy link and field messages depend on where the link or
@@ -393,7 +520,7 @@ window.plugin.playerTracker.processNewData = function (data) {
             markup[1].plain.indexOf('Your Link') !== -1
           ) {
             skipThisMessage = true;
-            return false;
+            break markups;
           }
           break;
         case 'PLAYER':
@@ -403,22 +530,22 @@ window.plugin.playerTracker.processNewData = function (data) {
         case 'PORTAL':
           // link messages are “player linked X to Y” and the player is at
           // X.
-          lat = lat ? lat : markup[1].latE6 / 1e6;
-          lng = lng ? lng : markup[1].lngE6 / 1e6;
+          lat = lat ? lat : (markup[1] as PortalMarkup).latE6 / 1e6;
+          lng = lng ? lng : (markup[1] as PortalMarkup).lngE6 / 1e6;
 
           name = name ? name : markup[1].name;
           address = address ? address : markup[1].address;
           break;
       }
-    });
+    }
 
     // skip unusable events
     if (!plrname || !lat || !lng || skipThisMessage || ![window.TEAM_RES, window.TEAM_ENL].includes(window.teamStringToId(plrteam))) {
-      return true;
+      continue;
     }
 
     const action = { guid: json[0], time: json[1], markup: json[2].plext.markup };
-    var newEvent = {
+    const newEvent: TrackerEvent = {
       latlngs: [[lat, lng]],
       time: json[1],
       name: name,
@@ -426,32 +553,32 @@ window.plugin.playerTracker.processNewData = function (data) {
       actions: [action],
     };
 
-    var playerData = window.plugin.playerTracker.stored[plrname];
+    const playerData = window.plugin.playerTracker.stored[plrname];
 
     // short-path if this is a new player
     if (!playerData || playerData.events.length === 0) {
       window.plugin.playerTracker.stored[plrname] = {
-        team: plrteam,
+        team: plrteam as string,
         events: [newEvent],
       };
-      return true;
+      continue;
     }
 
-    var evts = playerData.events;
+    const evts = playerData.events;
     // there’s some data already. Need to find correct place to insert.
-    var i;
+    let i;
     for (i = 0; i < evts.length; i++) {
       if (evts[i].time > json[1]) break;
     }
 
-    var cmp = Math.max(i - 1, 0);
+    const cmp = Math.max(i - 1, 0);
 
     // so we have an event that happened at the same time. Most likely
     // this is multiple resos destroyed at the same time.
     if (evts[cmp].time === json[1]) {
       evts[cmp].latlngs.push([lat, lng]);
       window.plugin.playerTracker.addAction(evts[cmp], action);
-      return true;
+      continue;
     }
 
     // the time changed. Is the player still at the same location?
@@ -462,11 +589,11 @@ window.plugin.playerTracker.processNewData = function (data) {
     // it really is an older event at the same location, then skip it.
     if (evts[cmp + 1] && window.plugin.playerTracker.eventHasLatLng(evts[cmp + 1], lat, lng)) {
       window.plugin.playerTracker.addAction(evts[cmp + 1], action);
-      return true;
+      continue;
     }
 
     // if this event is newer, need to look at the previous one
-    var sameLocation = window.plugin.playerTracker.eventHasLatLng(evts[cmp], lat, lng);
+    const sameLocation = window.plugin.playerTracker.eventHasLatLng(evts[cmp], lat, lng);
 
     // if it’s the same location, just update the timestamp. Otherwise
     // push as new event.
@@ -476,7 +603,7 @@ window.plugin.playerTracker.processNewData = function (data) {
     } else {
       evts.splice(i, 0, newEvent);
     }
-  });
+  }
 };
 
 /**
@@ -485,48 +612,49 @@ window.plugin.playerTracker.processNewData = function (data) {
  * @param {Object} ev - The event
  * @param {Object} action - The message, with its guid, time and markup
  */
-window.plugin.playerTracker.addAction = (ev, action) => {
+window.plugin.playerTracker.addAction = (ev: TrackerEvent, action: TrackerAction) => {
   ev.actions ??= [];
   if (ev.actions.some((known) => known.guid === action.guid)) return;
   ev.actions.push(action);
   ev.actions.sort((a, b) => a.time - b.time);
 };
 
-window.plugin.playerTracker.getLatLngFromEvent = function (ev) {
+window.plugin.playerTracker.getLatLngFromEvent = function (ev: TrackerEvent) {
   // TODO? add weight to certain events, or otherwise prefer them, to give better locations?
-  var lats = 0;
-  var lngs = 0;
-  $.each(ev.latlngs, function (i, latlng) {
+  let lats = 0;
+  let lngs = 0;
+  for (const latlng of ev.latlngs) {
     lats += latlng[0];
     lngs += latlng[1];
-  });
+  }
 
   return new L.LatLng(lats / ev.latlngs.length, lngs / ev.latlngs.length);
 };
 
 window.plugin.playerTracker.drawData = function () {
-  var isTouchDev = window.isTouchDevice();
+  const isTouchDev = window.isTouchDevice();
   const showAlways = IITC.options.get('player-activity-tracker.alwaysShowLabels');
   const showTime = IITC.options.get('player-activity-tracker.labelTime');
   const detailed = IITC.options.get('player-activity-tracker.detailedPopup');
 
-  var gllfe = window.plugin.playerTracker.getLatLngFromEvent;
+  const gllfe = window.plugin.playerTracker.getLatLngFromEvent;
 
-  var polyLineByPlayerAndAge = {};
+  const polyLineByPlayerAndAge: Record<string, L.LatLng[][][]> = {};
 
-  var split = window.PLAYER_TRACKER_MAX_TIME / 4;
-  var now = Date.now();
-  $.each(window.plugin.playerTracker.stored, function (plrname, playerData) {
+  const split = window.PLAYER_TRACKER_MAX_TIME / 4;
+  const now = Date.now();
+  for (const plrname in window.plugin.playerTracker.stored) {
+    const playerData = window.plugin.playerTracker.stored[plrname];
     if (!playerData || playerData.events.length === 0) {
       console.warn('broken player data for plrname=' + plrname);
-      return true;
+      continue;
     }
 
     // gather line data and put them in buckets so we can color them by
     // their age
     for (let i = 1; i < playerData.events.length; i++) {
-      var p = playerData.events[i];
-      var ageBucket = Math.min(Math.trunc((now - p.time) / split), 4 - 1);
+      const p = playerData.events[i];
+      const ageBucket = Math.min(Math.trunc((now - p.time) / split), 4 - 1);
       // from the older event to the newer one, so the dashes of the animated path run the way the agent went
       const line = [gllfe(playerData.events[i - 1]), gllfe(p)];
 
@@ -536,7 +664,7 @@ window.plugin.playerTracker.drawData = function () {
       polyLineByPlayerAndAge[plrname][ageBucket].push(line);
     }
 
-    const last = playerData.events.at(-1);
+    const last = playerData.events.at(-1) as TrackerEvent;
 
     // label for marker - no HTML - written whenever it is shown, so the time in it stays current
     const tooltip = () => (showTime ? `${plrname}, ${window.plugin.playerTracker.formatTime(last.time, Date.now())}` : plrname);
@@ -555,7 +683,7 @@ window.plugin.playerTracker.drawData = function () {
     popup.append(header);
 
     if (window.plugin.guessPlayerLevels?.fetchLevelDetailsByPlayer !== undefined) {
-      const getLevel = (lvl) => el('span', { style: `padding: 4px; color: white; background-color: ${window.COLORS_LVL[lvl]}` }, String(lvl));
+      const getLevel = (lvl: number) => el('span', { style: `padding: 4px; color: white; background-color: ${window.COLORS_LVL[lvl]}` }, String(lvl));
       const { min, guessed } = window.plugin.guessPlayerLevels.fetchLevelDetailsByPlayer(plrname);
       const level = el('span', { style: 'font-weight: bold; margin-left: 10px' }, 'Min level ', getLevel(min));
       if (min !== guessed) level.append(', guessed level: ', getLevel(guessed));
@@ -570,32 +698,33 @@ window.plugin.playerTracker.drawData = function () {
     // the latest locations, or in the detailed view the latest actions, the newest first; an event an extension
     // of the plugin stored without its messages shows as its portal
     const rows = detailed
-      ? playerData.events.flatMap((ev) => (ev.actions?.length ? ev.actions : [{ time: ev.time, event: ev }])).sort((a, b) => b.time - a.time)
-      : playerData.events.map((ev) => ({ time: ev.time, event: ev })).reverse();
+      ? playerData.events.flatMap<PopupRow>((ev) => (ev.actions?.length ? ev.actions : [{ time: ev.time, event: ev }])).sort((a, b) => b.time - a.time)
+      : playerData.events.map((ev): PopupRow => ({ time: ev.time, event: ev })).reverse();
     if (rows.length >= (detailed ? 1 : 2)) {
       const table = el('table', { className: 'plugin-player-tracker-events' });
       for (const row of rows.slice(0, window.PLAYER_TRACKER_MAX_DISPLAY_EVENTS)) {
         const what = row.markup
           ? window.plugin.playerTracker.actionElement(row.markup)
-          : el('div', { className: 'plugin-player-tracker-popup-line' }, window.plugin.playerTracker.portalLink(row.event));
+          : el('div', { className: 'plugin-player-tracker-popup-line' }, window.plugin.playerTracker.portalLink(row.event as TrackerEvent));
         table.append(el('tr', {}, el('td', { className: 'time' }, window.plugin.playerTracker.timeElement(row.time)), el('td', { className: 'entry' }, what)));
       }
       popup.append(table);
     }
 
     // marker opacity
-    var relOpacity = 1 - (now - last.time) / window.PLAYER_TRACKER_MAX_TIME;
-    var absOpacity = window.PLAYER_TRACKER_MIN_OPACITY + (1 - window.PLAYER_TRACKER_MIN_OPACITY) * relOpacity;
+    const relOpacity = 1 - (now - last.time) / window.PLAYER_TRACKER_MAX_TIME;
+    const absOpacity = window.PLAYER_TRACKER_MIN_OPACITY + (1 - window.PLAYER_TRACKER_MIN_OPACITY) * relOpacity;
 
     // marker itself
-    var icon = playerData.team === 'RESISTANCE' ? new window.plugin.playerTracker.iconRes() : new window.plugin.playerTracker.iconEnl();
+    const icon = playerData.team === 'RESISTANCE' ? new window.plugin.playerTracker.iconRes() : new window.plugin.playerTracker.iconEnl();
     // as per OverlappingMarkerSpiderfier docs, click events (popups, etc) must be handled via it rather than the standard
     // marker click events. so store the popup text in the options, then display it in the oms click handler
     const markerPos = gllfe(last);
-    const m = new L.Marker(markerPos, { icon: icon, opacity: absOpacity, desc: popup, player: plrname });
+    const m: TrackerMarker = new L.Marker(markerPos, { icon: icon, opacity: absOpacity, desc: popup, player: plrname } as L.MarkerOptions);
     // a label on hover needs a mouse, an ever shown one fades with the marker and keeps to one side
-    if (showAlways) m.bindTooltip(tooltip, { permanent: true, direction: 'right', opacity: absOpacity, className: 'plugin-player-tracker-label' });
-    else if (!isTouchDev) m.bindTooltip(tooltip, { className: 'plugin-player-tracker-label' });
+    if (showAlways)
+      m.bindTooltip(tooltip as () => string, { permanent: true, direction: 'right', opacity: absOpacity, className: 'plugin-player-tracker-label' });
+    else if (!isTouchDev) m.bindTooltip(tooltip as () => string, { className: 'plugin-player-tracker-label' });
     m.addEventListener('spiderfiedclick', window.plugin.playerTracker.onClickListener);
 
     // m.bindPopup(title);
@@ -604,7 +733,7 @@ window.plugin.playerTracker.drawData = function () {
 
     m.addTo(window.plugin.playerTracker.getDrawnTracesByTeam(playerData.team));
     window.registerMarkerForOMS(m);
-  });
+  }
 
   // draw the poly lines to the map
   const animate = IITC.options.get('player-activity-tracker.animatePath');
@@ -612,7 +741,7 @@ window.plugin.playerTracker.drawData = function () {
     polyLineByAge.forEach((polyLine, i) => {
       if (polyLine.length === 0) return;
 
-      const opts = {
+      const opts: L.PolylineOptions = {
         weight: 2 - 0.25 * i,
         color: window.PLAYER_TRACKER_LINE_COLOUR,
         interactive: false,
@@ -629,7 +758,7 @@ window.plugin.playerTracker.drawData = function () {
   }
 };
 
-window.plugin.playerTracker.getDrawnTracesByTeam = function (team) {
+window.plugin.playerTracker.getDrawnTracesByTeam = function (team: string) {
   return team === 'RESISTANCE' ? window.plugin.playerTracker.drawnTracesRes : window.plugin.playerTracker.drawnTracesEnl;
 };
 
@@ -639,20 +768,20 @@ window.plugin.playerTracker.getDrawnTracesByTeam = function (team) {
  * @param {Object} data - The event, or anything with its latlngs, name and address
  * @returns {HTMLElement} The link
  */
-window.plugin.playerTracker.portalLink = (data) => {
+window.plugin.playerTracker.portalLink = (data: Pick<TrackerEvent, 'latlngs' | 'name' | 'address'>) => {
   const position = data.latlngs[0];
-  const name = IITC.comm.getChatPortalName(data);
+  const name = IITC.comm.getChatPortalName(data as unknown as PortalMarkup);
   return IITC.utils.createElement(
     'a',
     {
       title: name,
       href: IITC.portal.display.makePermalink(position),
-      onclick: (event) => {
+      onclick: (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
         IITC.portal.selectByLatLng(position);
       },
-      ondblclick: (event) => {
+      ondblclick: (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
         window.map.setView(position, window.DEFAULT_ZOOM);
@@ -670,15 +799,15 @@ window.plugin.playerTracker.portalLink = (data) => {
  * @param {Array} markup - The markup of the message
  * @returns {HTMLElement} The line
  */
-window.plugin.playerTracker.actionElement = (markup) => {
-  const shown = IITC.comm.transformMessage({ markup });
+window.plugin.playerTracker.actionElement = (markup: MarkupEntity[]) => {
+  const shown = IITC.comm.transformMessage({ markup } as ParsedMessage);
   if (shown[0]?.[0] === 'PLAYER') shown.shift();
 
   const el = IITC.utils.createElement;
   const line = el('div', { className: 'plugin-player-tracker-popup-line plugin-player-tracker-popup-action' });
   for (const [type, data] of shown) {
     if (type === 'PORTAL') {
-      const portal = { latlngs: [[data.latE6 / 1e6, data.lngE6 / 1e6]], name: data.name, address: data.address };
+      const portal = { latlngs: [[(data.latE6 as number) / 1e6, (data.lngE6 as number) / 1e6]] as [number, number][], name: data.name, address: data.address };
       const link = window.plugin.playerTracker.portalLink(portal);
       link.classList.add(window.TEAM_TO_CSS[IITC.utils.getTeamId(data.team)]);
       line.append(link);
@@ -690,7 +819,7 @@ window.plugin.playerTracker.actionElement = (markup) => {
   return line;
 };
 
-window.plugin.playerTracker.handleData = function (data) {
+window.plugin.playerTracker.handleData = function (data: Pick<ChatDataAvailableData, 'result'>) {
   if (window.map.getZoom() < window.PLAYER_TRACKER_MIN_ZOOM) return;
 
   window.plugin.playerTracker.discardOldData();
@@ -702,24 +831,24 @@ window.plugin.playerTracker.handleData = function (data) {
   window.plugin.playerTracker.refreshPopup();
 };
 
-window.plugin.playerTracker.findUser = function (nick) {
+window.plugin.playerTracker.findUser = function (nick: string) {
   nick = nick.toLowerCase();
-  var foundPlayerData = false;
-  $.each(window.plugin.playerTracker.stored, function (plrname, playerData) {
+  let foundPlayerData: PlayerData | false = false;
+  for (const plrname in window.plugin.playerTracker.stored) {
     if (plrname.toLowerCase() === nick) {
-      foundPlayerData = playerData;
-      return false;
+      foundPlayerData = window.plugin.playerTracker.stored[plrname];
+      break;
     }
-  });
+  }
   return foundPlayerData;
 };
 
-window.plugin.playerTracker.centerMapOnUser = function (nick) {
-  var data = window.plugin.playerTracker.findUser(nick);
+window.plugin.playerTracker.centerMapOnUser = function (nick: string) {
+  const data = window.plugin.playerTracker.findUser(nick);
   if (!data) return false;
 
-  var last = data.events[data.events.length - 1];
-  var position = window.plugin.playerTracker.getLatLngFromEvent(last);
+  const last = data.events[data.events.length - 1];
+  const position = window.plugin.playerTracker.getLatLngFromEvent(last);
 
   if (IITC.utils.isSmartphone()) window.show('map');
   window.map.setView(position, window.map.getZoom());
@@ -730,44 +859,45 @@ window.plugin.playerTracker.centerMapOnUser = function (nick) {
   return true;
 };
 
-window.plugin.playerTracker.onNicknameClicked = function (info) {
+window.plugin.playerTracker.onNicknameClicked = function (info: { event: MouseEvent; nickname: string }) {
   if (info.event.ctrlKey || info.event.metaKey) {
     return !window.plugin.playerTracker.centerMapOnUser(info.nickname);
   }
   return true; // don't interrupt hook
 };
 
-window.plugin.playerTracker.onSearchResultSelected = function (result, event) {
+window.plugin.playerTracker.onSearchResultSelected = function (result: PlayerSearchResult, event: Event | { type: string; stopPropagation(): void }) {
   event.stopPropagation(); // prevent chat from handling the click
 
   if (IITC.utils.isSmartphone()) window.show('map');
 
   // if the user moved since the search was started, check if we have a new set of data
-  if (false === window.plugin.playerTracker.centerMapOnUser(result.nickname)) window.map.setView(result.position);
+  if (false === window.plugin.playerTracker.centerMapOnUser(result.nickname)) window.map.setView(result.position as L.LatLng);
 
   if (event.type === 'dblclick') window.map.setZoom(window.DEFAULT_ZOOM);
 
   return true;
 };
 
-window.plugin.playerTracker.onSearch = function (query) {
-  var term = query.term.toLowerCase();
+window.plugin.playerTracker.onSearch = function (query: SearchQuery) {
+  let term = query.term.toLowerCase();
 
   if (term.length && term[0] === '@') term = term.slice(1);
 
-  $.each(window.plugin.playerTracker.stored, function (nick, data) {
-    if (nick.toLowerCase().indexOf(term) === -1) return;
+  for (const nick in window.plugin.playerTracker.stored) {
+    const data = window.plugin.playerTracker.stored[nick];
+    if (nick.toLowerCase().indexOf(term) === -1) continue;
 
-    var event = data.events[data.events.length - 1];
+    const event = data.events[data.events.length - 1];
 
     query.addResult({
       title: `<mark class="nickname help ${window.TEAM_TO_CSS[window.getTeam(data)]}">${nick}</mark>`,
       nickname: nick,
       description: `${data.team.slice(0, 3)}, last seen ${IITC.utils.formatTimestamp(event.time)}`,
       position: window.plugin.playerTracker.getLatLngFromEvent(event),
-      onSelected: window.plugin.playerTracker.onSearchResultSelected,
-    });
-  });
+      onSelected: window.plugin.playerTracker.onSearchResultSelected as SearchResult['onSelected'],
+    } as PlayerSearchResult);
+  }
 };
 
 window.plugin.playerTracker.setupUserSearch = function () {
@@ -775,4 +905,4 @@ window.plugin.playerTracker.setupUserSearch = function () {
   window.addHook('search', window.plugin.playerTracker.onSearch);
 };
 
-var setup = window.plugin.playerTracker.setup;
+const setup = window.plugin.playerTracker.setup;
