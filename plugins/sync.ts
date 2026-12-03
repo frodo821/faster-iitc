@@ -13,9 +13,13 @@ import type { OptionsListItem } from '../core/code/options';
  * Called after a change of a synced map was loaded or sent: with fullUpdated true when the map was replaced by the
  * one of another client, and with no arguments at all after each load. The third argument is always null.
  */
-export type SyncCallback = (pluginName?: string, fieldName?: string, e?: null, fullUpdated?: boolean) => void;
+// sync calls it with all four once data from others replaced the local one, and with none once loaded; plugins type
+// the arguments as they use them, so the parameters are compared both ways, as for a method
+export type SyncCallback = {
+  bivarianceHack(pluginName?: string, fieldName?: string, e?: null, fullUpdated?: boolean): void;
+}['bivarianceHack'];
 /** Called once a synced map is loaded and good to use. */
-export type SyncInitializedCallback = (pluginName: string, fieldName: string) => void;
+export type SyncInitializedCallback = { bivarianceHack(pluginName: string, fieldName: string): void }['bivarianceHack'];
 
 export interface SyncMapOptions {
   /** the object whose [fieldName] holds the map, for a map that does not live in plugin[pluginName] */

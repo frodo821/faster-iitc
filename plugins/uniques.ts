@@ -622,7 +622,7 @@ window.plugin.uniques.setupPortalsList = function () {
 window.plugin.uniques.onMissionChanged = function (data) {
   if (!data.local) return;
 
-  const mission: Mission | undefined = window.plugin.missions && window.plugin.missions.getMissionCache(data.mid, false);
+  const mission: Mission | null | undefined = window.plugin.missions && window.plugin.missions.getMissionCache(data.mid, false);
   if (!mission) return;
 
   window.plugin.uniques.checkMissionWaypoints(mission);
