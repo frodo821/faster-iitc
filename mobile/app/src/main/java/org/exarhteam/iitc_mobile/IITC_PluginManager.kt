@@ -102,11 +102,11 @@ class IITC_PluginManager private constructor() {
      */
     private fun loadChannelPlugins(channelManager: ChannelManager) {
         if (!channelManager.currentChannel.isRemote) return
-        if (!channelManager.isChannelReady) return
+        if (!channelManager.isChannelReady()) return
 
-        val meta = channelManager.metaData ?: return
+        val meta = channelManager.getMetaData() ?: return
 
-        for (pluginMeta in meta.allPlugins) {
+        for (pluginMeta in meta.getAllPlugins()) {
             val content = channelManager.readPlugin(pluginMeta.filename)
             if (content.isNullOrEmpty()) continue
 

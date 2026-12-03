@@ -71,7 +71,7 @@ class IITC_FileManager(private val mActivity: Activity) {
         val channelManager = mChannelManager
         if (channelManager != null &&
             channelManager.currentChannel.isRemote &&
-            channelManager.isChannelReady
+            channelManager.isChannelReady()
         ) {
             val content = channelManager.readCore()
             if (content != null) {
