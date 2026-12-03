@@ -4,10 +4,46 @@
 // @version        0.3.0
 // @description    Add a debug console tab
 
-/* exported setup, changelog --eslint */
-/* global IITC, L */
+type ConsoleMethod = 'log' | 'warn' | 'error' | 'debug' | 'info';
+type LogLevel = 'error' | 'warn' | 'info' | 'log' | 'debug' | 'trace';
 
-var changelog = [
+interface DebugTab {
+  create(): void;
+  renderLine(errorType: string, args: ArrayLike<unknown>): void;
+  console: Record<ConsoleMethod, (...args: unknown[]) => void>;
+  renderDetails(): void;
+  printStackTrace(): string | undefined;
+  show(): void;
+}
+
+/** `window.debug`, the API of older versions. */
+interface LegacyDebug {
+  (): void;
+  renderDetails: DebugTab['renderDetails'];
+  printStackTrace: DebugTab['printStackTrace'];
+  console: {
+    (): void;
+    show: DebugTab['show'];
+    renderLine(text: unknown, errorType: string): void;
+    log: DebugTab['console']['log'];
+    warn: DebugTab['console']['warn'];
+    error: DebugTab['console']['error'];
+  };
+}
+
+/** The ulog logger of core, as far as the sink below meets it: its level, and where it writes. */
+interface UlogLogger {
+  level: number | string;
+  con(): Record<LogLevel, (...args: unknown[]) => void>;
+}
+
+declare global {
+  interface IITCPlugins {
+    debug: DebugTab;
+  }
+}
+
+const changelog = [
   {
     version: '0.3.0',
     changes: [
@@ -33,25 +69,25 @@ var changelog = [
   },
 ];
 
-var debugTab = {};
+const debugTab = {} as DebugTab;
 
 // ulog level numbers, compared against the browser console threshold
-var LEVELS = { error: 1, warn: 2, info: 3, log: 4, debug: 5, trace: 6 };
-var ROW_TYPES = { error: 'error', warn: 'warning', info: 'info', log: 'log', debug: 'debug', trace: 'debug' };
+const LEVELS: Record<LogLevel, number> = { error: 1, warn: 2, info: 3, log: 4, debug: 5, trace: 6 };
+const ROW_TYPES: Record<LogLevel, string> = { error: 'error', warn: 'warning', info: 'info', log: 'log', debug: 'debug', trace: 'debug' };
 // row type with the button label
-var FILTERS = [
+const FILTERS = [
   { type: 'error', label: 'errors' },
   { type: 'warning', label: 'warnings' },
   { type: 'info', label: 'info' },
   { type: 'log', label: 'logs' },
   { type: 'debug', label: 'debug' },
 ];
-var FILTER_KEY = 'plugin-debug-console-hidden';
-var MAX_ROWS = 2000;
+const FILTER_KEY = 'plugin-debug-console-hidden';
+const MAX_ROWS = 2000;
 
-var nativeConsole;
+let nativeConsole: Console | undefined;
 // core logs its internal diagnostics at debug level, so start with that noise folded away
-var hidden = { debug: true };
+let hidden: Record<string, boolean> = { debug: true };
 
 // DEBUGGING TOOLS ///////////////////////////////////////////////////
 // meant to be used from browser debugger tools and the like.
@@ -62,13 +98,13 @@ debugTab.create = function () {
     name: 'Debug',
     inputPrompt: 'debug:',
     inputClass: 'debug',
-    sendMessage: function (_, msg) {
-      var result;
+    sendMessage: function (_: unknown, msg: string) {
+      let result;
       try {
         result = eval('(' + msg + ')');
       } catch (e) {
-        if (e.stack) {
-          console.error(e.stack);
+        if ((e as Error).stack) {
+          console.error((e as Error).stack);
         }
         throw e; // to trigger native error message
       }
@@ -95,10 +131,10 @@ function saveFilters() {
 
 function loadFilters() {
   try {
-    var stored = localStorage[FILTER_KEY];
+    const stored = localStorage[FILTER_KEY];
     if (!stored) return;
     hidden = {};
-    JSON.parse(stored).forEach(function (type) {
+    JSON.parse(stored).forEach(function (type: string) {
       hidden[type] = true;
     });
   } catch {
@@ -106,18 +142,18 @@ function loadFilters() {
   }
 }
 
-function applyFilters(container) {
+function applyFilters(container: HTMLElement) {
   FILTERS.forEach(function (filter) {
     container.classList.toggle('hide-' + filter.type, !!hidden[filter.type]);
   });
 }
 
-function buildFilterBar(container) {
-  var bar = document.createElement('div');
+function buildFilterBar(container: HTMLElement) {
+  const bar = document.createElement('div');
   bar.className = 'debug-filters';
 
   FILTERS.forEach(function (filter) {
-    var button = document.createElement('button');
+    const button = document.createElement('button');
     button.type = 'button';
     button.className = filter.type;
     button.textContent = filter.label;
@@ -138,21 +174,21 @@ function buildFilterBar(container) {
 
 debugTab.renderLine = function (errorType, args) {
   // Convert arguments to an array
-  args = Array.prototype.slice.call(args);
-  var text = [];
+  const values: unknown[] = Array.prototype.slice.call(args);
+  const parts: unknown[] = [];
 
   // JSON.stringify renders an Error as {}: name/message/stack are non-enumerable
-  function errorToText(e) {
-    var head = String(e);
-    var stack = e.stack ? String(e.stack) : '';
+  function errorToText(e: Error) {
+    const head = String(e);
+    const stack = e.stack ? String(e.stack) : '';
     if (!stack) return head;
     // Chrome heads the stack with "Name: message"; Firefox and Safari list frames only
     return stack.indexOf(head) === 0 ? stack : head + '\n' + stack;
   }
 
   // Function to safely stringify objects with depth limitation
-  function safeStringify(obj, depth = 5) {
-    let cache = [];
+  function safeStringify(obj: unknown, depth = 5) {
+    const cache: unknown[] = [];
     return JSON.stringify(obj, function (key, value) {
       if (value instanceof Error) {
         return errorToText(value);
@@ -169,7 +205,7 @@ debugTab.renderLine = function (errorType, args) {
     });
   }
 
-  args.forEach(function (v) {
+  values.forEach(function (v) {
     if (v instanceof Error) {
       v = errorToText(v);
     } else if (typeof v !== 'string' && typeof v !== 'number') {
@@ -182,35 +218,35 @@ debugTab.renderLine = function (errorType, args) {
       }
     }
     // Add the value to the text array
-    text.push(v);
+    parts.push(v);
   });
 
   // Join text array into a single string with spaces between values
-  text = text.join(' ');
+  const text = parts.join(' ');
 
   // Time element creation
-  var time = document.createElement('time');
-  var d = new Date();
+  const time = document.createElement('time');
+  const d = new Date();
   time.textContent = d.toLocaleTimeString();
-  time.dataset.popover = IITC.utils.unixTimeToDateTimeString(d.getTime(), true);
-  time.dataset.timestamp = d.getTime();
+  time.dataset.popover = IITC.utils.unixTimeToDateTimeString(d.getTime(), true) as string;
+  time.dataset.timestamp = String(d.getTime());
 
   // Type element creation (for log type)
-  var type = document.createElement('mark');
+  const type = document.createElement('mark');
   type.textContent = errorType;
   type.className = errorType;
 
   // Text element creation (for the log message)
-  var pre = document.createElement('pre');
+  const pre = document.createElement('pre');
   pre.textContent = text;
 
-  var debugContainer = document.getElementById('chatdebug');
+  const debugContainer = document.getElementById('chatdebug')!;
   if (!debugContainer.querySelector('.debug-filters')) buildFilterBar(debugContainer);
-  var scrollBefore = IITC.utils.scrollBottom(debugContainer);
+  const scrollBefore = IITC.utils.scrollBottom(debugContainer);
 
   // Insert a new row in the debug table
-  var table = debugContainer.querySelector('table');
-  var row = table.insertRow();
+  const table = debugContainer.querySelector('table')!;
+  const row = table.insertRow();
   row.className = errorType;
   row.insertCell().append(time);
   row.insertCell().append(type);
@@ -223,7 +259,9 @@ debugTab.renderLine = function (errorType, args) {
   IITC.chat.keepScrollPosition(debugContainer, scrollBefore, false);
 };
 
-debugTab.console = {};
+// these take all their arguments as given, as console.* do
+/* eslint-disable prefer-rest-params, prefer-spread */
+debugTab.console = {} as DebugTab['console'];
 debugTab.console.log = function () {
   debugTab.renderLine('log', arguments);
 };
@@ -248,13 +286,13 @@ function overwriteNative() {
   nativeConsole = window.console;
   window.console = L.extend({}, window.console);
 
-  function overwrite(which) {
+  function overwrite(which: ConsoleMethod) {
     window.console[which] = function () {
       if (nativeConsole) {
-        nativeConsole[which].apply(nativeConsole, arguments);
+        nativeConsole[which].apply(nativeConsole, arguments as unknown as unknown[]);
       }
       try {
-        debugTab.console[which].apply(debugTab.console, arguments);
+        debugTab.console[which].apply(debugTab.console, arguments as unknown as unknown[]);
       } catch {
         // never break the caller: console.* is called from arbitrary code
       }
@@ -272,15 +310,16 @@ function overwriteNative() {
 // level while the console keeps its threshold; assigning the level rebinds the existing loggers
 function installLogSink() {
   if (!window.log) return;
+  const logger: UlogLogger = window.log;
 
-  var consoleLevel = window.log.level;
+  let consoleLevel = logger.level as number;
   // ?debug=<module> raises the level for a single module, which a flat threshold cannot express
   if (consoleLevel < LEVELS.debug && (/[?&]debug=/.test(location.search) || localStorage.debug)) {
     consoleLevel = LEVELS.debug;
   }
 
-  var sink = {};
-  Object.keys(LEVELS).forEach(function (method) {
+  const sink = {} as ReturnType<UlogLogger['con']>;
+  (Object.keys(LEVELS) as LogLevel[]).forEach(function (method) {
     sink[method] = function () {
       try {
         debugTab.renderLine(ROW_TYPES[method], arguments);
@@ -288,16 +327,17 @@ function installLogSink() {
         // never break the caller: log.* is called from arbitrary code
       }
       if (nativeConsole && LEVELS[method] <= consoleLevel) {
-        (nativeConsole[method] || nativeConsole.log).apply(nativeConsole, arguments);
+        (nativeConsole[method] || nativeConsole.log).apply(nativeConsole, arguments as unknown as unknown[]);
       }
     };
   });
 
-  window.log.con = function () {
+  logger.con = function () {
     return sink;
   };
-  window.log.level = 'trace';
+  logger.level = 'trace';
 }
+/* eslint-enable prefer-rest-params, prefer-spread */
 
 // Old API utils
 debugTab.renderDetails = function () {
@@ -307,7 +347,7 @@ debugTab.renderDetails = function () {
 };
 
 debugTab.printStackTrace = function () {
-  var e = new Error('dummy');
+  const e = new Error('dummy');
   debugTab.console.error(e.stack);
   return e.stack;
 };
@@ -323,15 +363,18 @@ function setup() {
   overwriteNative();
   installLogSink();
 
-  $('<style>').prop('type', 'text/css').text('@include_string:debug-console.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:debug-console.css@';
+  document.head.append(style);
 
   // emulate old API
-  window.debug = function () {};
+  window.debug = function () {} as LegacyDebug;
   window.debug.renderDetails = debugTab.renderDetails;
   window.debug.printStackTrace = debugTab.printStackTrace;
-  window.debug.console = function () {};
+  window.debug.console = function () {} as LegacyDebug['console'];
   window.debug.console.show = debugTab.show;
-  window.debug.console.renderLine = function (text, errorType) {
+  window.debug.console.renderLine = function (text: unknown, errorType: string) {
     return debugTab.renderLine(errorType, [text]);
   };
   window.debug.console.log = debugTab.console.log;
