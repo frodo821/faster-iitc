@@ -4,9 +4,72 @@
 // @version        0.4.4
 // @description    Allow manual entry of key counts for each portal. Use the 'keys-on-map' plugin to show the numbers on the map, and 'sync' to share between multiple browsers or desktop/mobile.
 
-/* exported setup, changelog --eslint */
+import type { PortalMarker } from '../core/code/portal_marker';
 
-var changelog = [
+/** The key counts by portal guid, as stored; null in a queue for a count removed. */
+type KeyCounts = Record<string, number>;
+type KeyQueue = Record<string, number | null>;
+
+/** Where a field of the plugin is stored, and how what is read is converted. */
+interface StorageMapping {
+  key: string;
+  field: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the stored JSON, as the field takes it
+  convertFunc?(stored: any): unknown;
+}
+
+/** The change sync reports for a field. */
+interface SyncEvent {
+  isLocal: boolean;
+  property: string;
+}
+
+interface Keys {
+  (): void;
+  SYNC_DELAY: number;
+  LOCAL_STORAGE_KEY: string;
+  KEY: StorageMapping;
+  UPDATE_QUEUE: StorageMapping;
+  UPDATING_QUEUE: StorageMapping;
+  keys: KeyCounts;
+  updateQueue: KeyQueue;
+  updatingQueue: KeyQueue;
+  enableSync: boolean;
+  disabledMessage: string | null;
+  contentHTML: string | null;
+  // the fields named by the mappings
+  [field: string]: unknown;
+  addToSidebar(): void;
+  updateDisplayCount(): void;
+  addKey(addCount: number, guid?: string): void;
+  delaySync: { (): void; timer?: ReturnType<typeof setTimeout> | null };
+  syncNow(): void;
+  registerFieldForSyncing: () => void;
+  syncCallback(pluginName: string, fieldName: string, e: SyncEvent | null | undefined, fullUpdated?: boolean): void;
+  syncInitialed(pluginName: string, fieldName: string): void;
+  storeLocal(mapping: StorageMapping): void;
+  loadLocal(mapping: StorageMapping): void;
+  loadKeys(): void;
+  setupCSS(): void;
+  setupContent(): void;
+  setupPortalsList(): void;
+}
+
+/** A column of the portals list (plugins/portals-list.js), as this plugin adds one. */
+interface PortalsListField {
+  title: string;
+  value(portal: PortalMarker): string;
+  sort(a: string, b: string): number;
+  format(cell: HTMLTableCellElement, portal: PortalMarker, guid: string): void;
+}
+
+declare global {
+  interface IITCPlugins {
+    keys: Keys;
+  }
+}
+
+const changelog = [
   {
     version: '0.4.4',
     changes: ['Register with the Sync plugin regardless of plugin load order', 'Draw icons from the bundled font'],
@@ -26,7 +89,7 @@ var changelog = [
 ];
 
 // use own namespace for plugin
-window.plugin.keys = function () {};
+window.plugin.keys = function () {} as Keys;
 
 // delay in ms
 window.plugin.keys.SYNC_DELAY = 5000;
@@ -47,26 +110,28 @@ window.plugin.keys.disabledMessage = null;
 window.plugin.keys.contentHTML = null;
 
 window.plugin.keys.addToSidebar = function () {
+  const previews = document.querySelectorAll('#portaldetails > .imgpreview');
   if (typeof Storage === 'undefined') {
-    $('#portaldetails > .imgpreview').after(window.plugin.keys.disabledMessage);
+    for (const preview of previews) preview.insertAdjacentHTML('afterend', window.plugin.keys.disabledMessage!);
     return;
   }
 
-  $('#portaldetails > .imgpreview').after(window.plugin.keys.contentHTML);
+  for (const preview of previews) preview.insertAdjacentHTML('afterend', window.plugin.keys.contentHTML!);
   window.plugin.keys.updateDisplayCount();
 };
 
 window.plugin.keys.updateDisplayCount = function () {
-  var guid = window.selectedPortal;
-  var count = window.plugin.keys.keys[guid] || 0;
-  $('#keys-count').html(count);
+  const guid = window.selectedPortal;
+  const count = window.plugin.keys.keys[guid] || 0;
+  const display = document.getElementById('keys-count');
+  if (display) display.textContent = String(count);
 };
 
 window.plugin.keys.addKey = function (addCount, guid) {
-  if (guid === undefined) guid = window.selectedPortal;
+  if (guid === undefined) guid = window.selectedPortal as string;
 
-  var oldCount = window.plugin.keys.keys[guid];
-  var newCount = Math.max((oldCount || 0) + addCount, 0);
+  const oldCount = window.plugin.keys.keys[guid];
+  const newCount = Math.max((oldCount || 0) + addCount, 0);
   if (oldCount !== newCount) {
     if (newCount === 0) {
       delete window.plugin.keys.keys[guid];
@@ -87,7 +152,7 @@ window.plugin.keys.addKey = function (addCount, guid) {
 // Delay the syncing to group a few updates in a single request
 window.plugin.keys.delaySync = function () {
   if (!window.plugin.keys.enableSync) return;
-  clearTimeout(window.plugin.keys.delaySync.timer);
+  clearTimeout(window.plugin.keys.delaySync.timer!);
   window.plugin.keys.delaySync.timer = setTimeout(function () {
     window.plugin.keys.delaySync.timer = null;
     window.plugin.keys.syncNow();
@@ -97,7 +162,11 @@ window.plugin.keys.delaySync = function () {
 // Store the updateQueue in updatingQueue and upload
 window.plugin.keys.syncNow = function () {
   if (!window.plugin.keys.enableSync) return;
-  $.extend(window.plugin.keys.updatingQueue, window.plugin.keys.updateQueue);
+  // as $.extend: the values set, over those there
+  for (const guid in window.plugin.keys.updateQueue) {
+    const count = window.plugin.keys.updateQueue[guid];
+    if (count !== undefined) window.plugin.keys.updatingQueue[guid] = count;
+  }
   window.plugin.keys.updateQueue = {};
   window.plugin.keys.storeLocal(window.plugin.keys.UPDATING_QUEUE);
   window.plugin.keys.storeLocal(window.plugin.keys.UPDATE_QUEUE);
@@ -159,23 +228,26 @@ window.plugin.keys.storeLocal = function (mapping) {
 };
 
 window.plugin.keys.loadLocal = function (mapping) {
-  var objectJSON = localStorage[mapping.key];
+  const objectJSON = localStorage[mapping.key];
   if (!objectJSON) return;
   window.plugin.keys[mapping.field] = mapping.convertFunc ? mapping.convertFunc(JSON.parse(objectJSON)) : JSON.parse(objectJSON);
 };
 
 // For backward compatibility, will change to use loadLocal after a few version
 window.plugin.keys.loadKeys = function () {
-  var keysObjectJSON = localStorage[window.plugin.keys.KEY.key];
+  const keysObjectJSON = localStorage[window.plugin.keys.KEY.key];
   if (!keysObjectJSON) return;
-  var keysObject = JSON.parse(keysObjectJSON);
+  const keysObject = JSON.parse(keysObjectJSON);
   // Move keys data up one level, it was {keys: keys_data} in localstorage in previous version
   window.plugin.keys.keys = keysObject.keys ? keysObject.keys : keysObject;
   if (keysObject.keys) window.plugin.keys.storeLocal(window.plugin.keys.KEY);
 };
 
 window.plugin.keys.setupCSS = function () {
-  $('<style>').prop('type', 'text/css').html('@include_string:keys.css@').appendTo('head');
+  const style = document.createElement('style');
+  style.type = 'text/css';
+  style.textContent = '@include_string:keys.css@';
+  document.head.append(style);
 };
 
 window.plugin.keys.setupContent = function () {
@@ -196,66 +268,66 @@ window.plugin.keys.setupContent = function () {
 };
 
 window.plugin.keys.setupPortalsList = function () {
-  window.addHook('pluginKeysUpdateKey', function (data) {
-    $('[data-list-keycount="' + data.guid + '"]').text(data.count);
+  window.addHook('pluginKeysUpdateKey', function (data: { guid: string; count?: number | null }) {
+    // as jQuery's .text(), which leaves the text when given undefined, and empties it when given null
+    if (data.count === undefined) return;
+    for (const element of document.querySelectorAll('[data-list-keycount="' + data.guid + '"]')) {
+      element.textContent = data.count === null ? '' : String(data.count);
+    }
   });
 
   window.addHook('pluginKeysRefreshAll', function () {
-    $('[data-list-keycount]').each(function (i, element) {
-      var guid = element.getAttribute('data-list-keycount');
-      $(element).text(window.plugin.keys.keys[guid] || 0);
-    });
+    for (const element of document.querySelectorAll('[data-list-keycount]')) {
+      const guid = element.getAttribute('data-list-keycount')!;
+      element.textContent = String(window.plugin.keys.keys[guid] || 0);
+    }
   });
 
-  window.plugin.portalslist.fields.push({
+  (window.plugin.portalslist.fields as PortalsListField[]).push({
     title: 'Keys',
     value: function (portal) {
       return portal.options.guid;
     }, // we store the guid, but implement a custom comparator so the list does sort properly without closing and reopening the dialog
     sort: function (guidA, guidB) {
-      var keysA = window.plugin.keys.keys[guidA] || 0;
-      var keysB = window.plugin.keys.keys[guidB] || 0;
+      const keysA = window.plugin.keys.keys[guidA] || 0;
+      const keysB = window.plugin.keys.keys[guidB] || 0;
       return keysA - keysB;
     },
     format: function (cell, portal, guid) {
-      $(cell)
-        .addClass('alignR portal-list-keys ui-dialog-buttonset') // ui-dialog-buttonset for proper button styles
-        .append(
-          $('<span>')
-            .text(window.plugin.keys.keys[guid] || 0)
-            .attr({
-              class: 'value',
-              'data-list-keycount': guid,
-            })
-        );
-      // for some reason, jQuery removes event listeners when the list is sorted. Therefore we use DOM's addEventListener
-      $('<button>')
-        .text('+')
-        .addClass('plus')
-        .appendTo(cell)[0]
-        .addEventListener(
-          'click',
-          function () {
-            window.plugin.keys.addKey(1, guid);
-          },
-          false
-        );
-      $('<button>')
-        .text('-')
-        .addClass('minus')
-        .appendTo(cell)[0]
-        .addEventListener(
-          'click',
-          function () {
-            window.plugin.keys.addKey(-1, guid);
-          },
-          false
-        );
+      cell.classList.add('alignR', 'portal-list-keys', 'ui-dialog-buttonset'); // ui-dialog-buttonset for proper button styles
+      const count = document.createElement('span');
+      count.textContent = String(window.plugin.keys.keys[guid] || 0);
+      count.setAttribute('class', 'value');
+      count.setAttribute('data-list-keycount', guid);
+      cell.append(count);
+      // the list is sorted by moving its rows, so the buttons keep DOM listeners
+      const plus = document.createElement('button');
+      plus.textContent = '+';
+      plus.className = 'plus';
+      cell.append(plus);
+      plus.addEventListener(
+        'click',
+        function () {
+          window.plugin.keys.addKey(1, guid);
+        },
+        false
+      );
+      const minus = document.createElement('button');
+      minus.textContent = '-';
+      minus.className = 'minus';
+      cell.append(minus);
+      minus.addEventListener(
+        'click',
+        function () {
+          window.plugin.keys.addKey(-1, guid);
+        },
+        false
+      );
     },
   });
 };
 
-var setup = function () {
+const setup = function () {
   // HOOKS:
   // - pluginKeysUpdateKey
   // - pluginKeysRefreshAll
