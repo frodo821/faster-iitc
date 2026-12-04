@@ -2,6 +2,7 @@ import { describe, it, before, after, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { realLeaflet, createMap } from '../boundary/_leaflet.js';
+import { clusteredPortals, asWindowPortals, namesOfUpstream } from './_label-overlap.js';
 
 /* eslint-disable no-unused-expressions */
 
@@ -129,6 +130,16 @@ describe('portal-names', () => {
     map.addLayer(portalNames.labelLayerGroup);
     portalNames.updatePortalLabels();
     expect(labelled()).to.deep.equal(['a']);
+  });
+
+  it("names the portals upstream names, in clusters as dense as a city's", () => {
+    const portals = clusteredPortals();
+    Object.assign(window, asWindowPortals(portals));
+    sinon.replace(portalNames, 'addLabel', (guid) => (portalNames.labelLayers[guid] = true));
+    portalNames.updatePortalLabels();
+    const expected = namesOfUpstream(portals, portalNames.NAME_WIDTH, portalNames.NAME_HEIGHT);
+    expect(expected.length).to.be.within(20, 200);
+    expect(labelled()).to.deep.equal(expected.sort());
   });
 
   it('updates once after a delay, however often asked', () => {

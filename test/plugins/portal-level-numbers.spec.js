@@ -2,6 +2,7 @@ import { describe, it, before, after, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { realLeaflet, createMap } from '../boundary/_leaflet.js';
+import { clusteredPortals, asWindowPortals, levelsOfUpstream } from './_label-overlap.js';
 
 /* eslint-disable no-unused-expressions */
 
@@ -101,6 +102,24 @@ describe('portal-level-numbers', () => {
     levelNumbers.updatePortalLabels();
     expect(labelled()).to.deep.equal(['apart', 'high', 'tie2']);
   });
+
+  for (const mobile of [false, true]) {
+    it(`labels the portals upstream labels, in clusters as dense as a city's${mobile ? ', on mobile' : ''}`, () => {
+      const portals = clusteredPortals();
+      Object.assign(window, asWindowPortals(portals));
+      sinon.replace(levelNumbers, 'addLabel', (guid) => (levelNumbers.levelLayers[guid] = true));
+      const wasMobile = realL.Browser.mobile;
+      realL.Browser.mobile = mobile;
+      try {
+        levelNumbers.updatePortalLabels();
+      } finally {
+        realL.Browser.mobile = wasMobile;
+      }
+      const expected = levelsOfUpstream(portals, mobile ? 22.5 : 15);
+      expect(expected.length).to.be.within(100, 1500);
+      expect(labelled()).to.deep.equal(expected.sort());
+    });
+  }
 
   it('labels portals more than 15px apart either way', () => {
     addPortal('a', 3, 0, 0);
