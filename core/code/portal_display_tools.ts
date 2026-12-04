@@ -402,6 +402,8 @@ const getAttackApGainText = function (d: Partial<PortalDetails>, fieldCount: num
   t += 'Enemy AP:\t' + breakdown.enemyAp + '\n';
   t += '  Destroy AP:\t' + breakdown.destroyAp + '\n';
   t += '  Capture AP:\t' + breakdown.captureAp + '\n';
+  // as an older getAttackApGain a plugin put in place may give it, without the bonus
+  if (breakdown.machinaBonusAp) t += '  Machina bonus:\t' + breakdown.machinaBonusAp + '\n';
 
   return ['AP Gain', window.digits(totalGain), t];
 };

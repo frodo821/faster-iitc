@@ -148,6 +148,15 @@ describe('IITC.portal.display.tools.getAttackApGainText', () => {
       'Friendly AP:\t0\n  Deploy 0, Upgrade 0\n\nEnemy AP:\t4411\n  Destroy AP:\t2661\n  Capture AP:\t1750\n',
     ]);
   });
+
+  it('adds the bonus of the first capture after Machina is neutralized, for a Machina portal', () => {
+    const machina = { ...fullPortal(), team: 'MACHINA', owner: '__MACHINA__' };
+    expect(IITC.portal.display.tools.getAttackApGainText(machina, 2, 3)).to.deep.equal([
+      'AP Gain',
+      window.digits(4411 + 1331),
+      'Enemy AP:\t5742\n  Destroy AP:\t2661\n  Capture AP:\t1750\n  Machina bonus:\t1331\n',
+    ]);
+  });
 });
 
 describe('IITC.portal.display.tools.getHackDetailsText', () => {

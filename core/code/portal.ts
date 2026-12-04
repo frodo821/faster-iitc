@@ -53,6 +53,8 @@ export interface AttackApGain {
   destroyAp: number;
   resoAp: number;
   captureAp: number;
+  /** The bonus of the first capture after a Machina portal is neutralized; 0 for other portals. */
+  machinaBonusAp: number;
 }
 
 /** The mitigation of a portal against attacks, from shields and links. */
@@ -378,6 +380,9 @@ const getLinkAmpRangeBoost = function (d: Details) {
  * @param {number} linkCount - The number of links attached to the portal.
  * @returns {Object} An object detailing various components of AP gain, including totals for friendly and enemy factions.
  */
+/** The AP of the first capture of a portal Machina held, once it is neutralized (IITC-CE issue #722). */
+const MACHINA_CAPTURE_BONUS = 1331;
+
 const getAttackApGain = function (d: Details, fieldCount: number, linkCount: number) {
   if (!fieldCount) fieldCount = 0;
 
@@ -406,7 +411,8 @@ const getAttackApGain = function (d: Details, fieldCount: number, linkCount: num
   const fieldAp = fieldCount * window.DESTROY_FIELD;
   const destroyAp = resoAp + linkAp + fieldAp;
   const captureAp = window.CAPTURE_PORTAL + 8 * window.DEPLOY_RESONATOR + window.COMPLETION_BONUS;
-  const enemyAp = destroyAp + captureAp;
+  const machinaBonusAp = window.teamStringToId(d.team) === window.TEAM_MAC ? MACHINA_CAPTURE_BONUS : 0;
+  const enemyAp = destroyAp + captureAp + machinaBonusAp;
   const deployCount = 8 - resoCount;
   const completionAp = deployCount > 0 ? window.COMPLETION_BONUS : 0;
   let upgradeCount = 0;
@@ -427,6 +433,7 @@ const getAttackApGain = function (d: Details, fieldCount: number, linkCount: num
     destroyAp: destroyAp,
     resoAp: resoAp,
     captureAp: captureAp,
+    machinaBonusAp: machinaBonusAp,
   };
 };
 
