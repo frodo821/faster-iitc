@@ -1,10 +1,25 @@
 import { describe, it, before, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { UPSTREAM, deviations } from './deviations.js';
+import { UPSTREAM, deviations, expected } from './deviations.js';
 
 /* global IITC */
 /* eslint-disable no-unused-expressions */
+
+const UPSTREAM_SHORT_NAMES = [
+  'portal shield',
+  'force amp',
+  'link amp',
+  'heatsink',
+  'multihack',
+  'turret',
+  'unusual object',
+  'resonator',
+  'xmp burster',
+  'power cube',
+  'media',
+  'ultra strike',
+];
 
 /**
  * Boundary of passcode redeeming: the tables plugins read and extend (REDEEM_SHORT_NAMES, REDEEM_STATUSES), the HTML of
@@ -80,7 +95,9 @@ describe('boundary: passcode redeeming', () => {
     expect(window.formatPasscodeLong.length).to.equal(1);
     expect(window.formatPasscodeShort.length).to.equal(1);
     expect(window.setupRedeem.length).to.equal(0);
-    expect(window.REDEEM_SHORT_NAMES).to.deep.equal({
+    const added = Object.fromEntries(Object.entries(window.REDEEM_SHORT_NAMES).filter(([name]) => !UPSTREAM_SHORT_NAMES.includes(name)));
+    expect(added).to.deep.equal(expected('redeemShortNamesAdded'));
+    expect(window.REDEEM_SHORT_NAMES).to.include({
       'portal shield': 'S',
       'force amp': 'FA',
       'link amp': 'LA',

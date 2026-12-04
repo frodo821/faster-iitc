@@ -1703,6 +1703,9 @@ window.plugin.bookmarks.resetAllStars = function () {
 };
 
 window.plugin.bookmarks.addStar = function (guid, latlng, lbl) {
+  // one star for a portal, also one bookmarked twice (as an import may have it)
+  const previous = window.plugin.bookmarks.starLayers[guid];
+  if (previous) window.plugin.bookmarks.starLayerGroup!.removeLayer(previous);
   const star = new L.Marker(latlng, {
     icon: new L.Icon({
       iconUrl: '@include_img:images/marker-star.png@',
@@ -1730,6 +1733,8 @@ window.plugin.bookmarks.editStar = function (data) {
       const lbl = window.portals[guid].options.data.title;
       window.plugin.bookmarks.addStar(guid, latlng, lbl);
     } else if (data.action === 'remove') {
+      // the portal keeps its star while another of its bookmarks is left
+      if (window.plugin.bookmarks.findByGuid(data.guid!)) return;
       const starInLayer = window.plugin.bookmarks.starLayers[data.guid!];
       window.plugin.bookmarks.starLayerGroup!.removeLayer(starInLayer);
       delete window.plugin.bookmarks.starLayers[data.guid!];

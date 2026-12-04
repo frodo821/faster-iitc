@@ -3,7 +3,6 @@ package org.exarhteam.iitc_mobile
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
-import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.net.http.SslError
@@ -282,10 +281,7 @@ class IITC_WebViewClient(private val mIitc: IITC_Mobile) : WebViewClient() {
         }
 
         Log.d("no ingress intel link, start external app to load url: $url")
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-        // make new activity independent from iitcm
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        mIitc.startActivity(intent)
+        mIitc.openExternally(uri)
         return true
     }
 

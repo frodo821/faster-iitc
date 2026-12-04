@@ -65,6 +65,21 @@ export const deviations = {
     fork: 'lists the other rewards, escaped',
     why: 'formatPasscodeShort gave escapeHtmlSpecialChars to map(), which passed the index as its allowedTags and threw',
   },
+  canvasIconClick: {
+    upstream: { icon: 0, threw: true },
+    fork: { icon: 1, threw: false },
+    why: 'L.CanvasIconLayer called L.DomEvent.fakeStop, which Leaflet 1.8 removed, so a click on an icon threw (IITC-CE #838)',
+  },
+  alertAnyValue: {
+    upstream: ['throws', 'throws', ''],
+    fork: ['1', 'hello', 'null'],
+    why: "alert gave a value that is not a string to convertTextToTableMagic, which threw (null showed nothing); the browser's alert shows its string (IITC-CE #533)",
+  },
+  redeemShortNamesAdded: {
+    upstream: {},
+    fork: { 'heat sink': 'H', 'multi-hack': 'M', 'softbank ultra link': 'SBUL', 'ito en transmuter (+)': 'ITO+', 'ito en transmuter (-)': 'ITO-' },
+    why: 'the short passcode summary named items by their long names, as the table did not know the names they are given with now (IITC-CE #587)',
+  },
   redeemBlockedRequest: {
     upstream: 'throws',
     fork: 'tells that no status code was returned',

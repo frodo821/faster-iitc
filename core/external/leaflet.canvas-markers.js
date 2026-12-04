@@ -267,7 +267,9 @@ function layerFactory (L) {
                 }, this);
             }
             if (clickedLayer) {
-                L.DomEvent.fakeStop(e);
+                // fakeStop is gone from Leaflet (1.8): on a Leaflet event, stopPropagation marks its originalEvent
+                // stopped, which the map no longer passes on (IITC-CE issue #838)
+                L.DomEvent.stopPropagation(e);
                 this._fireEvent([clickedLayer], e);
             }
         },

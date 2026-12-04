@@ -65,6 +65,12 @@ window.REDEEM_SHORT_NAMES = {
   'power cube': 'C',
   media: 'M',
   'ultra strike': 'US',
+  // names the rewards are given with now, which the names above miss (IITC-CE issue #587)
+  'heat sink': 'H',
+  'multi-hack': 'M',
+  'softbank ultra link': 'SBUL',
+  'ito en transmuter (+)': 'ITO+',
+  'ito en transmuter (-)': 'ITO-',
 };
 
 /**

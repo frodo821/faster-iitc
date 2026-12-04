@@ -2,6 +2,7 @@ import { describe, it, before, after, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { readFileSync } from 'node:fs';
+import { expected } from './deviations.js';
 
 /* eslint-disable no-unused-expressions */
 
@@ -247,6 +248,17 @@ describe('boundary: window.dialog', () => {
       box.dialog('close');
       expect(closeCallback.calledOnce).to.be.true;
       expect(window.alert('<i>x</i>', true).html()).to.equal('<i>x</i>');
+    });
+
+    it("takes what the browser's alert takes: any value, shown as its string", () => {
+      const shown = (value) => {
+        try {
+          return window.alert(value).text();
+        } catch {
+          return 'throws';
+        }
+      };
+      expect([shown(1), shown(['hello']), shown(null)]).to.deep.equal(expected('alertAnyValue'));
     });
   });
 

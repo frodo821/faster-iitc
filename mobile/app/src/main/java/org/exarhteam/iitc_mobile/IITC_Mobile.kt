@@ -3,6 +3,7 @@ package org.exarhteam.iitc_mobile
 import android.app.ActionBar
 import android.app.AlertDialog
 import android.app.SearchManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -1419,6 +1420,25 @@ class IITC_Mobile : AppCompatActivity(), OnSharedPreferenceChangeListener, OnLoc
      */
     fun addInternalHostname(hostname: String?) {
         mInternalHostnames.add(hostname)
+    }
+
+    /**
+     * Opens a link in another app, independent of this one. Links of any scheme (mailto:, tel:, ...) end here, and
+     * there may be no app for them, or no browser at all (work profiles): then a toast says so, instead of the
+     * ActivityNotFoundException crashing the app (IITC-CE issue #1008).
+     *
+     * @param uri the link.
+     */
+    fun openExternally(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        // make new activity independent from iitcm
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("no app to open $uri", e)
+            Toast.makeText(this, getString(R.string.no_app_for_link, uri.toString()), Toast.LENGTH_LONG).show()
+        }
     }
 
     /**

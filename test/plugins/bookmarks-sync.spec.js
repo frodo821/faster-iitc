@@ -424,14 +424,30 @@ describe('bookmarks data', () => {
         bookmarks.starLayers.g.handlers.spiderfiedclick();
         expect(IITC.portal.display.renderDetails.calledOnceWith('g')).to.be.true;
 
+        // the bookmark is gone by the time the hook runs
+        delete bookmarks.currentProject.portals.f.bkmrk.b;
         bookmarks.editStar({ target: 'portal', action: 'remove', guid: 'g' });
         expect(layers).to.deep.equal([]);
         expect(bookmarks.starLayers).to.deep.equal({});
 
+        // a portal bookmarked twice, as an import edited by hand may have it: one star, kept until both are gone
+        bookmarks.currentProject.portals.f.bkmrk = { b1: { guid: 'g', latlng: '1,2', label: 'A' }, b2: { guid: 'g', latlng: '1,2', label: 'A' } };
+        bookmarks.resetAllStars();
+        expect(layers).to.deep.equal([bookmarks.starLayers.g]);
+        delete bookmarks.currentProject.portals.f.bkmrk.b1;
+        bookmarks.editStar({ target: 'portal', action: 'remove', guid: 'g' });
+        expect(layers).to.deep.equal([bookmarks.starLayers.g]);
+        delete bookmarks.currentProject.portals.f.bkmrk.b2;
+        bookmarks.editStar({ target: 'portal', action: 'remove', guid: 'g' });
+        expect(layers).to.deep.equal([]);
+        expect(bookmarks.starLayers).to.deep.equal({});
+        bookmarks.currentProject.portals.f.bkmrk.b = { guid: 'g', latlng: '1,2', label: 'A & B' };
+
         window.portals = { h: { getLatLng: () => [3, 4], options: { data: {} } } };
         bookmarks.editStar({ target: 'portal', action: 'add', guid: 'h' });
         expect(Object.keys(bookmarks.starLayers)).to.deep.equal(['h']);
-        expect(bindTooltip.calledOnce).to.be.true;
+        // g, then g twice; h has no title
+        expect(bindTooltip.callCount).to.equal(3);
 
         bookmarks.editStar({ target: 'all', action: 'import' });
         expect(Object.keys(bookmarks.starLayers)).to.deep.equal(['g']);

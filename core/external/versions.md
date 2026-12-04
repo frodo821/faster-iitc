@@ -42,7 +42,8 @@
   used in: bookmarks, draw-tools, player-activity-tracker
 
 * https://github.com/IITC-CE/Leaflet.Canvas-Markers
-  leaflet.canvas-markers.js: ae78845c80d1fadfc11841e6aa895c5a123d89c3
+  leaflet.canvas-markers.js: ae78845c80d1fadfc11841e6aa895c5a123d89c3,
+  with L.DomEvent.fakeStop, which Leaflet 1.8 removed, replaced by L.DomEvent.stopPropagation
   used in: ornaments.js
 
 

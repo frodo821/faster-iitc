@@ -3,7 +3,6 @@ package org.exarhteam.iitc_mobile
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.AttributeSet
 import android.view.WindowManager
@@ -88,10 +87,7 @@ class IITC_WebViewPopup : WebView {
 
                 Log.d("popup: no login link, nor internal host, start external app to load url: $url")
 
-                val intent = Intent(Intent.ACTION_VIEW, uri)
-                // make new activity independent from iitcm
-                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                mIitc.startActivity(intent)
+                mIitc.openExternally(uri)
 
                 return true
             }

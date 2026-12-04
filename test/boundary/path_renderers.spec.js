@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach, afterEach } from 'mocha';
 import { expect } from 'chai';
 import { realLeaflet, createMap, canvasIconLayer, topmostCanvas } from './_leaflet.js';
+import { expected } from './deviations.js';
 
 /* global IITC */
 /* eslint-disable no-unused-expressions */
@@ -386,3 +387,37 @@ for (const { name, create, eventTarget } of pluginRenderers) {
     });
   });
 }
+
+describe('boundary: L.CanvasIconLayer', () => {
+  let map;
+
+  beforeEach(() => {
+    map = createMap(L, win);
+  });
+
+  afterEach(() => {
+    map.remove();
+  });
+
+  it('sends a click on an interactive icon to the icon', () => {
+    const layer = new CanvasIconLayer().addTo(map);
+    const at = [36.1, 140.1];
+    const icon = L.marker(at, { icon: L.icon({ iconUrl: 'data:,', iconSize: [30, 30] }) });
+    layer.addMarker(icon);
+    const iconClicks = [];
+    icon.on('click', (event) => iconClicks.push(event));
+    const errors = [];
+    const onError = (event) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    win.addEventListener('error', onError);
+    try {
+      const point = map.latLngToContainerPoint(at);
+      topmostCanvas(map).dispatchEvent(new win.MouseEvent('click', { clientX: point.x, clientY: point.y, bubbles: true, cancelable: true }));
+    } finally {
+      win.removeEventListener('error', onError);
+    }
+    expect({ icon: iconClicks.length, threw: errors.length > 0 }).to.deep.equal(expected('canvasIconClick'));
+  });
+});

@@ -333,6 +333,8 @@ window.dialog = function (options?: DialogOptions) {
  * @returns {jQuery} The jQuery object representing the created alert dialog.
  */
 window.alert = function (text: string, isHTML?: boolean, closeCallback?: DialogCallback) {
+  // as the browser's alert, any value: undefined shows nothing, anything else as its string (IITC-CE issue #533)
+  if (typeof text !== 'string') text = text === undefined ? '' : String(text);
   const obj: DialogOptions = { closeCallback: closeCallback };
   if (isHTML) {
     obj.html = text;

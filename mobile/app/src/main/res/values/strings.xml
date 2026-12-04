@@ -214,6 +214,7 @@
     <string name="show_appintro_screen_title">Show intro screen</string>
     <string name="plugins_permission_denied">Permission denied. You cannot add plugins.</string>
     <string name="plugins_permission_granted">Permission granted. Please repeat the action.</string>
+    <string name="no_app_for_link">No app found to open %1$s</string>
     <string name="file_browser_is_required">No activity to select a file found. Please install a file browser of your choice!</string>
     <string name="file_browser_choose_file">Choose file</string>
     <string name="plugins_user_plugins">User Plugins</string>
